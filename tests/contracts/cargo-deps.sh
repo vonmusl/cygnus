@@ -8,10 +8,8 @@
 # name is added here on purpose, in a diff a reviewer reads, and a name left
 # here after its dependency went fails it too. A dependency comes from
 # crates.io with a version: never from git, another registry or a path, never
-# under another name, and no manifest patches or replaces a package — but the
-# workspace's, whose [patch.crates-io] points each crate cygnus patches in the open
-# (patches/<name>-<version>/, constitution Principle XI) at the folder
-# scripts/patched.sh prepares from its crates.io release, and nothing else. A crate held
+# under another name, and no manifest patches or replaces a package: cygnus-core
+# is built on from crates.io, which carries no workspace's patches. A crate held
 # to the exact version that was checked keeps that pin. No random-number crate
 # is a dependency: every random byte comes from the randomness interface, whose
 # one shipped implementation is the operating system's generator (getrandom).
@@ -56,11 +54,8 @@ random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 # its C sources (cmake, dunce, fs_extra, jobserver, pkg-config).
 ceiling=387
 
-# The transport's floors: the releases reviewed, patches included.
+# The transport's floors: the releases reviewed.
 floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"
-
-# The crates cygnus patches: every folder under patches/ that records its release.
-patched="$(for dir in "$repo"/patches/*/; do [ -f "$dir/SHA256" ] && basename "$dir"; done | tr '\n' ' ')"
 
 check() {
 	if [ "$2" = ok ]; then
@@ -72,19 +67,10 @@ check() {
 }
 
 # Every offence of the manifest $1/$2 against the closed lists $3 (dependencies),
-# $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>;
-# $6, when given, the crates whose [patch.crates-io] entries the manifest may hold.
+# $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>.
 offences() {
-	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" -v patched="${6:-}" '
+	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" '
 		function listed(name, list) { return index(" " list " ", " " name " ") > 0 }
-		function patch_entry(name, value,    n, k, crate) {
-			n = split(patched, crates, " ")
-			for (k = 1; k <= n; k++) {
-				crate = crates[k]
-				if (index(crate, name "-") == 1 && substr(crate, length(name) + 2) ~ /^[0-9][0-9.]*$/ && value == "{ path = \".build/patched/" crate "\" }") return 1
-			}
-			return 0
-		}
 		function report(rule) { print file ":" NR ":" rule }
 		BEGIN {
 			gsub(/[[:space:]]+/, " ", deps); gsub(/[[:space:]]+/, " ", build); gsub(/[[:space:]]+/, " ", dev)
@@ -95,8 +81,7 @@ offences() {
 		/^[[:space:]]*\[/ {
 			section = $0
 			gsub(/[[:space:]]/, "", section)
-			list = ""; table = ""; inpatch = 0
-			if (section == "[patch.crates-io]" && patched != "") { inpatch = 1; inlist = 0; next }
+			list = ""; table = ""
 			if (section ~ /^\[(patch|replace)/) { report("patch"); section = "" }
 			else if (section ~ /^\[(target\..*\.)?dependencies\]$/ || section == "[workspace.dependencies]") list = deps
 			else if (section ~ /^\[(target\..*\.)?build-dependencies\]$/) list = build
@@ -108,12 +93,6 @@ offences() {
 				judge(table, "")
 			}
 			inlist = (list != "" || section ~ /dependencies/) && table == ""
-			next
-		}
-		inpatch && /^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ {
-			name = $0; sub(/^[[:space:]]*/, "", name); sub(/[[:space:]]*=.*/, "", name)
-			value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); sub(/[[:space:]]+$/, "", value)
-			if (!patch_entry(name, value)) report("patch")
 			next
 		}
 		inlist && /^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ {
@@ -178,9 +157,8 @@ manifest="crates/cygnus-core/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" "$found"; fi
 
-found="$( { offences "$repo" Cargo.toml "$workspace_dependencies" "" "" "$patched"
-	for crate in $patched; do grep -q "= { path = \".build/patched/$crate\" }" "$repo/Cargo.toml" || printf 'Cargo.toml:%s:unpatched\n' "$crate"; done; } | tr '\n' ' ')"
-if [ -z "$found" ]; then check "the workspace's manifest declares no dependency, and patches exactly the crates under patches/" ok; else check "the workspace's manifest declares no dependency, and patches exactly the crates under patches/" "$found"; fi
+found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"
+if [ -z "$found" ]; then check "the workspace's manifest declares no dependency and patches nothing" ok; else check "the workspace's manifest declares no dependency and patches nothing" "$found"; fi
 
 found="$(lock_offences "$repo/Cargo.lock" | tr '\n' ' ')"
 if [ -z "$found" ]; then check "the lock keeps under its ceiling of $ceiling packages, and the transport's crates at or above their floors" ok; else check "the lock keeps under its ceiling of $ceiling packages, and the transport's crates at or above their floors" "$found"; fi

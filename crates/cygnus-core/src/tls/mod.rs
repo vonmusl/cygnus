@@ -1,18 +1,21 @@
 //! # The TLS profiles — what every connection speaks (spec 004, FR-002, FR-003, FR-018, FR-031 to
 //! FR-034).
 //!
-//! Every TLS cygnus speaks runs on AWS-LC, through aws-lc-rs. Between peers, a [`Profile`] names the key
-//! exchanges and the cipher suites an endpoint offers, each in its order of preference — by default
-//! X25519MLKEM768 then X25519, ChaCha20-Poly1305 then AES-256-GCM ([`Profile::peers`]) —; TLS agrees
-//! the first both ends support, in the accepting end's order. Any TLS 1.3 group or suite the backend
-//! implements can be chosen, cygnus's own sntrup761 + X25519 hybrid ([`kx`]) too, and an application
-//! can plug in its own ([`custom`]). What is never chosen: Ed25519 alone checks a peer's signature,
-//! and the application's generator gives the handshake's random values. The transport's handshake
-//! proves each end's Ed25519 key as a raw public key; who a proven key is, and whether it is admitted,
-//! is decided right after it, from the chain each end presents (`crate::transport`).
+//! Every TLS cygnus speaks runs on AWS-LC, through aws-lc-rs. A [`Profile`] names the key exchanges and
+//! the cipher suites an endpoint offers, each in its order of preference — by default X25519MLKEM768
+//! then X25519, ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM ([`Profile::peers`]), the last
+//! because the transport takes QUIC's Initial packets' cipher from the same list —; TLS agrees the
+//! first both ends support, in the dialing end's order (spec 004, AD-05). Any TLS 1.3 group or suite
+//! the backend implements can be chosen, cygnus's own sntrup761 + X25519 hybrid ([`kx`]) too, and an
+//! application can plug in its own ([`custom`]). What is never chosen: Ed25519 alone checks a peer's
+//! signature, and the application's generator gives the handshake's random values. The transport's
+//! handshake proves each end's Ed25519 key as a raw public key; who a proven key is, and whether it is
+//! admitted, is decided right after it, from the chain each end presents (`crate::transport`).
 //!
-//! Toward the transport's servers — relays, their address discovery, DNS over HTTPS — another profile
-//! applies ([`Profile::servers`]), with the Web PKI's signatures, so that stock servers work (FR-034).
+//! The transport's servers — relays, their address discovery, DNS over HTTPS — are offered the same
+//! lists, the transport taking one provider for both, and their certificates are checked under the
+//! Web PKI with every signature scheme the backend implements ([`web_pki_provider`]), so that stock
+//! servers work (FR-034).
 //!
 //! An end's [`Credentials`] are its identity key and its chain. TLS takes the provider's random source,
 //! its groups and its suites as `'static`; those that depend on the instance — its generator, its
@@ -264,7 +267,7 @@ impl PartialEq for CipherSuite {
 impl Eq for CipherSuite {}
 
 /// What an endpoint offers, each list in its order of preference: TLS agrees the first both ends
-/// support, in the accepting end's order (FR-002, FR-034).
+/// support, in the dialing end's order (FR-002, FR-034).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
     /// The key exchanges, the preferred first.
@@ -274,20 +277,13 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Between peers (constitution, Principle III): X25519MLKEM768, then X25519; ChaCha20-Poly1305,
-    /// then AES-256-GCM. Between cygnus nodes, always the first of each.
+    /// The default (constitution, Principle III): X25519MLKEM768, then X25519; ChaCha20-Poly1305, then
+    /// AES-256-GCM, then AES-128-GCM, which QUIC's Initial packets take (spec 004, AD-05). Between two
+    /// nodes of it, always the first of each, whichever end dials.
     pub fn peers() -> Profile {
-        Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519], cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm] }
-    }
-
-    /// Toward the transport's servers — relays, their address discovery, DNS over HTTPS (FR-034):
-    /// the backend's standard lists less AES-128-GCM, post-quantum first — X25519MLKEM768, X25519,
-    /// secp256r1, secp384r1; ChaCha20-Poly1305, AES-256-GCM —, so that the transport's stock servers
-    /// work.
-    pub fn servers() -> Profile {
         Profile {
-            key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519, KeyExchange::Secp256r1, KeyExchange::Secp384r1],
-            cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm],
+            key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519],
+            cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm],
         }
     }
 }
@@ -386,8 +382,8 @@ fn suites(kept: &mut Kept, profile: &Profile) -> Vec<SupportedCipherSuite> {
 
 /// The provider between peers (FR-002, FR-018, FR-031 to FR-033): `profile`'s key exchanges and
 /// suites in its order, cygnus's hybrid under `group`, Ed25519 alone to check a signature, and `random`
-/// for the handshake's random values. The transport takes the Initial packets' AES-128-GCM apart from
-/// it (cygnus's patch, 004 AD-05).
+/// for the handshake's random values. The transport takes the Initial packets' AES-128-GCM from its
+/// suites, and offers the transport's servers the same lists (004 AD-05, FR-034).
 pub(crate) fn provider(random: &SharedRandom, group: u16, profile: &Profile) -> Arc<CryptoProvider> {
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::new(CryptoProvider {
@@ -399,17 +395,11 @@ pub(crate) fn provider(random: &SharedRandom, group: u16, profile: &Profile) -> 
     })
 }
 
-/// The provider toward the transport's servers (FR-034): `profile`'s key exchanges and suites in its
-/// order, every signature scheme the backend checks for the Web PKI, and `random` for the handshake's
-/// random values.
-pub(crate) fn servers_provider(random: &SharedRandom, group: u16, profile: &Profile) -> Arc<CryptoProvider> {
-    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
-    Arc::new(CryptoProvider {
-        cipher_suites: suites(&mut kept, profile),
-        kx_groups: groups(&mut kept, random, group, profile),
-        secure_random: source(&mut kept, random),
-        ..rustls::crypto::aws_lc_rs::default_provider()
-    })
+/// The provider the transport's servers' certificates are checked with (FR-034): the backend's, with
+/// every signature scheme the Web PKI uses — where a peer's proof is Ed25519 alone. Only its signature
+/// schemes serve: what is offered to the servers is the peers' provider's.
+pub(crate) fn web_pki_provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// An end's credentials: its identity key, and the chain it presents (FR-003). Clones share the one

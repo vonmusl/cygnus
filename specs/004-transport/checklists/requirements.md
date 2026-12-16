@@ -35,7 +35,7 @@ meant to shrink.
 
 - iroh's protocol (Purpose and Scope, AD-03): the peer-to-peer transport other nodes speak — the wire that crosses the boundary
 - QUIC version 1, TLS 1.3, raw public keys, QUIC datagrams (FR-001, FR-002, FR-012): the wire protocols that cross the boundary
-- ChaCha20-Poly1305 and X25519MLKEM768 by default, Ed25519, AES-128-GCM for the Initial packets (FR-002); the TLS 1.3 groups and suites an instance may choose — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1, sntrup761 + X25519 under the private-use number 0xFE31, ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM (FR-031): the cryptographic primitives, the one QUIC fixes, the numbers on the wire
+- ChaCha20-Poly1305 and X25519MLKEM768 by default, Ed25519, AES-128-GCM for the Initial packets and last in every list (FR-002); the TLS 1.3 groups and suites an instance may choose — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1, sntrup761 + X25519 under the private-use number 0xFE31, ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM (FR-031): the cryptographic primitives, the one QUIC fixes, the numbers on the wire
 - The interfaces of an application's own key exchange and cipher suite (FR-032, FR-033): the TLS group and suite numbers, the shares, the seal, the open and the header mask they name
 - The Web PKI and its signature schemes (FR-034): what the transport's servers prove themselves by
 - Application-layer protocol negotiation with the version in the name, session resumption, early data, server name (FR-005, FR-006): TLS security parameters

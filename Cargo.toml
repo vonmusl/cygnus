@@ -20,11 +20,3 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.sntrup761]
 opt-level = 3
-
-# The crates cygnus patches in the open (constitution, Principle XI; spec 004, AD-05): each is its
-# crates.io release, verified by its checksum and patched by scripts/patched.sh from patches/, which
-# must run before any cargo command (tests/native.sh runs it).
-[patch.crates-io]
-iroh = { path = ".build/patched/iroh-1.5.0" }
-iroh-relay = { path = ".build/patched/iroh-relay-1.5.0" }
-rustls = { path = ".build/patched/rustls-0.23.46" }

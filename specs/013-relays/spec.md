@@ -167,7 +167,7 @@ close one chosen; make the far one slightly faster and see the choice kept.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-011** `[pending]` — The system MUST speak to a stock relay — one that checks no chain — under the servers' profile (`specs/004-transport`, FR-034), and mark it, in what it shows the application, as a relay that applies none of the rules of FR-007 to FR-010.
+- **FR-011** `[pending]` — The system MUST speak to a stock relay — one that checks no chain — with the peers' key exchanges and suites and its certificate checked under the Web PKI (`specs/004-transport`, FR-034), and mark it, in what it shows the application, as a relay that applies none of the rules of FR-007 to FR-010.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: —
   - **Test**: —

@@ -159,26 +159,22 @@ fn suite_numbers(provider: &CryptoProvider) -> Vec<u16> {
     provider.cipher_suites.iter().map(|suite| u16::from(suite.suite())).collect()
 }
 
-/// FR-002 (constitution, Principle III): between peers, by default, X25519MLKEM768 then X25519 and
-/// ChaCha20-Poly1305 then AES-256-GCM — AES-128-GCM in no default —, Ed25519 alone checked.
+/// FR-002 (constitution, Principle III): by default, X25519MLKEM768 then X25519 and ChaCha20-Poly1305
+/// then AES-256-GCM, then AES-128-GCM last, which QUIC's Initial packets take; Ed25519 alone checked.
 #[test]
 fn the_peers_provider_offers_the_default_in_order() {
     let random: SharedRandom = counting();
     let provider = provider(&random, DEFAULT_GROUP, &Profile::peers());
     assert_eq!(group_numbers(&provider), vec![0x11EC, 0x001D]);
-    assert_eq!(suite_numbers(&provider), vec![0x1303, 0x1302]);
+    assert_eq!(suite_numbers(&provider), vec![0x1303, 0x1302, 0x1301]);
     assert_eq!(provider.signature_verification_algorithms.supported_schemes(), vec![SignatureScheme::ED25519]);
 }
 
-/// FR-034: toward the transport's servers, by default, the backend's standard lists less
-/// AES-128-GCM, post-quantum first, and every signature scheme the Web PKI uses.
+/// FR-034: the transport's servers' certificates are checked with every signature scheme the Web PKI
+/// uses, where a peer's proof is Ed25519 alone.
 #[test]
-fn the_servers_provider_speaks_their_standard() {
-    let random: SharedRandom = counting();
-    let provider = servers_provider(&random, DEFAULT_GROUP, &Profile::servers());
-    assert_eq!(group_numbers(&provider), vec![0x11EC, 0x001D, 0x0017, 0x0018]);
-    assert_eq!(suite_numbers(&provider), vec![0x1303, 0x1302]);
-    let schemes = provider.signature_verification_algorithms.supported_schemes();
+fn the_servers_are_checked_under_the_web_pki() {
+    let schemes = web_pki_provider().signature_verification_algorithms.supported_schemes();
     for scheme in [SignatureScheme::ECDSA_NISTP256_SHA256, SignatureScheme::ECDSA_NISTP384_SHA384, SignatureScheme::RSA_PSS_SHA256, SignatureScheme::ED25519] {
         assert!(schemes.contains(&scheme), "{scheme:?}");
     }

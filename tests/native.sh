@@ -25,7 +25,6 @@
 # must have AVX2.
 #
 # Folders under .build, kept between runs:
-#   patched       the crates cygnus patches, prepared by scripts/patched.sh
 #   test/cargo    cargo's downloads (CARGO_HOME)
 #   test/target   the build output, and chains/: the throwaway keys and chains of the last run
 
@@ -74,12 +73,11 @@ fi
 
 mkdir -p "$cargo" "$target"
 
-# The one step that needs the network: the crates cygnus patches, prepared from their releases
-# (scripts/patched.sh), then the dependencies, into their folders.
+# The one step that needs the network: the dependencies, into their folder.
 podman run --rm \
 	--volume "$repo:/work" --workdir /work \
 	--volume "$cargo:/cargo" \
-	"$image" sh -c 'sh scripts/patched.sh >/dev/null && cargo fetch --quiet'
+	"$image" cargo fetch --quiet
 
 # The suites, with no route out and a hard ceiling on their time: a hung test
 # is killed with its container.

@@ -150,7 +150,7 @@ not touch identity. The default profile:
 
 | For what | Default | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM — both of 256-bit keys, the larger margin against a quantum computer; AES-128-GCM only by an application's explicit choice | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
+| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM — both of 256-bit keys, the larger margin against a quantum computer —, and AES-128-GCM last, because the transport protects QUIC's Initial packets with the AES-128-GCM of the same list | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
 | Key exchange on every connection | X25519MLKEM768 first — ML-KEM-768 and X25519 together, post-quantum and classical at once —, then X25519 alone, for a peer that has no post-quantum group | [FIPS-203] · [TLS-MLKEM] · [DJB-CURVE25519] · [RFC-7748] |
 | The implementation of both | AWS-LC, through aws-lc-rs: formally verified ML-KEM, a FIPS 140-3 validated module | [LIT-AWS-LC] |
 | Node keys, signatures and the links of a chain | Ed25519 — fixed, never a choice | [DJB-ED25519] · [RFC-8032] |
@@ -159,13 +159,13 @@ not touch identity. The default profile:
 
 - **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
   in its order of preference — post-quantum key exchanges always before classical ones, and ciphers of
-  256-bit keys alone by default —, and TLS 1.3 agrees the first both ends support, a choice its
-  signed transcript keeps anyone in between from lowering. The accepting end agrees in its own order,
-  not the dialer's, so a node prefers what it ranks first whichever end dials. Between two cygnus nodes
-  that is always the post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default
-  only serves a peer that has nothing better, and is never chosen over them. Between constructions,
-  cygnus's default ranks the stronger first, even when it costs a dependency or some performance. There
-  is no RSA and no TLS before 1.3, ever.
+  256-bit keys before AES-128-GCM —, and TLS 1.3 agrees the first both ends support, in the dialing
+  end's order, a choice its signed transcript keeps anyone in between from lowering. An accepting end
+  agrees nothing its own lists leave out. Between two nodes of the default profile, whichever dials,
+  that is always the post-quantum hybrid and ChaCha20-Poly1305; what comes after them only serves a
+  peer whose application chose otherwise, and is never chosen over them between two defaults. Between
+  constructions, cygnus's default ranks the stronger first, even when it costs a dependency or some
+  performance. There is no RSA and no TLS before 1.3, ever.
 - **Bernstein's primitives, where the choice is free.** Where two constructions are equally sound, a
   primitive of Daniel J. Bernstein's wins: the public record supports that trust — a generator designed
   by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from
@@ -186,18 +186,19 @@ not touch identity. The default profile:
   own; cygnus states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
   version 1) and the proof of identity (Ed25519 raw public keys, which addresses and chains rest on)
   are never pluggable.
-- **The transport's servers speak their own standard.** The TLS cygnus speaks to the servers of its
-  transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a connection
-  between peers: it carries what two peers have already encrypted end to end, or questions that are
-  public anyway. It has a profile of its own, apart from the peers': by default the backend's standard
-  one less AES-128-GCM — TLS 1.3, ChaCha20-Poly1305 first among its suites, X25519MLKEM768 first among
-  its key exchanges, the Web PKI's signatures —, so that cygnus works with the transport's stock servers,
-  as the transport itself does ([LIT-IROH]); an application may narrow it or replace it, at the cost
-  of that compatibility.
+- **The transport's servers are checked by their own standard.** The TLS cygnus speaks to the
+  servers of its transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a
+  connection between peers: it carries what two peers have already encrypted end to end, or questions
+  that are public anyway. It offers the peers' key exchanges and suites — the transport takes one
+  provider for both — and checks a server's certificate under the Web PKI, with every signature scheme
+  the backend implements, where a peer's proof is Ed25519 alone; so cygnus works with the transport's
+  stock servers, which agree X25519 where they have no post-quantum group ([LIT-IROH]).
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
   as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
   QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values
-  ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy.
+  ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy —
+  and, because the transport takes that cipher from the negotiable suites, AES-128-GCM in every list,
+  last by default.
 - **Any other exception is written.** Wherever cygnus's own default or built-in options depart from this
   principle — a draw that does not come through the randomness interface, an implementation without
   an audit — it is an entry in the *Accepted Deviations* of the specification that uses it.
@@ -221,8 +222,9 @@ choice is left open because no one profile fits every network, and new construct
 default and lowered by no one in between, is what "without compromise" asks (T8); trusting a primitive
 because of the institution that blessed it would bring back the trusted third party cygnus exists to
 remove (T2) — so trust is earned in public, by a design whose constants are justified and an
-implementation that is verified; the transport's stock servers stay usable, so cygnus reaches wherever
-its transport does (T1); and the core holds the mechanisms while the choices are left to whoever builds
+implementation that is verified; the transport's stock servers stay usable, and the transport is
+taken as released, so cygnus reaches wherever its transport does and can be built on from the public
+registry (T1, T7); and the core holds the mechanisms while the choices are left to whoever builds
 on it, free to plug in any construction they trust (T4, T7, G5) — except the proof of identity, which
 everything else rests on.
 
@@ -292,8 +294,9 @@ or a careless issuer from becoming a loss of everything (T8).
 Every connection is **QUIC whose handshake is mutual TLS 1.3 with raw public keys** ([RFC-7250]):
 each end proves its Ed25519 key. The cipher suite and the key exchange are the default profile's, or
 those the application chose (Principle III; [RFC-8446] §4.2.7, §4.3.2). Every use names its
-application protocol and its version, no session is resumed, no early data is sent, and neither a
-server name nor a network's name travels in the clear.
+application protocol and its version; a node keeps no ticket, so it resumes no session and sends no
+early data, and what the transport's accepting end still hands out is an Accepted Deviation of the
+transport's specification; neither a server name nor a network's name travels in the clear.
 
 - **Identity is the handshake's, and only its.** Who the other end is comes from the key the
   handshake proved, and from nothing else; no protocol running on top carries an identity, proof or
@@ -677,4 +680,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 6.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
+**Version**: 7.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16

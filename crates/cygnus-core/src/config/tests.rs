@@ -31,9 +31,7 @@ fn the_defaults_are_the_recommended_ones() {
     assert!(options.listen.ip().is_unspecified());
     assert_eq!(options.alpn, b"cygnus");
     assert_eq!(options.versions, vec![1]);
-    assert_eq!(options.peers, Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519], cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm] });
-    assert_eq!(options.servers.key_exchanges, vec![KeyExchange::X25519MlKem768, KeyExchange::X25519, KeyExchange::Secp256r1, KeyExchange::Secp384r1]);
-    assert_eq!(options.servers.cipher_suites, vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm]);
+    assert_eq!(options.peers, Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519], cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm] });
     assert_eq!(options.group, 0xFE31);
     assert_eq!(options.message, 4 * 1024 * 1024);
     assert_eq!((options.connections, options.streams), (64, 16));
@@ -91,15 +89,14 @@ fn lookup_options_out_of_bounds_are_refused() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = false\nprefix = 0x02\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\"]\n\n[endpoint.crypto.servers]\nkey-exchanges = [\"x25519\"]\ncipher-suites = [\"aes-128-gcm\", \"chacha20-poly1305\"]\n\n[endpoint.table]\nenabled = false\nbootstrap = [\"127.0.0.1:6881\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n\n[endpoint.lookup]\nenabled = false\nlinks = 4\ndeadline = \"2s\"\n\n[[endpoint.lookup.peers]]\nkey = \"{}\"\nlocators = [\"127.0.0.1:4001\"]\n";
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = false\nprefix = 0x02\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.table]\nenabled = false\nbootstrap = [\"127.0.0.1:6881\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n\n[endpoint.lookup]\nenabled = false\nlinks = 4\ndeadline = \"2s\"\n\n[[endpoint.lookup.peers]]\nkey = \"{}\"\nlocators = [\"127.0.0.1:4001\"]\n";
     let endpoint = endpoint.replace("{}", &key("node-b").to_string());
     let config = Config::from_toml(&toml_with(&endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
         alpn: b"mine".to_vec(),
         versions: vec![2, 1],
-        peers: Profile { key_exchanges: vec![KeyExchange::Sntrup761X25519, KeyExchange::MlKem1024], cipher_suites: vec![CipherSuite::Aes256Gcm] },
-        servers: Profile { key_exchanges: vec![KeyExchange::X25519], cipher_suites: vec![CipherSuite::Aes128Gcm, CipherSuite::ChaCha20Poly1305] },
+        peers: Profile { key_exchanges: vec![KeyExchange::Sntrup761X25519, KeyExchange::MlKem1024], cipher_suites: vec![CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm] },
         group: 0xFE42,
         message: 1024,
         connections: 8,
@@ -152,19 +149,19 @@ fn a_lookup_peer_that_does_not_read_is_refused() {
 }
 
 /// FR-002 (spec 004, FR-002, FR-032, FR-033): a profile with nothing of a kind, a number named twice,
-/// or an application's suite with a key TLS cannot hold is refused at its path; and a word cygnus does not
-/// offer is refused where the TOML names it.
+/// suites without AES-128-GCM, or an application's suite with a key TLS cannot hold is refused at its
+/// path; and a word cygnus does not offer is refused where the TOML names it.
 #[test]
 fn a_profile_out_of_bounds_is_refused() {
     let suite = |key_len| CipherSuite::Custom(Arc::new(Keyed(key_len)));
     let cases = [
         (Options { peers: Profile { key_exchanges: Vec::new(), ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.key-exchanges"),
         (Options { peers: Profile { cipher_suites: Vec::new(), ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
-        (Options { servers: Profile { cipher_suites: Vec::new(), ..Profile::servers() }, ..Options::default() }, "endpoint.crypto.servers.cipher-suites"),
+        (Options { peers: Profile { cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
         (Options { peers: Profile { key_exchanges: vec![KeyExchange::X25519, KeyExchange::X25519], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.key-exchanges"),
         (Options { group: 0x11EC, peers: Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::Sntrup761X25519], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.key-exchanges"),
         (Options { peers: Profile { cipher_suites: vec![CipherSuite::ChaCha20Poly1305, suite(32)], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
-        (Options { servers: Profile { cipher_suites: vec![suite(33)], ..Profile::servers() }, ..Options::default() }, "endpoint.crypto.servers.cipher-suites"),
+        (Options { peers: Profile { cipher_suites: vec![suite(33), CipherSuite::Aes128Gcm], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
     ];
     for (options, expected) in cases {
         match options.validate() {
@@ -176,8 +173,8 @@ fn a_profile_out_of_bounds_is_refused() {
     {
         let unknown = toml_with("[endpoint.crypto]\nkey-exchanges = [\"x448\"]\n", "");
         assert!(matches!(Config::from_toml(&unknown), Err(Error::Invalid { path: "endpoint.crypto.key-exchanges", .. })));
-        let unknown = toml_with("[endpoint.crypto.servers]\ncipher-suites = [\"aes-128-cbc\"]\n", "");
-        assert!(matches!(Config::from_toml(&unknown), Err(Error::Invalid { path: "endpoint.crypto.servers.cipher-suites", .. })));
+        let unknown = toml_with("[endpoint.crypto]\ncipher-suites = [\"aes-128-cbc\"]\n", "");
+        assert!(matches!(Config::from_toml(&unknown), Err(Error::Invalid { path: "endpoint.crypto.cipher-suites", .. })));
     }
 }
 

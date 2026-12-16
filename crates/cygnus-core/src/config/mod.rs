@@ -150,13 +150,11 @@ pub struct Options {
     pub alpn: Vec<u8>,
     /// The versions of the protocol spoken, newest first, 1 to [`VERSIONS`]; `[1]` by default.
     pub versions: Vec<u16>,
-    /// What TLS offers between peers, each list in its order of preference: by default X25519MLKEM768
-    /// then X25519, ChaCha20-Poly1305 then AES-256-GCM ([`Profile::peers`]).
+    /// What TLS offers, each list in its order of preference: by default X25519MLKEM768 then X25519,
+    /// ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM ([`Profile::peers`]). The transport's
+    /// servers — relays, their address discovery, DNS over HTTPS — are offered the same lists (spec
+    /// 004, FR-034).
     pub peers: Profile,
-    /// What TLS offers toward the transport's servers — relays, their address discovery, DNS over
-    /// HTTPS —: by default the backend's standard lists less AES-128-GCM, post-quantum first
-    /// ([`Profile::servers`]), so that stock servers work.
-    pub servers: Profile,
     /// The TLS group number of cygnus's own sntrup761 + X25519 hybrid, when a profile names it; the
     /// private-use 0xFE31 by default.
     pub group: u16,
@@ -195,7 +193,6 @@ impl Default for Options {
             alpn: b"cygnus".to_vec(),
             versions: vec![1],
             peers: Profile::peers(),
-            servers: Profile::servers(),
             group: crate::tls::DEFAULT_GROUP,
             message: 4 * 1024 * 1024,
             connections: 64,
@@ -243,13 +240,11 @@ const LONGEST_KEY: usize = 32;
 /// Where the TOML form names the lists between peers: key exchanges, cipher suites.
 const PEERS_PATHS: (&str, &str) = ("endpoint.crypto.key-exchanges", "endpoint.crypto.cipher-suites");
 
-/// Where the TOML form names the lists toward the transport's servers.
-const SERVERS_PATHS: (&str, &str) = ("endpoint.crypto.servers.key-exchanges", "endpoint.crypto.servers.cipher-suites");
-
 impl Options {
     /// Whether `profile`, its lists at `exchanges` and `suites`, offers something of each kind, names
-    /// each number once, and gives an application's suite a key the TLS library can hold (spec 005,
-    /// FR-002).
+    /// each number once, holds AES-128-GCM — which the transport takes QUIC's Initial packets' cipher
+    /// from (spec 004, FR-002, AD-05) —, and gives an application's suite a key the TLS library can
+    /// hold (spec 005, FR-002).
     fn profile_validate(&self, (exchanges, suites): (&'static str, &'static str), profile: &Profile) -> Result<(), Error> {
         let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
         let groups: Vec<u16> = profile.key_exchanges.iter().map(|kx| kx.number(self.group)).collect();
@@ -269,6 +264,9 @@ impl Options {
             if numbers[..at].contains(number) {
                 return invalid(suites, format!("0x{number:04x}"), "a suite number is named twice");
             }
+        }
+        if !profile.cipher_suites.contains(&CipherSuite::Aes128Gcm) {
+            return invalid(suites, format!("{} suite(s)", numbers.len()), "AES-128-GCM among them, which QUIC's Initial packets take");
         }
         for suite in &profile.cipher_suites {
             if let CipherSuite::Custom(own) = suite
@@ -342,7 +340,6 @@ impl Options {
             return invalid("endpoint.timing.idle", format!("{:?}", self.idle), "longer than the transport's heartbeat of 5 s");
         }
         self.profile_validate(PEERS_PATHS, &self.peers)?;
-        self.profile_validate(SERVERS_PATHS, &self.servers)?;
         for entry in &self.table.bootstrap {
             if entry.rsplit_once(':').is_none_or(|(host, port)| host.is_empty() || port.parse::<u16>().is_err()) {
                 return invalid("endpoint.table.bootstrap", entry.clone(), "a host and a port, as host:port");
