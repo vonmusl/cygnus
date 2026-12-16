@@ -487,18 +487,6 @@ impl FromStr for NodeId {
 pub struct Subnet([u8; SUBNET]);
 
 impl Subnet {
-    /// The subnet's 56 bits as 7 bytes, its first bit set — its form on a lookup's wire (spec 007).
-    #[cfg(feature = "lookup")]
-    pub(crate) fn to_bytes(self) -> [u8; SUBNET] {
-        self.0
-    }
-
-    /// The subnet of 7 bytes, when their first bit is set, as every subnet's is.
-    #[cfg(feature = "lookup")]
-    pub(crate) fn from_bytes(bytes: [u8; SUBNET]) -> Option<Subnet> {
-        (bytes[0] & 0x80 != 0).then_some(Subnet(bytes))
-    }
-
     /// The first address of the /64 under `prefix`: the octet, the subnet's 56 bits, then zeros.
     pub fn network(&self, prefix: Prefix) -> Ipv6Addr {
         let mut octets = [0u8; 16];

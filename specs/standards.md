@@ -60,7 +60,6 @@
 | `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, which relays answer | free (IETF) | `RFC-9308.txt` |
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
 | `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
-| `RFC-6762` | RFC 6762 — *Multicast DNS* | 2013 | Finding the peers of a network on the local network, when the configuration turns it on | free (IETF) | `RFC-6762.txt` |
 | `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.5.0, 2026 | The transport cygnus is built on: every connection, dialing by key, the direct path first | free (online: docs.iroh.computer) | — |
 
 ---
@@ -124,9 +123,9 @@
 
 ## 🧩 The family
 
-🧩 **cygnus has two siblings**, free software under the same philosophy: merkv, a replicated key-value store, and egregor, an overlay. `cygnus-core` depends on neither; `cygnus-vpn` builds its members' table on both. They are cited for what `cygnus-vpn` takes from them.
+🧩 **cygnus has two siblings**, free software under the same philosophy: merkv, a replicated key-value store, and egregora, an overlay. `cygnus-core` depends on neither; `cygnus-vpn` builds its members' table on both. They are cited for what `cygnus-vpn` takes from them.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `LIT-MERKV` | merkv — *Mesh Embedded Replicated Key-Value*, the family's replicated store: specification and constitution (github.com/vonmusl/merkv) | master, 2026 | The store `cygnus-vpn` keeps each network's records and revocation lists in, replicated among its members by exchanging only what differs | free (online: github.com/vonmusl/merkv) | — |
-| `LIT-EGREGOR` | egregor — the family's overlay: specification and constitution (github.com/vonmusl/egregor) | master, 2026 | The overlay `cygnus-vpn` carries the replicated records over, on admitted connections, checking each message before it relays it | free (online: github.com/vonmusl/egregor) | — |
+| `LIT-EGREGORA` | egregora — the family's overlay: specification and constitution (github.com/vonmusl/egregora) | master, 2026 | The overlay `cygnus-vpn` carries the replicated records over, on admitted connections, checking each message before it relays it | free (online: github.com/vonmusl/egregora) | — |

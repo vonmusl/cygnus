@@ -31,8 +31,6 @@ library="crates/cygnus-core"
 # named: a folder ends in /, a file is named whole.
 rules="
 	iroh=transport/
-	iroh_mainline_address_lookup=transport/table.rs
-	n0_mainline=transport/table.rs
 	rustls=tls/
 	sntrup761=tls/kx.rs,tls/kx/
 	curve25519_dalek=tls/kx.rs
@@ -40,7 +38,7 @@ rules="
 	getrandom=random/
 	toml=config/
 	serde=config/
-	futures_util=transport/mod.rs,transport/found.rs"
+	futures_util=transport/mod.rs"
 
 check() {
 	if [ "$2" = ok ]; then

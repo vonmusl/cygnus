@@ -166,15 +166,6 @@ impl IdentityKey {
     pub(crate) fn seed(&self) -> Zeroizing<[u8; KEY]> {
         Zeroizing::new(self.signing.to_bytes())
     }
-
-    /// The key's Ed25519 signature of `message` (RFC 8032 §5.1.6): a statement the node makes about
-    /// itself — its record, or its announcement as a lookup's root (spec 007) —, each under a context of
-    /// its own that `message` begins with; never a link of a chain, which cygnus does not sign
-    /// (constitution, Principle I).
-    #[cfg(feature = "lookup")]
-    pub(crate) fn sign(&self, message: &[u8]) -> [u8; 64] {
-        ed25519_dalek::Signer::sign(&self.signing, message).to_bytes()
-    }
 }
 
 impl fmt::Debug for IdentityKey {

@@ -8,16 +8,16 @@ use std::time::Duration;
 
 use super::*;
 use crate::chain::tests::{chain, key};
-use crate::config::{Options, Table};
+use crate::config::Options;
 use crate::admission::{Admission, Judge, Refused, Stack, NO_POLICY};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist, BLOCKED, NO_GROUP};
 use crate::random::SharedRandom;
 use crate::tls::tests::{counting, credentials, identity, ByHandChaCha, ByHandX25519};
 use crate::tls::{CipherSuite, KeyExchange, Profile};
 
-/// The options of the tests: loopback, no table, no port mapping.
+/// The options of the tests: loopback, the rest the defaults.
 fn options() -> Options {
-    Options { listen: "127.0.0.1:0".parse().unwrap(), table: Table { enabled: false, bootstrap: Vec::new() }, port_mapping: false, ..Options::default() }
+    Options { listen: "127.0.0.1:0".parse().unwrap(), ..Options::default() }
 }
 
 /// The lists of the tests: the nodes under the root, to depth 2, as group 0.
@@ -415,31 +415,21 @@ async fn no_session_is_resumed() {
     }
 }
 
-/// FR-025, FR-026, SC-002: on a table of three nodes run on loopback, a node known only by its key is
-/// found and dialed.
-#[cfg(feature = "table")]
+/// FR-025, SC-002, User Story 4 scenario 2: a key dialed with no locator fails at once — in under a
+/// millisecond, the fastest of ten dials, so a busy scheduler cannot fail the test —, naming the key,
+/// before it takes a place; that it sends nothing either is `tests/silence.rs`'s to prove.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_node_is_found_in_the_table_by_its_key() {
-    let (_testnet, bootstrap) = table::loopback_table().await;
-    let table = Table { enabled: true, bootstrap };
-    let b = endpoint_with("node-b", Options { table: table.clone(), ..options() }, Arc::new(lists())).await;
-    let a = endpoint_with("node-a", Options { table, ..options() }, Arc::new(lists())).await;
-    let accepting = tokio::spawn(async move {
-        let connection = b.accept().await;
-        (b, connection)
-    });
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
-    let dialed = loop {
+async fn a_key_with_no_locator_fails_at_once() {
+    let a = endpoint_with("node-a", options(), Arc::new(lists())).await;
+    let mut fastest = Duration::MAX;
+    for _ in 0..10 {
+        let started = std::time::Instant::now();
         match a.dial(key("node-b"), &[]).await {
-            Ok(connection) => break connection,
-            Err(error) if tokio::time::Instant::now() < deadline => {
-                let _ = error;
-                tokio::time::sleep(Duration::from_millis(500)).await;
-            }
-            Err(error) => panic!("node-b was not found within 30 s: {error}"),
+            Err(Error::NoLocator { key: named }) => assert_eq!(named, key("node-b")),
+            other => panic!("{other:?}"),
         }
-    };
-    assert_eq!(dialed.peer().public_key(), key("node-b"));
-    let (_b, accepted) = accepting.await.unwrap();
-    assert!(accepted.is_some());
+        fastest = fastest.min(started.elapsed());
+    }
+    assert!(fastest < Duration::from_millis(1), "{fastest:?}");
+    assert_eq!(a.places_used(), 0);
 }

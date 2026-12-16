@@ -23,7 +23,8 @@ fn toml_with(endpoint: &str, extra: &str) -> String {
     )
 }
 
-/// FR-003: every option has its recommended default.
+/// FR-003 (spec 004, FR-027, FR-035): every option has its recommended default, and none contacts
+/// another host — the port mapping off.
 #[test]
 fn the_defaults_are_the_recommended_ones() {
     let options = Options::default();
@@ -36,46 +37,20 @@ fn the_defaults_are_the_recommended_ones() {
     assert_eq!(options.message, 4 * 1024 * 1024);
     assert_eq!((options.connections, options.streams), (64, 16));
     assert_eq!((options.opening, options.idle), (Duration::from_secs(10), Duration::from_secs(30)));
-    assert_eq!(options.table, Table { enabled: true, bootstrap: Vec::new() });
-    assert!(options.port_mapping);
+    assert!(!options.port_mapping);
     assert_eq!(options.prefix, Prefix::DEFAULT);
-    assert_eq!(options.lookup, Lookup { enabled: true, peers: Vec::new(), links: 32, deadline: Duration::from_secs(5) });
     assert!(options.validate().is_ok());
 }
 
 /// FR-002, FR-006: an option out of its bounds is refused, naming its path.
 #[test]
 fn options_out_of_bounds_are_refused_with_their_path() {
-    let cases: [(Options, &str); 6] = [
+    let cases: [(Options, &str); 5] = [
         (Options { versions: Vec::new(), ..Options::default() }, "endpoint.versions"),
         (Options { versions: vec![1, 1], ..Options::default() }, "endpoint.versions"),
         (Options { streams: 0, ..Options::default() }, "endpoint.limits.streams"),
         (Options { connections: 0, ..Options::default() }, "endpoint.limits.connections"),
         (Options { idle: Duration::from_secs(5), ..Options::default() }, "endpoint.timing.idle"),
-        (Options { table: Table { enabled: true, bootstrap: vec!["no-port".to_string()] }, ..Options::default() }, "endpoint.table.bootstrap"),
-    ];
-    for (options, expected) in cases {
-        match options.validate() {
-            Err(Error::Invalid { path, .. }) => assert_eq!(path, expected),
-            other => panic!("{expected}: {other:?}"),
-        }
-    }
-}
-
-/// FR-002 (spec 007): the lookup's options out of their bounds, and an application protocol that is
-/// the lookup's own, are refused, naming their path.
-#[test]
-fn lookup_options_out_of_bounds_are_refused() {
-    let peer = |name: &str| LookupPeer { key: key(name), locators: Vec::new() };
-    let lookup = |links, deadline, peers| Options { lookup: Lookup { enabled: true, peers, links, deadline }, ..Options::default() };
-    let five = Duration::from_secs(5);
-    let cases: [(Options, &str); 6] = [
-        (lookup(0, five, Vec::new()), "endpoint.lookup.links"),
-        (lookup(32, Duration::from_millis(50), Vec::new()), "endpoint.lookup.deadline"),
-        (lookup(32, Duration::from_secs(11), Vec::new()), "endpoint.lookup.deadline"),
-        (lookup(1, five, vec![peer("node-a"), peer("node-b")]), "endpoint.lookup.peers"),
-        (lookup(32, five, vec![peer("node-a"), peer("node-a")]), "endpoint.lookup.peers"),
-        (Options { alpn: b"cygnus-lookup".to_vec(), ..Options::default() }, "endpoint.alpn"),
     ];
     for (options, expected) in cases {
         match options.validate() {
@@ -89,9 +64,8 @@ fn lookup_options_out_of_bounds_are_refused() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = false\nprefix = 0x02\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.table]\nenabled = false\nbootstrap = [\"127.0.0.1:6881\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n\n[endpoint.lookup]\nenabled = false\nlinks = 4\ndeadline = \"2s\"\n\n[[endpoint.lookup.peers]]\nkey = \"{}\"\nlocators = [\"127.0.0.1:4001\"]\n";
-    let endpoint = endpoint.replace("{}", &key("node-b").to_string());
-    let config = Config::from_toml(&toml_with(&endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n", key("node-b")))).unwrap();
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nprefix = 0x02\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
         alpn: b"mine".to_vec(),
@@ -105,10 +79,8 @@ fn the_toml_form_gives_the_same_configuration() {
         window: Window { connection: 65536, stream: 8192 },
         opening: Duration::from_secs(5),
         idle: Duration::from_secs(20),
-        table: Table { enabled: false, bootstrap: vec!["127.0.0.1:6881".to_string()] },
-        port_mapping: false,
+        port_mapping: true,
         prefix: Prefix::new(0x02).unwrap(),
-        lookup: Lookup { enabled: false, peers: vec![LookupPeer { key: key("node-b"), locators: vec!["127.0.0.1:4001".parse().unwrap()] }], links: 4, deadline: Duration::from_secs(2) },
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.id(), crate::tls::tests::credentials("node-a").id());
@@ -136,16 +108,6 @@ fn a_prefix_with_a_meaning_is_refused() {
         }
         other => panic!("{other:?}"),
     }
-}
-
-/// FR-004 (spec 007): a lookup peer whose key or locator does not read is refused at its path.
-#[cfg(feature = "toml")]
-#[test]
-fn a_lookup_peer_that_does_not_read_is_refused() {
-    let bad_key = toml_with("[[endpoint.lookup.peers]]\nkey = \"zz\"\n", "");
-    assert!(matches!(Config::from_toml(&bad_key), Err(Error::Invalid { path: "endpoint.lookup.peers.key", .. })));
-    let bad_locator = toml_with(&format!("[[endpoint.lookup.peers]]\nkey = \"{}\"\nlocators = [\"nowhere\"]\n", key("node-b")), "");
-    assert!(matches!(Config::from_toml(&bad_locator), Err(Error::Invalid { path: "endpoint.lookup.peers.locators", .. })));
 }
 
 /// FR-002 (spec 004, FR-002, FR-032, FR-033): a profile with nothing of a kind, a number named twice,
@@ -225,6 +187,22 @@ fn an_unknown_key_is_refused() {
             assert!(reason.contains("lisen"), "{reason}");
         }
         other => panic!("{other:?}"),
+    }
+}
+
+/// FR-004 (spec 004, FR-025): the sections of the public table and of the lookup among linked nodes,
+/// both gone, are unknown keys, refused where they stand.
+#[cfg(feature = "toml")]
+#[test]
+fn removed_sections_are_unknown() {
+    for (section, name) in [("[endpoint.table]\nenabled = true\n", "table"), ("[endpoint.lookup]\nenabled = true\n", "lookup")] {
+        match Config::from_toml(&toml_with(section, "")) {
+            Err(Error::Toml { line, reason, .. }) => {
+                assert_eq!(line, 1, "{reason}");
+                assert!(reason.contains(name), "{reason}");
+            }
+            other => panic!("{name}: {other:?}"),
+        }
     }
 }
 
