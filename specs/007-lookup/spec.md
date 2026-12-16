@@ -26,7 +26,7 @@ direct path opens. It never crosses the members' protocol, and no member forward
 **In scope**: the members' protocol, its name and version, and the connections it gives the
 replication; the record and what it carries; offering the replication the node's own record, and
 taking from it the records it brought; judging a record, for the table and for the replication; the
-table, its bound and the lifetime of a record; looking up a member by an address, an address in its
+table, its bound and the events that end a record; looking up a member by an address, an address in its
 subnet, or its key; handing what the table holds to the transport's dial; taking and offering
 revocation lists; the bounds of what the replication hands in; the table the application can watch;
 the errors.
@@ -101,22 +101,26 @@ alone; the connection opens at the locators its record gave.
 
 The application plugs in a replication — `lynx-vpn` plugs in merkv over egregor (`specs/014-vpn`) —,
 and the node gives it the members' protocol: connections admission accepted for the direction
-`control`. With no server and no coordinator, every member comes to hold every record of its network;
-a member that leaves stops being renewed, and its record ages out.
+`control`. With no server and no coordinator, every member comes to hold every record of its network.
+A record changes only when something happens — the member signs a newer one, its key is revoked —,
+never with the passing of time: a member that stops keeps its record, which is still the way to reach
+it when it comes back.
 
 **Why this priority**: the lookup is only as good as the table it reads.
 
 **Independent Test**: on loopback, hand one node the records of five members through a replication made
 for the test, once in order and once shuffled and twice over; see its table hold the same five records
-both times; stop renewing one and see it dropped at the end of its lifetime.
+both times; then hand it a revocation list that revokes one, and see that record dropped at once and
+refused when the replication brings it again; leave another member silent, and see its record stay.
 
 **Acceptance Scenarios**:
 
 1. **Given** a record the replication brings, **When** it passes the judgement, **Then** the table holds
    it, and the subscription shows it
-2. **Given** a member that stops, **When** its record's lifetime passes without a newer one, **Then**
-   every member drops it
-3. **Given** a peer that rules do not allow for `control`, **When** it opens a connection of the
+2. **Given** a member whose key the network's owner revokes, **When** the revocation list reaches the
+   members, **Then** every member drops its record, and refuses it when the replication brings it again
+3. **Given** a member that stops, **When** nothing else happens, **Then** every member keeps its record
+4. **Given** a peer that rules do not allow for `control`, **When** it opens a connection of the
    members' protocol, **Then** the connection is refused
 
 ---
@@ -213,7 +217,7 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/found.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-011** `[pending]` — The system MUST put in its record exactly the fields of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, after the context the table gives; and sign a new one, with a newer sequence, whenever its locators, its home relays or its measured distances to them change, and before half its lifetime has passed.
+- **FR-011** `[pending]` — The system MUST put in its record exactly the fields of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, after the context the table gives; and sign a new one, with a newer sequence, whenever its locators, its home relays or its measured distances to them change, and only then — never to renew one that nothing changed.
   - **Standard**: [RFC-8032] §5.1.6 (clause not verified)
   - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/transport/found.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
@@ -241,7 +245,7 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-018** `[pending]` — The system MUST drop a record that no newer one replaced within the record's lifetime, telling the application.
+- **FR-018** `[pending]` — The system MUST end a record only on an event — a newer record of its key replaces it; its chain stops validating, or its key or a link of its chain is revoked, or the access rules stop allowing it (FR-016) —, telling the application of each record dropped; and never for its age, keeping no lifetime and asking no member to renew its record: whether a member is up is not the table's to say.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -252,14 +256,13 @@ record changes and when a connection of the members' protocol opens.
 
 ### Limits
 
-The limits of FR-011, FR-012, FR-017 and FR-018. What the replication hands the node is bound by them,
+The limits of FR-011, FR-012 and FR-017. What the replication hands the node is bound by them,
 whatever the configuration says.
 
 | Limit | Value |
 |---|---|
 | A record or a revocation list handed in by the replication | 64 KiB |
 | Records a network's table holds | 4 096 |
-| A record's lifetime, without a newer one | 3 600 s |
 
 ### The record
 
