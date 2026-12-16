@@ -204,12 +204,12 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 | Part | Bytes |
 |---|---|
 | List | a COSE_Sign1 message as a link's (`specs/002-chains`), its protected header's type the text `cygnus-revocations-v1` |
-| Network | the claim `lx-network`: the network's root key, 32 bytes |
-| Sequence | the claim `lx-sequence`: an unsigned integer that only grows; a newer list replaces the older whole |
+| Network | the claim `cy-network`: the network's root key, 32 bytes |
+| Sequence | the claim `cy-sequence`: an unsigned integer that only grows; a newer list replaces the older whole |
 | Made | the claim `6`: the time the list was made, in seconds since 1970 in UTC |
-| Revoked keys | the claim `lx-keys`: a list of Ed25519 public keys, 32 bytes each |
-| Revoked links | the claim `lx-links`: a list of link identifiers, 16 bytes each |
-| Signer's chain | the claim `lx-chain`: the chain of the key that signs the list, to the network's root, its leaf's link granting the role `lists` |
+| Revoked keys | the claim `cy-keys`: a list of Ed25519 public keys, 32 bytes each |
+| Revoked links | the claim `cy-links`: a list of link identifiers, 16 bytes each |
+| Signer's chain | the claim `cy-chain`: the chain of the key that signs the list, to the network's root, its leaf's link granting the role `lists` |
 | Bounds | at most 1 024 entries in all; at most 40 KiB |
 
 ### Key Entities
