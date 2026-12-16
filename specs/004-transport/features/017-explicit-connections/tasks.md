@@ -1,7 +1,7 @@
 # Tasks: Explicit Connections
 
 **Input**: [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md),
-[contracts/api.md](contracts/api.md), [spec.md](spec.md) — FR-025, FR-027, FR-035, FR-036; 005 FR-001,
+[contracts/api.md](contracts/api.md), [spec.md](../../spec.md) — FR-025, FR-027, FR-035, FR-036; 005 FR-001,
 FR-003
 
 **Tests**: each task names the test that shows it; the native suites, clippy, ShellCheck and the
@@ -24,34 +24,36 @@ contracts run at the end.
 
 ## Phase 2: What leaves
 
-- [ ] T005 Remove the public table: the feature `table`, `transport/table.rs`, the two crates,
+- [X] T005 Remove the public table: the feature `table`, `transport/table.rs`, the two crates,
   `config::Table` and `[table]` (`crates/cygnus-core/Cargo.toml`, `src/transport/`, `src/config/`)
-- [ ] T006 Remove the lookup among linked nodes: `src/lookup/`, `transport/found.rs`, the feature
+- [X] T006 Remove the lookup among linked nodes: `src/lookup/`, `transport/found.rs`, the feature
   `lookup`, `config::Lookup`, `config::LookupPeer`, the lookup's ALPN, links and tasks in the endpoint,
-  `admission::Use::Lookup`, what only the lookup used in `identity/` and `tls/`, `blake3` and its
+  `admission::Purpose::Lookup`, what only the lookup used in `identity/` and `tls/`, `blake3` and its
   profile (`crates/cygnus-core/`, `Cargo.toml`)
-- [ ] T007 The dependency contract's closed list, wrapping rules and ceiling
+- [X] T007 The dependency contract's closed list, wrapping rules and ceiling
   (`tests/contracts/cargo-deps.sh`, `tests/contracts/wrapped-libraries.sh`)
 
 ## Phase 3: Nothing unwritten connects
 
-- [ ] T008 The port mapping off by default (`crates/cygnus-core/src/config/mod.rs`); test
+- [X] T008 The port mapping off by default (`crates/cygnus-core/src/config/mod.rs`); test
   `the_defaults_are_the_recommended_ones` (`crates/cygnus-core/src/config/tests.rs`)
-- [ ] T009 A dial with no locator fails at once with `Error::NoLocator { key }`, before taking a place
+- [X] T009 A dial with no locator fails at once with `Error::NoLocator { key }`, before taking a place
   (`crates/cygnus-core/src/transport/endpoint.rs`, `error.rs`); test
   `a_key_with_no_locator_fails_at_once` (`crates/cygnus-core/src/transport/tests.rs`)
-- [ ] T010 A TOML file naming `[table]` or `[lookup]` is refused as unknown; test
+- [X] T010 A TOML file naming `[endpoint.table]` or `[endpoint.lookup]` is refused as unknown; test
   `removed_sections_are_unknown` (`crates/cygnus-core/src/config/tests.rs`)
-- [ ] T011 An endpoint with only its credentials sends nothing for 30 s, on the namespace's counters;
+- [X] T011 An endpoint with only its credentials sends nothing for 30 s, on the namespace's counters;
   test `an_endpoint_with_only_its_credentials_sends_nothing` (`crates/cygnus-core/tests/silence.rs`)
 
 ## Phase 4: Documents and checks
 
-- [ ] T012 [P] `docs/transport.md`, `docs/config.md`, `docs/lookup.md` (specified, not built),
+- [X] T012 [P] `docs/transport.md`, `docs/config.md`, `docs/lookup.md` (specified, not built),
   `docs/organization.md`, `README.md`
-- [ ] T013 004 FR-025, FR-027, FR-035, FR-036 `[implemented]` with their **Code** and **Test**; their
-  rows leave `specs/deviations.md` in the same commit (`specs/004-transport/spec.md`)
-- [ ] T014 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; the lock's count
-- [ ] T015 `/speckit-converge`
-- [ ] T016 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
+- [X] T013 004 FR-025, FR-035, FR-036 `[implemented]`, and FR-027 back to `[field validation]` (a real
+  router: CHK002), with their **Code** and **Test**; their rows leave `specs/deviations.md` in the same
+  commit, and 007's pending requirements lose the paths of the code that left
+  (`specs/004-transport/spec.md`, `specs/007-lookup/spec.md`)
+- [X] T014 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; the lock's count
+- [X] T015 `/speckit-converge`
+- [X] T016 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
   `tasks.md` to `features/017-explicit-connections/`

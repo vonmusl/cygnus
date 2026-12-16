@@ -81,7 +81,7 @@ fn a_stack_admits_only_when_every_layer_does() {
 /// FR-029: what a layer held is let go when a later layer refuses.
 #[test]
 fn a_refusal_lets_go_of_what_was_held() {
-    let peer = candidate("node-a", Purpose::Lookup);
+    let peer = candidate("node-a", Purpose::Application { version: 2 });
     let flag = Arc::new(AtomicBool::new(false));
     let stack = Stack::new(vec![Arc::new(Holding(Arc::clone(&flag))), refuses(3)]);
     assert!(stack.admit(&peer, Box::new(|_| {})).is_err());
@@ -114,14 +114,14 @@ fn only_the_first_layer_regroups() {
 /// FR-030: a policy of a function sees the candidate — its key, chain and purpose — and judges it once.
 #[test]
 fn a_function_judges_the_candidate() {
-    let only_applications = Judge::new(|candidate: &Candidate| match candidate.purpose() {
-        Purpose::Application { .. } if candidate.chain().leaf() == Some(candidate.key()) => Ok(GroupName(2)),
-        _ => Err(Refused::new(11, "no lookups here")),
+    let only_new = Judge::new(|candidate: &Candidate| match candidate.purpose() {
+        Purpose::Application { version: 3.. } if candidate.chain().leaf() == Some(candidate.key()) => Ok(GroupName(2)),
+        _ => Err(Refused::new(11, "too old a version")),
     });
-    let application = candidate("node-b", Purpose::Application { version: 3 });
-    assert_eq!(only_applications.admit(&application, Box::new(|_| {})).map(|(group, _)| group), Ok(GroupName(2)));
-    let link = candidate("node-b", Purpose::Lookup);
-    let refused = only_applications.admit(&link, Box::new(|_| {})).map(|(group, _)| group).unwrap_err();
-    assert_eq!((refused.code(), refused.reason()), (11, "no lookups here"));
-    assert_eq!(refused.to_string(), "no lookups here (code 11)");
+    let new = candidate("node-b", Purpose::Application { version: 3 });
+    assert_eq!(only_new.admit(&new, Box::new(|_| {})).map(|(group, _)| group), Ok(GroupName(2)));
+    let old = candidate("node-b", Purpose::Application { version: 1 });
+    let refused = only_new.admit(&old, Box::new(|_| {})).map(|(group, _)| group).unwrap_err();
+    assert_eq!((refused.code(), refused.reason()), (11, "too old a version"));
+    assert_eq!(refused.to_string(), "too old a version (code 11)");
 }

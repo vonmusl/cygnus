@@ -80,8 +80,11 @@ podman run --rm \
 	"$image" cargo fetch --quiet
 
 # The suites, with no route out and a hard ceiling on their time: a hung test
-# is killed with its container.
-podman run --rm --network none --timeout 1800 \
+# is killed with its container. NET_ADMIN reaches only the container's own
+# namespace, which has the loopback interface alone: the silence test
+# (crates/cygnus-core/tests/silence.rs) gives it a route over loopback, so that
+# a packet to any host is counted as sent.
+podman run --rm --network none --cap-add NET_ADMIN --timeout 1800 \
 	--volume "$repo:/work" --workdir /work \
 	--volume "$cargo:/cargo" \
 	--volume "$target:/target" --env CARGO_TARGET_DIR=/target \

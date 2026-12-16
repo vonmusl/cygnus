@@ -33,8 +33,8 @@ failures=0
 # The closed lists of crates/cygnus-core/Cargo.toml, one per section; each name's
 # reason is beside it in the manifest, and its audit status in the plan.
 core_dependencies="
-	iroh iroh-mainline-address-lookup n0-mainline rustls
-	sntrup761 curve25519-dalek ed25519-dalek blake3 zeroize subtle tokio
+	iroh rustls
+	sntrup761 curve25519-dalek ed25519-dalek zeroize subtle tokio
 	thiserror getrandom toml serde futures-util"
 core_build=""
 core_dev="tokio"
@@ -49,10 +49,12 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 387 since feature 011:
-# AWS-LC, the backend the maintainer chose (aws-lc-rs, aws-lc-sys), and the five crates that build
-# its C sources (cmake, dunce, fs_extra, jobserver, pkg-config).
-ceiling=387
+# The locked packages: today's count is the ceiling, raised only on purpose. 381 since feature 017,
+# which took out the public table and its six crates (iroh-mainline-address-lookup, n0-mainline,
+# serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
+# aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
+# pkg-config) came with feature 011.
+ceiling=381
 
 # The transport's floors: the releases reviewed.
 floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"

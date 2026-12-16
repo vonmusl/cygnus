@@ -55,9 +55,6 @@ pub(crate) struct Admission {
     pub(crate) own: Arc<[u8]>,
     /// The octet the endpoint names its peers' addresses and subnets under.
     pub(crate) prefix: Prefix,
-    /// Whether the connections this admits are links of the lookup (spec 007) rather than the
-    /// application's.
-    pub(crate) lookup: bool,
 }
 
 /// A connection that has opened: the transport's connection, the peer it proved, the version agreed,
@@ -242,7 +239,7 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, chain: Chain, proven: P
         close(quic, Refusal::LeafNotProven);
         return Err(Error::LeafNotProven { at: *at, leaf: leaf.id(), proven: proven.id() });
     }
-    let purpose = if admission.lookup { Purpose::Lookup } else { Purpose::Application { version } };
+    let purpose = Purpose::Application { version };
     let candidate = Candidate::new(proven, chain, purpose);
     let (group, hold) = admission.policy.admit(&candidate, on).map_err(|refused| {
         close(quic, Refusal::Policy(refused.code()));

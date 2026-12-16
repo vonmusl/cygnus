@@ -16,7 +16,5 @@ repository = "https://github.com/vonmusl/cygnus"
 opt-level = 3
 [profile.dev.package.ed25519-dalek]
 opt-level = 3
-[profile.dev.package.blake3]
-opt-level = 3
 [profile.dev.package.sntrup761]
 opt-level = 3

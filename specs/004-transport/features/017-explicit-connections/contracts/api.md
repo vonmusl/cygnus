@@ -7,7 +7,7 @@ Removed:
 ```rust
 pub mod lookup;                                   // the whole module, with the feature `lookup`
 config::Table; config::Lookup; config::LookupPeer; // and Options::table, Options::lookup
-admission::Use::Lookup;
+admission::Purpose::Lookup;
 // the features `table` and `lookup`
 ```
 

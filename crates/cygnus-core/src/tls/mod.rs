@@ -448,13 +448,6 @@ impl Credentials {
     pub(crate) fn seed(&self) -> Zeroizing<[u8; 32]> {
         self.key.seed()
     }
-
-    /// The identity key's signature of `message`, a statement the node makes about itself
-    /// ([`IdentityKey::sign`]).
-    #[cfg(feature = "lookup")]
-    pub(crate) fn sign(&self, message: &[u8]) -> [u8; 64] {
-        self.key.sign(message)
-    }
 }
 
 impl fmt::Debug for Credentials {

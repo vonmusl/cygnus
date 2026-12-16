@@ -202,36 +202,36 @@ record changes and when a connection of the members' protocol opens.
 
 - **FR-001** `[pending]` — The system MUST keep no links and replicate no record of its own: serve the members' protocol — accept and dial connections under its name, each a connection of `specs/004-transport`, admitted for the direction `control` — only when the instance turns it on, and hand those connections to the replication the application plugs in, which carries records and revocation lists between members; take from that replication every record and list it brought (FR-016, FR-019); and offer it the node's own record each time it signs one (FR-011).
   - **Standard**: —
-  - **Code**: `crates/cygnus-core/src/lookup/node.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name `cygnus-members`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-009** `[pending]` — The system MUST answer a lookup — by an address, by an address in a subnet, or by a key — from its table alone, giving the member whose key gives back the address, whose subnet holds it, or that is the key sought, with no message sent to any node for it; fail at once, naming what was sought, when no record matches; and fail a lookup of a subnet that two records match, naming both keys.
   - **Standard**: [LIT-YGGDRASIL] (clause not verified)
-  - **Code**: `crates/cygnus-core/src/lookup/node.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/mod.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/found.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-011** `[pending]` — The system MUST put in its record exactly the fields of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, after the context the table gives; and sign a new one, with a newer sequence, whenever its locators, its home relays or its measured distances to them change, and only then — never to renew one that nothing changed.
   - **Standard**: [RFC-8032] §5.1.6 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/lookup/wire.rs`, `crates/cygnus-core/src/transport/found.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-012** `[pending]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/lookup/wire.rs`, `crates/cygnus-core/src/lookup/node.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a member's address, or one in its subnet —, giving back the whole key, and the table as a subscription — every member known, with its key, address, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
-  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/lookup/mod.rs`, `crates/cygnus-core/src/lookup/node.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — take, offer, judge, look up —, the peer or what was looked up, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/lookup/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-015** `[pending]` — The system MUST offer the replication the judgement of FR-016 and FR-019 on its own, for a record or a list before the replication keeps it or passes it on, so that no replication need relay what a member would not take; and take records and lists in any order, any number of times, leaving the same table.
   - **Standard**: —
   - **Code**: —

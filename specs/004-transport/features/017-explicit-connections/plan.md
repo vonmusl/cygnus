@@ -1,6 +1,6 @@
 # Implementation Plan: Explicit Connections
 
-**Branch**: `feature/017-explicit-connections` | **Specification**: [004-transport](spec.md), with [005-configuration](../005-configuration/spec.md), [007-lookup](../007-lookup/spec.md) and [014-vpn](../014-vpn/spec.md)
+**Branch**: `feature/017-explicit-connections` | **Specification**: [004-transport](../../spec.md), with [005-configuration](../../../005-configuration/spec.md), [007-lookup](../../../007-lookup/spec.md) and [014-vpn](../../../014-vpn/spec.md)
 
 **Input**: the open deviations 004 FR-025, FR-027, FR-035 and FR-036, and the parts of 005 FR-001 and
 FR-003 they bring (design review D02, D07; the maintainer's decisions of 2026-12-15, no public table,
@@ -59,7 +59,7 @@ Settled by the principles, without a question:
 **Crates affected**: `cygnus-core` — `transport/` (`table.rs` and `found.rs` removed; `endpoint.rs`
 loses the table, the lookup's links and their tasks, and fails a dial with no locator at once;
 `error.rs` gains `Error::NoLocator`), `config/` (`Table`, `Lookup`, `LookupPeer` and their TOML
-sections leave; `port_mapping` defaults to off), `lookup/` (removed), `admission/` (`Use::Lookup`
+sections leave; `port_mapping` defaults to off), `lookup/` (removed), `admission/` (`Purpose::Lookup`
 leaves), `identity/` and `tls/` (what only the lookup used), `lib.rs`. Workspace: the `blake3`
 profile.
 
@@ -132,7 +132,7 @@ crates/cygnus-core/src/lib.rs                           # no lookup module
 crates/cygnus-core/src/lookup/                          # removed
 crates/cygnus-core/src/transport/table.rs, found.rs     # removed
 crates/cygnus-core/src/transport/endpoint.rs, mod.rs, error.rs, tests.rs
-crates/cygnus-core/src/admission/mod.rs                 # Use::Lookup leaves
+crates/cygnus-core/src/admission/mod.rs                 # Purpose::Lookup leaves
 crates/cygnus-core/src/identity/mod.rs, key.rs; tls/mod.rs   # what only the lookup used
 crates/cygnus-core/src/config/mod.rs, toml.rs, tests.rs # Table, Lookup leave; port mapping off
 crates/cygnus-core/tests/silence.rs                     # FR-035, FR-036: nothing leaves

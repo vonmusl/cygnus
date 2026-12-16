@@ -68,7 +68,7 @@ fn changes_judge_open_connections_again() {
     let lists = lists(Blacklist::default());
     let verdicts = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&verdicts);
-    let (group, _held) = Admission::admit(&lists, &candidate("node-a", Purpose::Lookup), Box::new(move |verdict| seen.lock().unwrap().push(verdict))).unwrap();
+    let (group, _held) = Admission::admit(&lists, &candidate("node-a", Purpose::Application { version: 2 }), Box::new(move |verdict| seen.lock().unwrap().push(verdict))).unwrap();
     assert_eq!(group, GroupName(0));
     lists.set_white(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(7))]));
     lists.set_black(Blacklist::new([key("anchor")]));
@@ -99,12 +99,12 @@ fn a_refusal_names_the_blocked_node() {
     assert!(text.contains(&blocked.id().to_string()), "{text}");
 }
 
-/// FR-006: the lists are an admission policy, judging every purpose alike, refusing with code 1 a chain
+/// FR-006: the lists are an admission policy, judging every version alike, refusing with code 1 a chain
 /// that fits no group and with code 2 a blocked path.
 #[test]
 fn the_lists_are_a_policy() {
     let policy = lists(Blacklist::new([key("node-b")]));
-    for purpose in [Purpose::Application { version: 1 }, Purpose::Lookup] {
+    for purpose in [Purpose::Application { version: 1 }, Purpose::Application { version: 2 }] {
         let (group, _) = Admission::admit(&policy, &candidate("node-a", purpose), Box::new(|_| {})).unwrap();
         assert_eq!(group, GroupName(0));
         let stranger = Admission::admit(&policy, &candidate("stranger", purpose), Box::new(|_| {})).map(|(group, _)| group).unwrap_err();

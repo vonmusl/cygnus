@@ -20,7 +20,7 @@
 ## R2 — The lookup among linked nodes leaves now
 
 - **Decision**: `crates/cygnus-core/src/lookup/`, `transport/found.rs`, the feature `lookup`,
-  `config::Lookup`, `config::LookupPeer`, the ALPN `cygnus-lookup/1`, `admission::Use::Lookup` and
+  `config::Lookup`, `config::LookupPeer`, the ALPN `cygnus-lookup/1`, `admission::Purpose::Lookup` and
   `blake3` are removed. Spec 007 stays `[pending]` whole; its requirements close in the
   membership-records work, which builds the members' table its text describes.
 - **Why**: the maintainer's answer to Q3. Spec 007 now forbids `cygnus-core` links of its own
@@ -48,17 +48,29 @@
 ## R5 — Proving that nothing leaves (FR-035, FR-036)
 
 - **Decision**: `crates/cygnus-core/tests/silence.rs`, a test binary of its own, reads the network
-  namespace's counters (`/proc/net/snmp`, `/proc/net/snmp6`: IPv4 and IPv6 packets sent, those
-  dropped for want of a route, multicast sent, UDP datagrams and ICMP messages sent), starts an
-  endpoint with nothing but its credentials and the defaults, waits 30 s, closes it, and finds every
-  counter unchanged.
-- **Why**: the test container has no route out, and the kernel counts every packet a process of the
-  namespace sends — to loopback, to a multicast group, or refused for want of a route. 30 s covers the
-  endpoint's start and the transport's periodic report, which runs every 20 to 26 s (iroh 1.5.0,
-  `socket.rs`, `new_re_stun_timer`). Its own binary, because cargo runs test binaries one after
-  another, so no other test sends while it counts.
+  namespace's counters (`/proc/net/snmp`, `/proc/net/netstat`, `/proc/net/snmp6`: IPv4 and IPv6
+  packets sent, those dropped for want of a route, multicast and broadcast sent, UDP datagrams, ICMP
+  messages, TCP opens), starts an endpoint with nothing but its credentials and the defaults, waits
+  30 s, and finds every counter unchanged. Before it starts, it gives the namespace a default route
+  over loopback, both families (`tests/native.sh` lets the container change its own namespace,
+  `--cap-add NET_ADMIN`); last, it sends one datagram to a documentation address of each family
+  (RFC 5737, RFC 3849) and requires the counters to move.
+- **Why**: the test container has the loopback interface alone and no route out, and the kernel counts
+  every packet a process of the namespace sends — to loopback, to a group, or refused for want of a
+  route. 30 s covers the endpoint's start and the transport's periodic report, which runs every 20 to
+  26 s (iroh 1.5.0, `socket.rs`, `new_re_stun_timer`). Its own binary, because cargo runs test
+  binaries one after another, so no other test sends while it counts and none sees the route.
+- **The route over loopback, found while building**: the first run failed on one IPv4 and one IPv6
+  `OutNoRoutes`. The cause is the interface probe of `netdev` 0.47.0 (under iroh's `netwatch`), which at
+  start connects a UDP socket to 10.254.254.254:1 and to fdff:ffff:…:1 and never writes to it, to learn
+  which local address the kernel would pick: a route lookup, nothing sent, but counted as a failed
+  route in a namespace with none — the same counter a real send to another host moves there. With a
+  route over loopback, a send to any host is counted as sent (`OutRequests`, `OutDatagrams`) and a
+  route lookup counts nothing, so the two are told apart. The control datagram proves, on every run,
+  that the counters see a send.
 - **Alternatives**: capturing packets with a sniffer in the container — a privilege and a tool the
-  image does not have, for the same answer.
+  image does not have, for the same answer; dropping `OutNoRoutes` from the counters — which would
+  leave the test blind to exactly the sends FR-035 forbids.
 
 ## R6 — Defaults
 

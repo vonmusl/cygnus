@@ -6,7 +6,9 @@
 //! handshake proves a peer's key; its chain of keys, each signed by the key above it, grants that key an
 //! authority's trust ([`chain`]), and a whitelist of groups admits it while a blacklist of keys refuses
 //! it ([`lists`]). Connections run on iroh's protocol: QUIC whose handshake is mutual TLS 1.3 with raw
-//! public keys, ChaCha20-Poly1305 and the sntrup761 + X25519 hybrid ([`tls`], [`transport`]).
+//! public keys, X25519MLKEM768 and ChaCha20-Poly1305 first by default ([`tls`], [`transport`]). An
+//! endpoint contacts nothing its configuration does not name: a peer is dialed at the locators the
+//! application gives, and nothing is published or announced anywhere.
 //!
 //! cygnus persists nothing, makes no key and signs no link: the application hands it its configuration
 //! ([`config`]), its key and its chain, made externally, and the generator every random byte comes from
@@ -17,8 +19,6 @@ pub mod chain;
 pub mod config;
 pub mod identity;
 pub mod lists;
-#[cfg(feature = "lookup")]
-pub mod lookup;
 pub mod random;
 pub mod tls;
 pub mod transport;

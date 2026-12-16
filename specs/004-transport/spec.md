@@ -266,14 +266,14 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-025** `[pending]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives — however the application found them, the local network included — or at those its network's table holds (`specs/007-lookup`, FR-010); and the dial fails at once, naming the key, when neither has any.
+- **FR-025** `[implemented]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives — however the application found them, the local network included — or at those its network's table holds (`specs/007-lookup`, FR-010); and the dial fails at once, naming the key, when neither has any.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-027** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing otherwise.
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/config/toml.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/config/tests.rs`, `crates/cygnus-core/tests/silence.rs`
+- **FR-027** `[field validation]` — The system MUST, only when the instance turns it on — it is off by default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing otherwise.
   - **Standard**: [RFC-6887] (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: no test
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
+  - **Test**: `crates/cygnus-core/src/config/tests.rs`, `crates/cygnus-core/tests/silence.rs`
 - **FR-028** `[pending]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain, the network it asks for, the use and the side —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/mod.rs`
@@ -302,14 +302,14 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/tls/tests.rs`
-- **FR-035** `[pending]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
+- **FR-035** `[implemented]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-036** `[pending]` — The system MUST announce nothing on the local network and listen there for no announcement — no multicast and no broadcast of its own, but the router's discovery when the port mapping is turned on (FR-027) —: a peer the application finds on the local network reaches the endpoint as a locator of the dial (FR-025), its key still proven by the handshake (maintainer, 2026-12-16).
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
+  - **Test**: `crates/cygnus-core/tests/silence.rs`
+- **FR-036** `[implemented]` — The system MUST announce nothing on the local network and listen there for no announcement — no multicast and no broadcast of its own, but the router's discovery when the port mapping is turned on (FR-027) —: a peer the application finds on the local network reaches the endpoint as a locator of the dial (FR-025), its key still proven by the handshake (maintainer, 2026-12-16).
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/tests/silence.rs`
 
 ### Key Entities
 

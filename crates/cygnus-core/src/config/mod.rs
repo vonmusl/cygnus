@@ -13,7 +13,7 @@ mod toml;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use crate::identity::{Prefix, PublicKey};
+use crate::identity::Prefix;
 use crate::lists::Lists;
 use crate::tls::{CipherSuite, Credentials, Profile};
 
@@ -41,105 +41,9 @@ impl Default for Window {
     }
 }
 
-/// The public table — the Mainline distributed table — as an endpoint uses it (spec 004, FR-025,
-/// FR-026).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Table {
-    /// Whether the endpoint publishes its addresses in the table and looks peers up there; on by
-    /// default. Off, it publishes nothing and looks nothing up.
-    pub enabled: bool,
-    /// The table's nodes to enter it by, as `host:port`; none — the default — means the table's
-    /// customary entry nodes.
-    pub bootstrap: Vec<String>,
-}
-
-impl Default for Table {
-    /// The table on, entered by its customary nodes.
-    fn default() -> Table {
-        Table { enabled: true, bootstrap: Vec::new() }
-    }
-}
-
 /// The transport's heartbeat: every connection, and each of its paths, hears from the endpoint this
 /// often (spec 004, FR-015), so the idle time must be longer.
 pub const HEARTBEAT: Duration = Duration::from_secs(5);
-
-/// The lookup's protocol name, which no application protocol may take (spec 007, FR-002).
-pub(crate) const LOOKUP_PROTOCOL: &[u8] = b"cygnus-lookup";
-
-/// The one version of the lookup's protocol this end speaks: its links name `cygnus-lookup/1`.
-pub(crate) const LOOKUP_VERSION: u16 = 1;
-
-/// The longest deadline a lookup may have: how long a node holds a lookup it passed on (spec 007,
-/// Limits).
-pub const LONGEST_DEADLINE: Duration = Duration::from_secs(10);
-
-/// The shortest deadline a lookup may have.
-pub const SHORTEST_DEADLINE: Duration = Duration::from_millis(100);
-
-/// The most locators a lookup peer is given.
-pub const PEER_LOCATORS: usize = 16;
-
-/// The largest message on a link of the lookup (spec 007, Limits).
-pub(crate) const LINK_MESSAGE: usize = 4096;
-
-/// The intervals and lifetimes of the lookup among nodes (spec 007, Limits) — fixed, and shorter only in
-/// the tests.
-#[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(feature = "lookup"), expect(dead_code, reason = "only the lookup reads its timing; without it the endpoint takes it and leaves it"))]
-pub(crate) struct LookupTiming {
-    /// The root's interval between announcements.
-    pub(crate) interval: Duration,
-    /// How long a root, and a link's announcement, count unheard.
-    pub(crate) lifetime: Duration,
-    /// How long a record found serves.
-    pub(crate) lasting: Duration,
-    /// The first back-off before dialing a configured peer again.
-    pub(crate) first_backoff: Duration,
-    /// The longest back-off.
-    pub(crate) last_backoff: Duration,
-}
-
-/// The lookup's intervals and lifetimes, as the specification gives them.
-pub(crate) const LOOKUP_TIMING: LookupTiming = LookupTiming {
-    interval: Duration::from_secs(60),
-    lifetime: Duration::from_secs(180),
-    lasting: Duration::from_secs(300),
-    first_backoff: Duration::from_secs(1),
-    last_backoff: Duration::from_secs(60),
-};
-
-/// A peer the node keeps a link with, for the lookup among nodes (spec 007, FR-001).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LookupPeer {
-    /// Its key.
-    pub key: PublicKey,
-    /// Where to dial it — IP addresses and ports, at most [`PEER_LOCATORS`] —; none: found by the
-    /// public table, or by the lookup through other links.
-    pub locators: Vec<SocketAddr>,
-}
-
-/// The lookup among linked nodes (spec 007).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Lookup {
-    /// Whether the node takes part: keeps links, answers lookups and sends its own; on by default. Off,
-    /// it keeps no link, and finds only the peers it is connected to.
-    pub enabled: bool,
-    /// The peers to keep links with; none by default — the node then has only the links others open.
-    pub peers: Vec<LookupPeer>,
-    /// The cap of links, those dialed and those accepted; 32 by default, at least 1. Links also count
-    /// against the endpoint's connections.
-    pub links: usize,
-    /// The deadline of a lookup; 5 s by default, from [`SHORTEST_DEADLINE`] to [`LONGEST_DEADLINE`].
-    pub deadline: Duration,
-}
-
-impl Default for Lookup {
-    /// On, with no peer named, at most 32 links, a 5 s deadline.
-    fn default() -> Lookup {
-        Lookup { enabled: true, peers: Vec::new(), links: 32, deadline: Duration::from_secs(5) }
-    }
-}
 
 /// The endpoint's options. Every one has a recommended default ([`Options::default`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -173,16 +77,13 @@ pub struct Options {
     /// With nothing received for this long, a connection ends; 30 s by default, and always longer than
     /// the [`HEARTBEAT`].
     pub idle: Duration,
-    /// The public table.
-    pub table: Table,
-    /// Whether the endpoint asks the local router to map its port; on by default (spec 004, FR-027).
+    /// Whether the endpoint asks the local router to map its port; off by default, for it tells the
+    /// router the node is there (spec 004, FR-027, FR-035).
     pub port_mapping: bool,
     /// The octet peers' addresses and subnets are named under; `fd`, the Unique Local range, by
     /// default (spec 001, FR-012). Another octet separates networks, or — `02` — gives Yggdrasil's own
     /// addresses; one whose range already has a meaning cannot be built.
     pub prefix: Prefix,
-    /// The lookup among linked nodes (spec 007).
-    pub lookup: Lookup,
 }
 
 impl Default for Options {
@@ -201,10 +102,8 @@ impl Default for Options {
             window: Window::default(),
             opening: Duration::from_secs(10),
             idle: Duration::from_secs(30),
-            table: Table::default(),
-            port_mapping: true,
+            port_mapping: false,
             prefix: Prefix::DEFAULT,
-            lookup: Lookup::default(),
         }
     }
 }
@@ -278,34 +177,6 @@ impl Options {
         Ok(())
     }
 
-    /// Whether the lookup's options are within their bounds, and the application's protocol is not the
-    /// lookup's (spec 007).
-    fn lookup_validate(&self) -> Result<(), Error> {
-        let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
-        let lookup = &self.lookup;
-        if self.alpn == LOOKUP_PROTOCOL {
-            return invalid("endpoint.alpn", "cygnus-lookup".to_string(), "cygnus-lookup is the lookup's own protocol");
-        }
-        if lookup.links == 0 {
-            return invalid("endpoint.lookup.links", lookup.links.to_string(), "at least 1 link");
-        }
-        if lookup.deadline < SHORTEST_DEADLINE || lookup.deadline > LONGEST_DEADLINE {
-            return invalid("endpoint.lookup.deadline", format!("{:?}", lookup.deadline), "100 ms to 10 s");
-        }
-        if lookup.peers.len() > lookup.links {
-            return invalid("endpoint.lookup.peers", lookup.peers.len().to_string(), "no more peers than links");
-        }
-        for (at, peer) in lookup.peers.iter().enumerate() {
-            if lookup.peers[..at].iter().any(|earlier| earlier.key == peer.key) {
-                return invalid("endpoint.lookup.peers", peer.key.to_string(), "a peer is named twice");
-            }
-            if peer.locators.len() > PEER_LOCATORS {
-                return invalid("endpoint.lookup.peers.locators", peer.locators.len().to_string(), "at most 16 locators");
-            }
-        }
-        Ok(())
-    }
-
     /// Whether every option is within its bounds, naming the first that is not (FR-002).
     pub fn validate(&self) -> Result<(), Error> {
         let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
@@ -339,13 +210,7 @@ impl Options {
         if self.idle <= HEARTBEAT {
             return invalid("endpoint.timing.idle", format!("{:?}", self.idle), "longer than the transport's heartbeat of 5 s");
         }
-        self.profile_validate(PEERS_PATHS, &self.peers)?;
-        for entry in &self.table.bootstrap {
-            if entry.rsplit_once(':').is_none_or(|(host, port)| host.is_empty() || port.parse::<u16>().is_err()) {
-                return invalid("endpoint.table.bootstrap", entry.clone(), "a host and a port, as host:port");
-            }
-        }
-        self.lookup_validate()
+        self.profile_validate(PEERS_PATHS, &self.peers)
     }
 }
 

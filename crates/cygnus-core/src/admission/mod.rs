@@ -36,8 +36,8 @@ impl fmt::Display for GroupName {
     }
 }
 
-/// What a connection is for: the application's protocol at a version, or a link of the lookup among
-/// nodes (spec 007), so that one policy can treat the two apart.
+/// What a connection is for: the application's protocol at a version — the members' protocol joins it
+/// with membership records (spec 007, FR-002) —, so that one policy can treat each apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Purpose {
     /// The application's protocol, at the version agreed.
@@ -45,8 +45,6 @@ pub enum Purpose {
         /// The version.
         version: u16,
     },
-    /// A link of the lookup among nodes.
-    Lookup,
 }
 
 /// A peer to judge: the key its handshake proved, its chain — every link verified, the leaf that key, or

@@ -14,12 +14,8 @@
 //! alpn = "cygnus"
 //! versions = [1]
 //! group = 0xFE31
-//! port-mapping = true
+//! port-mapping = false       # true asks the local router to map the port
 //! prefix = 0xFD                # the octet of addresses; 0x02 gives Yggdrasil's own
-//!
-//! [endpoint.table]
-//! enabled = true
-//! bootstrap = []               # or ["host:port", …]
 //!
 //! [endpoint.limits]
 //! message = 4194304
@@ -34,15 +30,6 @@
 //! [endpoint.timing]
 //! opening = "10s"
 //! idle = "30s"
-//!
-//! [endpoint.lookup]
-//! enabled = true
-//! links = 32
-//! deadline = "5s"
-//!
-//! [[endpoint.lookup.peers]]       # one per peer to keep a link with; none by default
-//! key = "<64 hexadecimal digits of the peer's Ed25519 public key>"
-//! locators = ["192.0.2.1:7523"]   # optional: without, the table or the lookup finds it
 //!
 //! [identity]
 //! key = "-----BEGIN PRIVATE KEY-----\n…"
@@ -63,7 +50,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, Lookup, LookupPeer, Options, Table, Window, PEERS_PATHS};
+use super::{Config, Error, Options, Window, PEERS_PATHS};
 use crate::chain::{Chain, Link};
 use crate::identity::{Error as NameError, IdentityKey, Prefix, PublicKey};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
@@ -104,9 +91,6 @@ struct Endpoint {
     port_mapping: Option<bool>,
     /// The octet of addresses.
     prefix: Option<u8>,
-    /// `[endpoint.table]`.
-    #[serde(default)]
-    table: TableEntry,
     /// `[endpoint.limits]`.
     #[serde(default)]
     limits: Limits,
@@ -116,9 +100,6 @@ struct Endpoint {
     /// `[endpoint.timing]`.
     #[serde(default)]
     timing: Timing,
-    /// `[endpoint.lookup]`.
-    #[serde(default)]
-    lookup: LookupEntry,
 }
 
 /// `[endpoint.crypto]`: what TLS offers, to peers and to the transport's servers alike.
@@ -143,42 +124,6 @@ fn profile_of(path: (&'static str, &'static str), exchanges: Option<Vec<String>>
         None => default.cipher_suites,
     };
     Ok(Profile { key_exchanges, cipher_suites })
-}
-
-/// `[endpoint.table]`.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct TableEntry {
-    /// Whether the table is used.
-    enabled: Option<bool>,
-    /// Its entry nodes.
-    bootstrap: Option<Vec<String>>,
-}
-
-/// `[endpoint.lookup]`.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
-struct LookupEntry {
-    /// Whether the node takes part.
-    enabled: Option<bool>,
-    /// The cap of links.
-    links: Option<usize>,
-    /// The deadline of a lookup.
-    deadline: Option<String>,
-    /// `[[endpoint.lookup.peers]]`.
-    #[serde(default)]
-    peers: Vec<PeerEntry>,
-}
-
-/// One `[[endpoint.lookup.peers]]`.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PeerEntry {
-    /// Its key, in hexadecimal.
-    key: String,
-    /// Where to dial it, as `address:port`.
-    #[serde(default)]
-    locators: Vec<String>,
 }
 
 /// `[endpoint.limits]`.
@@ -274,30 +219,6 @@ fn prefix_of(octet: u8) -> Result<Prefix, Error> {
     })
 }
 
-/// The lookup's options of `[endpoint.lookup]`, each left out taking its default.
-fn lookup_of(entry: LookupEntry) -> Result<Lookup, Error> {
-    let defaults = Lookup::default();
-    let peers = entry
-        .peers
-        .into_iter()
-        .map(|peer| {
-            let key = PublicKey::from_text(&peer.key).map_err(|_| invalid("endpoint.lookup.peers.key", peer.key.as_str(), "an Ed25519 public key, 64 hexadecimal digits"))?;
-            let locators = peer
-                .locators
-                .iter()
-                .map(|text| text.parse::<SocketAddr>().map_err(|_| invalid("endpoint.lookup.peers.locators", text.as_str(), "an IP address and a port, such as 192.0.2.1:7523")))
-                .collect::<Result<Vec<_>, _>>()?;
-            Ok(LookupPeer { key, locators })
-        })
-        .collect::<Result<Vec<_>, Error>>()?;
-    Ok(Lookup {
-        enabled: entry.enabled.unwrap_or(defaults.enabled),
-        peers,
-        links: entry.links.unwrap_or(defaults.links),
-        deadline: entry.deadline.map_or(Ok(defaults.deadline), |text| duration("endpoint.lookup.deadline", &text))?,
-    })
-}
-
 /// The options of `[endpoint]`, each left out taking its default.
 fn options(endpoint: Endpoint) -> Result<Options, Error> {
     let defaults = Options::default();
@@ -323,13 +244,8 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         },
         opening: timed("endpoint.timing.opening", timing.opening, defaults.opening)?,
         idle: timed("endpoint.timing.idle", timing.idle, defaults.idle)?,
-        table: Table {
-            enabled: endpoint.table.enabled.unwrap_or(defaults.table.enabled),
-            bootstrap: endpoint.table.bootstrap.unwrap_or(defaults.table.bootstrap),
-        },
         port_mapping: endpoint.port_mapping.unwrap_or(defaults.port_mapping),
         prefix: endpoint.prefix.map_or(Ok(defaults.prefix), prefix_of)?,
-        lookup: lookup_of(endpoint.lookup)?,
     };
     options.validate()?;
     Ok(options)

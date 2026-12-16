@@ -16,10 +16,10 @@ still names `[table]` or `[lookup]` is refused as naming an unknown key (005 FR-
 ## The dial
 
 A dial is `(key, locators)`. With at least one locator, it goes as before. With none, it fails with
-`Error::NoLocator { key }` at once: no place of the ceiling taken, no packet sent, a refusal published
-like every other.
+`Error::NoLocator { key }` at once: no place of the ceiling taken, no packet sent, and no event, since
+no peer was reached — the caller has the error, as with any dial the transport could not start.
 
-## What a connection is for (`admission::Use`)
+## What a connection is for (`admission::Purpose`)
 
-`Use::Lookup` leaves: a connection is for the application's protocol at a version. The members'
+`Purpose::Lookup` leaves: a connection is for the application's protocol at a version. The members'
 protocol (`specs/007-lookup`, FR-002) brings its own use in the membership-records work.

@@ -8,7 +8,9 @@
 //! the connection handed to the application.
 //! It carries tagged [`Stream`]s of whole messages and unreliable datagrams, until silence, a close or a
 //! revocation ends it — and the application learns which ([`Ended`]). A peer is dialed by its key, at
-//! the IP addresses and ports given — always both — or at those the public table finds.
+//! the IP addresses and ports given — always both —; with none, the dial fails at once. The endpoint
+//! contacts nothing its configuration does not name, publishes its addresses in no public table, and
+//! announces nothing on the local network.
 //!
 //! The endpoint publishes what happens as [`Event`]s, and follows the policy's later verdicts on every open
 //! connection: the one no longer admitted is closed as revoked.
@@ -16,15 +18,10 @@
 mod admit;
 mod endpoint;
 mod error;
-#[cfg(feature = "lookup")]
-mod found;
 mod stream;
-#[cfg(feature = "table")]
-mod table;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -292,30 +289,6 @@ impl Places {
     #[cfg(test)]
     fn used(&self) -> usize {
         self.used.load(Ordering::Acquire)
-    }
-}
-
-/// The peers the endpoint holds the application's connections with, each counted by connection, which
-/// a lookup answers from first (spec 007, FR-009).
-#[derive(Default)]
-pub(crate) struct Known(Mutex<HashMap<PublicKey, usize>>);
-
-impl Known {
-    /// Counts one connection with `key` more when `opened`, one less otherwise: the one place the count
-    /// changes.
-    pub(crate) fn change(&self, key: PublicKey, opened: bool) {
-        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let count = known.entry(key).or_insert(0);
-        *count = if opened { count.saturating_add(1) } else { count.saturating_sub(1) };
-        if *count == 0 {
-            known.remove(&key);
-        }
-    }
-
-    /// A known peer that `matches` says is the one sought.
-    #[cfg(feature = "lookup")]
-    pub(crate) fn find(&self, matches: impl Fn(&PublicKey) -> bool) -> Option<PublicKey> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).keys().find(|key| matches(key)).copied()
     }
 }
 

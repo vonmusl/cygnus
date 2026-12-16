@@ -114,7 +114,7 @@
 
 🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `cygnus-core` judges every record and never depends on how it travels; `cygnus-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregora](https://github.com/vonmusl/egregora), cygnus's siblings, on connections cygnus admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
 
-> 🚧 The rules, the new chain format, the members' records, relays and the VPN itself are specified and being built; today's code still has the whitelist, 128-byte links, a Yggdrasil-style lookup tree, and the Mainline table, which is on its way out. `mise run spec-status` lists exactly what's left.
+> 🚧 The rules, the new chain format, the members' records, relays and the VPN itself are specified and being built; today's code still has the whitelist and 128-byte links, and dials a machine only at the addresses you hand it. `mise run spec-status` lists exactly what's left.
 
 🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every cygnus connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a network with no center looks like. cygnus adds what neither has on its own: networks that belong to whoever holds their root, with access control by chains and rules and no coordination server anywhere.
 
@@ -135,13 +135,13 @@
 
 🎛️ Everything else is yours. Rank any TLS 1.3 key exchange or cipher suite AWS-LC has — cygnus's own sntrup761 hybrid too — in a config file or in code. Or plug in your own, written with whatever code you trust, through two small traits. Relays and the like get a list of their own, in their own standard, so stock iroh relays just work: they carry nothing but what's already encrypted end to end.
 
-> ⚠️ Not every implementation cygnus uses has had a public security audit — the sntrup761 option and its combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand cygnus; and iroh as released has no setting to stop an accepting end from handing out session tickets, or to let it decide the order of what is agreed. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
+> ⚠️ Not every implementation cygnus uses has had a public security audit — the sntrup761 option and its combiner, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand cygnus; and iroh as released has no setting to stop an accepting end from handing out session tickets, or to let it decide the order of what is agreed. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
 
 ---
 
 ## 🚧 Status
 
-🌱 cygnus is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, the transport on iroh, and a lookup among machines. A design review then reshaped what comes next, and it is all written down in `specs/`: nothing contacted unless configured, chains with roles and expiry, allow-only rules, members' records in place of the lookup tree, the owner's own relays, and the VPN itself — the `cygnus` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
+🌱 cygnus is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, and the transport on iroh, which contacts nothing you didn't name — a test watches the kernel's counters to prove it. A design review then reshaped what comes next, and it is all written down in `specs/`: chains with roles and expiry, allow-only rules, members' records, the owner's own relays, and the VPN itself — the `cygnus` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
 
 ---
 
