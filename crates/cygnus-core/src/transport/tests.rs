@@ -256,13 +256,19 @@ fn offering(peers: Profile) -> Options {
     Options { peers, opening: Duration::from_secs(3), ..options() }
 }
 
-/// A profile of one key exchange and one suite.
+/// A profile of one key exchange and one suite, then AES-128-GCM, which every list holds for QUIC's
+/// Initial packets (004 AD-05).
 fn only(kx: KeyExchange, suite: CipherSuite) -> Profile {
-    Profile { key_exchanges: vec![kx], cipher_suites: vec![suite] }
+    let mut cipher_suites = vec![suite];
+    if cipher_suites[0] != CipherSuite::Aes128Gcm {
+        cipher_suites.push(CipherSuite::Aes128Gcm);
+    }
+    Profile { key_exchanges: vec![kx], cipher_suites }
 }
 
 /// FR-002, FR-031: two endpoints connect under every built-in key exchange — cygnus's sntrup761 hybrid
-/// among them — and under every built-in suite, each the only one both ends offer.
+/// among them — and under every built-in suite, each the only key exchange both ends offer, or the
+/// suite both rank first.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_built_in_key_exchange_and_suite_connects() {
     let words = ["x25519-mlkem768", "secp256r1-mlkem768", "mlkem768", "mlkem1024", "x25519", "secp256r1", "secp384r1", "sntrup761-x25519"];
@@ -276,17 +282,15 @@ async fn every_built_in_key_exchange_and_suite_connects() {
     }
 }
 
-/// FR-002: peers that share no key exchange, or no suite, do not connect. The accepting end refuses in
-/// the handshake; the dialing end learns it by the alert when its first message fits one packet — as
-/// with X25519 alone —, and otherwise — the transport not passing the alert on when that message spans
-/// two packets, as X25519MLKEM768's share makes it — at its opening deadline.
+/// FR-002: peers that share no key exchange do not connect. The accepting end refuses in the
+/// handshake; the dialing end learns it by the alert when its first message fits one packet — as with
+/// X25519 alone —, and otherwise — the transport not passing the alert on when that message spans two
+/// packets, as X25519MLKEM768's share makes it — at its opening deadline.
 #[tokio::test(flavor = "multi_thread")]
-async fn peers_with_nothing_in_common_are_refused() {
+async fn peers_with_no_key_exchange_in_common_are_refused() {
     let cases = [
         (only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305), only(KeyExchange::Secp256r1, CipherSuite::ChaCha20Poly1305), true),
-        (only(KeyExchange::X25519, CipherSuite::ChaCha20Poly1305), only(KeyExchange::X25519, CipherSuite::Aes256Gcm), true),
         (only(KeyExchange::X25519MlKem768, CipherSuite::ChaCha20Poly1305), only(KeyExchange::Secp256r1, CipherSuite::ChaCha20Poly1305), false),
-        (only(KeyExchange::X25519MlKem768, CipherSuite::ChaCha20Poly1305), only(KeyExchange::X25519MlKem768, CipherSuite::Aes256Gcm), false),
     ];
     for (case, (dialing, accepting, one_packet)) in cases.into_iter().enumerate() {
         let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
@@ -300,26 +304,52 @@ async fn peers_with_nothing_in_common_are_refused() {
     }
 }
 
-/// FR-002 (004 AD-05): the accepting end agrees in its own order, not the dialer's — a dialer ranking
-/// X25519 first gets X25519MLKEM768 from an end that ranks it first, and a dialer ranking
-/// ChaCha20-Poly1305 first gets AES-256-GCM from an end that ranks that first.
+/// FR-002 (004 AD-05): the dialing end's order decides — a dialer ranking X25519 first gets it from
+/// an end that ranks X25519MLKEM768 first, and a dialer ranking ChaCha20-Poly1305 first gets it from
+/// an end that ranks AES-256-GCM first.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_accepting_ends_order_decides() {
+async fn the_dialing_ends_order_decides() {
     let by_hand = Arc::new(ByHandX25519::default());
-    let dialing = Profile { key_exchanges: vec![KeyExchange::Custom(by_hand.clone()), KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::ChaCha20Poly1305] };
+    let dialing = Profile { key_exchanges: vec![KeyExchange::Custom(by_hand.clone()), KeyExchange::X25519MlKem768], ..Profile::peers() };
     let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
     let b = endpoint_with("node-b", offering(Profile::peers()), Arc::new(lists())).await;
     let _ = connect(&a, &b, "node-b").await;
-    assert!(by_hand.started.load(Ordering::SeqCst) >= 1, "the dialer offered X25519 first");
-    assert_eq!(by_hand.completed.load(Ordering::SeqCst), 0, "the accepting end agreed X25519, the dialer's first, over X25519MLKEM768, its own");
+    assert_eq!(by_hand.completed.load(Ordering::SeqCst), 1, "the accepting end agreed X25519, the dialer's first");
 
     let chacha = Arc::new(ByHandChaCha::default());
-    let dialing = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Custom(chacha.clone()), CipherSuite::Aes256Gcm] };
-    let accepting = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Aes256Gcm, CipherSuite::ChaCha20Poly1305] };
+    let dialing = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Custom(chacha.clone()), CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm] };
+    let accepting = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Aes256Gcm, CipherSuite::ChaCha20Poly1305, CipherSuite::Aes128Gcm] };
     let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
     let b = endpoint_with("node-b", offering(accepting), Arc::new(lists())).await;
     let _ = connect(&a, &b, "node-b").await;
-    assert_eq!(chacha.sealed.load(Ordering::SeqCst), 0, "the accepting end agreed the dialer's first suite over its own");
+    assert!(chacha.sealed.load(Ordering::SeqCst) >= 1, "the accepting end agreed ChaCha20-Poly1305, the dialer's first");
+}
+
+/// FR-002 (constitution, Principle III): two nodes of the default profile agree X25519MLKEM768,
+/// whichever end dials — X25519, ranked second on both, here by hand, is never completed.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_nodes_of_the_default_agree_the_post_quantum_hybrid() {
+    let (on_a, on_b) = (Arc::new(ByHandX25519::default()), Arc::new(ByHandX25519::default()));
+    let default_with = |second: &Arc<ByHandX25519>| Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::Custom(second.clone())], ..Profile::peers() };
+    let a = endpoint_with("node-a", offering(default_with(&on_a)), Arc::new(lists())).await;
+    let b = endpoint_with("node-b", offering(default_with(&on_b)), Arc::new(lists())).await;
+    let _ = connect(&a, &b, "node-b").await;
+    let _ = connect(&b, &a, "node-a").await;
+    assert_eq!(on_a.completed.load(Ordering::SeqCst) + on_b.completed.load(Ordering::SeqCst), 0, "X25519 agreed between two defaults");
+}
+
+/// FR-002 (004 AD-05): two peers that share no suite but AES-128-GCM, which every list holds for QUIC's
+/// Initial packets, agree it.
+#[tokio::test(flavor = "multi_thread")]
+async fn peers_sharing_no_other_suite_agree_aes_128_gcm() {
+    let chacha = Arc::new(ByHandChaCha::default());
+    let dialing = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Custom(chacha.clone()), CipherSuite::Aes128Gcm] };
+    let accepting = Profile { key_exchanges: vec![KeyExchange::X25519MlKem768], cipher_suites: vec![CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm] };
+    let a = endpoint_with("node-a", offering(dialing), Arc::new(lists())).await;
+    let b = endpoint_with("node-b", offering(accepting), Arc::new(lists())).await;
+    let (to_b, _) = connect(&a, &b, "node-b").await;
+    assert_eq!(to_b.peer().public_key(), key("node-b"));
+    assert_eq!(chacha.sealed.load(Ordering::SeqCst), 0, "a suite the accepting end does not offer was agreed");
 }
 
 /// FR-032, FR-033: an application's own key exchange and suite carry a connection — here X25519 and
@@ -348,8 +378,9 @@ async fn an_applications_own_key_exchange_and_suite_carry_a_connection() {
     assert!(suite.sealed.load(Ordering::SeqCst) > sealed);
 }
 
-/// FR-006 (004 AD-05): with cygnus's settings, an endpoint keeps no ticket and hands none out, so a second
-/// connection can never start with early data — while the same two endpoints with resumption on can.
+/// FR-006 (004 AD-05): with cygnus's settings, an endpoint keeps no ticket, so its second connection
+/// can never start with early data — while the same two endpoints keeping tickets can, the accepting
+/// end handing them out as the transport's release does.
 #[tokio::test(flavor = "multi_thread")]
 async fn no_session_is_resumed() {
     for resumes in [true, false] {

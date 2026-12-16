@@ -14,10 +14,8 @@
 | `AGENTS.md` | The day-to-day rules for people and coding agents, subordinate to the constitution |
 | `LICENSE`, `COPYING` | The terms: the LGPL 3.0 — cygnus is under it or any later version —, and the GPL 3.0 it builds on |
 | `mise.toml` | The repository's tasks |
-| `Cargo.toml`, `Cargo.lock` | The workspace, the crates cygnus patches, and every locked package |
+| `Cargo.toml`, `Cargo.lock` | The workspace and every locked package |
 | `crates/cygnus-core/` | The library: identity, chains, the admission policy and the lists that are its default, the TLS profiles and the interfaces of an application's own cryptography, the transport, the lookup among nodes, the configuration |
-| `patches/` | The patches cygnus applies to crates.io releases, each with the release's checksum |
-| `scripts/patched.sh` | Prepares the patched crates in `.build/patched/` |
 | `scripts/chain.sh` | Makes keys, links and chains with openssl, and the tests' throwaway set |
 | `.gitignore` | What git never tracks: build output, agents' folders, Spec Kit's generated scaffold |
 | `.specify/memory/constitution.md` | The constitution: the philosophy, the goals that follow from it, and the principles that follow from both |

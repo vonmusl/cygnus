@@ -63,7 +63,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, Lookup, LookupPeer, Options, Table, Window, PEERS_PATHS, SERVERS_PATHS};
+use super::{Config, Error, Lookup, LookupPeer, Options, Table, Window, PEERS_PATHS};
 use crate::chain::{Chain, Link};
 use crate::identity::{Error as NameError, IdentityKey, Prefix, PublicKey};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
@@ -121,23 +121,10 @@ struct Endpoint {
     lookup: LookupEntry,
 }
 
-/// `[endpoint.crypto]`: what TLS offers between peers, and `[endpoint.crypto.servers]`.
+/// `[endpoint.crypto]`: what TLS offers, to peers and to the transport's servers alike.
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct CryptoEntry {
-    /// The key exchanges, in order.
-    key_exchanges: Option<Vec<String>>,
-    /// The cipher suites, in order.
-    cipher_suites: Option<Vec<String>>,
-    /// `[endpoint.crypto.servers]`.
-    #[serde(default)]
-    servers: ServersEntry,
-}
-
-/// `[endpoint.crypto.servers]`: what TLS offers toward the transport's servers.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-struct ServersEntry {
     /// The key exchanges, in order.
     key_exchanges: Option<Vec<String>>,
     /// The cipher suites, in order.
@@ -325,7 +312,6 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         alpn: endpoint.alpn.map_or(defaults.alpn, String::into_bytes),
         versions: endpoint.versions.unwrap_or(defaults.versions),
         peers: profile_of(PEERS_PATHS, endpoint.crypto.key_exchanges, endpoint.crypto.cipher_suites, defaults.peers)?,
-        servers: profile_of(SERVERS_PATHS, endpoint.crypto.servers.key_exchanges, endpoint.crypto.servers.cipher_suites, defaults.servers)?,
         group: endpoint.group.unwrap_or(defaults.group),
         message: endpoint.limits.message.unwrap_or(defaults.message),
         connections: endpoint.limits.connections.unwrap_or(defaults.connections),

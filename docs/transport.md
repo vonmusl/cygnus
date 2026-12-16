@@ -14,7 +14,7 @@
 
 💓 **Keep-alive.** The transport hears from every connection and each of its paths every 5 s — iroh's heartbeat, which its multipath needs —, so a connection ends as silent only when its peer is gone.
 
-🔁 **No resumption.** Every handshake is full: no ticket is kept or issued, and no early data is sent or accepted, by cygnus's patch to the transport ([patches.md](patches.md)). No address-validation token is issued either, by the server configuration every accepted connection takes.
+🔁 **No resumption.** Every handshake an endpoint dials is full: it keeps no ticket (`max_tls_tickets(0)`), so it resumes nothing and sends no early data. iroh's accepting end still hands each peer two single-use tickets, and offers no setting against it (spec 004, AD-05); no node of cygnus keeps them, and the application sees a connection only after its handshake is complete and its peer admitted. No address-validation token is issued either, by the server configuration every accepted connection takes.
 
 🗺️ **Found with no server.** With the `table` feature and the option on, the endpoint publishes its IP addresses and ports in the Mainline distributed table, under a record its key signs, and looks there for a peer dialed with none; it enters the table by its customary nodes, or those the configuration names. With the `portmapper` feature and the option on, it asks the local router to map its port.
 

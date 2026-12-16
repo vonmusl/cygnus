@@ -67,7 +67,7 @@
 | `013-relays` | FR-008 | Pairs carried only under a `forward` rule, same-root among declared roots | No relay server | Design review D13, approved by the maintainer; closes in the relays work |
 | `013-relays` | FR-009 | Clients and pairs re-judged at once on a change of rules or revocations | No relay server | Design review D13, approved by the maintainer; closes in the relays work |
 | `013-relays` | FR-010 | Bandwidth and new pairs bounded per key; clients and pairs capped | No relay server | Design review D13, approved by the maintainer; closes in the relays work |
-| `013-relays` | FR-011 | Stock relays spoken to under the servers' profile and marked as checking no chain | No relay is used | Design review D09, approved by the maintainer; closes in the relays work |
+| `013-relays` | FR-011 | Stock relays spoken to with the peers' suites, checked under the Web PKI, and marked as checking no chain | No relay is used | Design review D09, approved by the maintainer; closes in the relays work |
 | `013-relays` | FR-012 | Each network's relays kept apart; one key never twice at one relay | No relay is used | Design review D12, D30, approved by the maintainer; closes in the relays work |
 | `013-relays` | FR-013 | Each connection's path, direct or relayed, published | No relay is used | Design review D29, approved by the maintainer; closes in the relays work |
 | `013-relays` | FR-014 | Typed errors of registering, choosing, carrying and judging | No relay is used | Design review D09, approved by the maintainer; closes in the relays work |

@@ -22,6 +22,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
+use iroh::tls::CaTlsConfig;
 use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey};
 use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
@@ -207,9 +208,17 @@ fn alpns(options: &Options, links: bool) -> Vec<Vec<u8>> {
     alpns
 }
 
+/// How the transport's servers' certificates are checked (spec 004, FR-034): under the Web PKI's
+/// embedded roots, with every signature scheme the backend implements — whatever provider the
+/// transport hands in, cygnus's checking Ed25519 alone, for peers.
+fn servers() -> CaTlsConfig {
+    CaTlsConfig::custom_server_cert_verifier(Arc::new(|_| CaTlsConfig::default().server_cert_verifier(tls::web_pki_provider())))
+}
+
 /// The transport's builder for `options`, proving `credentials` and drawing from `random`: cygnus's
-/// provider between peers and its provider toward the transport's servers, the ALPNs, no relay, the
-/// transport of `options`, no session resumed and no ticket kept, the bind addresses, and the port
+/// provider, offered to peers and to the transport's servers alike, the servers checked under the Web
+/// PKI, the ALPNs, no relay, the transport of `options`, no ticket kept — so no session resumed and no
+/// early data sent (spec 004, FR-006, AD-05) —, the bind addresses, and the port
 /// mapping and the table as `options` say; the lookup's node, when given, as one of the transport's
 /// lookups.
 fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, links: bool) -> Result<iroh::endpoint::Builder, Error> {
@@ -218,11 +227,10 @@ fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, 
     let mut builder = iroh::Endpoint::builder(presets::Empty)
         .secret_key(SecretKey::from_bytes(&credentials.seed()))
         .crypto_provider(tls::provider(random, options.group, &options.peers))
-        .ca_crypto_provider(tls::servers_provider(random, options.group, &options.servers))
+        .ca_tls_config(servers())
         .alpns(alpns(options, links))
         .relay_mode(RelayMode::Disabled)
         .transport_config(transport(options)?)
-        .session_resumption(false)
         .max_tls_tickets(0)
         .clear_ip_transports();
     for bind in binds(address) {
@@ -238,13 +246,13 @@ fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, 
     Ok(builder)
 }
 
-/// The transport's endpoint as cygnus builds it, with session resumption as `resumes` says — for the tests
+/// The transport's endpoint as cygnus builds it, keeping tickets as `resumes` says — for the tests
 /// alone, which show that cygnus's setting leaves no session to resume.
 #[cfg(test)]
 pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: bool) -> iroh::Endpoint {
     let random: SharedRandom = std::sync::Arc::new(crate::random::OsRandom);
     let tickets = if resumes { 256 } else { 0 };
-    builder(options, credentials, &random, false).unwrap().session_resumption(resumes).max_tls_tickets(tickets).bind().await.unwrap()
+    builder(options, credentials, &random, false).unwrap().max_tls_tickets(tickets).bind().await.unwrap()
 }
 
 /// Dials the node whose key is `key` at `locators` — or, with none, at those the transport's lookups
