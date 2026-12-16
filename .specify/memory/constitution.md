@@ -680,4 +680,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 7.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
+**Version**: 7.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
