@@ -35,7 +35,7 @@
   NEEDS CLARIFICATION and is resolved in research.md.
 -->
 
-**Crates affected**: [lynx-core · lynx-vpn]
+**Crates affected**: [cygnus-core · cygnus-vpn]
 
 **New dependencies**: [none, or the package and the reason — performance, reliability or simplicity, with the measured gain; whether it has a public security audit]
 
@@ -54,7 +54,7 @@
 ## Standards Consulted
 
 <!--
-  The texts are read from $LYNX_STANDARDS_DIR. If the variable is not set, or
+  The texts are read from $CYGNUS_STANDARDS_DIR. If the variable is not set, or
   the text of a standard this plan depends on is missing, ASK the maintainer
   here, in this plan — never assume a path or a clause.
 -->

@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — the native suites of the workspace, inside the test container.
+# cygnus — the native suites of the workspace, inside the test container.
 #
 #   sh tests/native.sh            cargo test, every crate of the workspace, every feature on
 #   sh tests/native.sh test <f>   the tests whose path holds <f>, one at a time, with their
@@ -19,13 +19,13 @@
 # dependencies are fetched there once, with the network; the suites then run
 # with no network at all. Before them, scripts/chain.sh makes a fresh set of throwaway keys and
 # chains — good ones and one broken variant per refusal — into the build output's chains/ folder, and
-# the tests read it through LYNX_TEST_CHAINS: chains are made outside lynx, by the same openssl
+# the tests read it through CYGNUS_TEST_CHAINS: chains are made outside cygnus, by the same openssl
 # tooling an operator uses. On x86_64 the suites build with AVX2 on, so that
 # sntrup761 runs its vector code here as it does in a shipped build; the host
 # must have AVX2.
 #
 # Folders under .build, kept between runs:
-#   patched       the crates lynx patches, prepared by scripts/patched.sh
+#   patched       the crates cygnus patches, prepared by scripts/patched.sh
 #   test/cargo    cargo's downloads (CARGO_HOME)
 #   test/target   the build output, and chains/: the throwaway keys and chains of the last run
 
@@ -66,7 +66,7 @@ clippy) command="cargo clippy --offline --workspace --all-targets --all-features
 esac
 
 digest="$(sha256sum "$repo/image/Containerfile" | cut -c1-12)"
-image="localhost/lynx-build:$digest"
+image="localhost/cygnus-build:$digest"
 if ! podman image exists "$image"; then
 	printf 'native: building %s\n' "$image"
 	podman build --quiet --tag "$image" --file "$repo/image/Containerfile" "$repo/image" >/dev/null
@@ -74,7 +74,7 @@ fi
 
 mkdir -p "$cargo" "$target"
 
-# The one step that needs the network: the crates lynx patches, prepared from their releases
+# The one step that needs the network: the crates cygnus patches, prepared from their releases
 # (scripts/patched.sh), then the dependencies, into their folders.
 podman run --rm \
 	--volume "$repo:/work" --workdir /work \
@@ -88,4 +88,4 @@ podman run --rm --network none --timeout 1800 \
 	--volume "$cargo:/cargo" \
 	--volume "$target:/target" --env CARGO_TARGET_DIR=/target \
 	--env CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C target-feature=+avx2" \
-	"$image" sh -c 'rm -rf /target/chains && sh scripts/chain.sh testset /target/chains >/dev/null && LYNX_TEST_CHAINS=/target/chains && export LYNX_TEST_CHAINS && '"$command"
+	"$image" sh -c 'rm -rf /target/chains && sh scripts/chain.sh testset /target/chains >/dev/null && CYGNUS_TEST_CHAINS=/target/chains && export CYGNUS_TEST_CHAINS && '"$command"

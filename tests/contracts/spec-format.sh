@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — the specifications are in the format the workflow depends on.
+# cygnus — the specifications are in the format the workflow depends on.
 #
 # Every specification under specs/ is held to the shape of the Spec Kit
 # template and to the traceability rules of the constitution:

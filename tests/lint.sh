@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — ShellCheck over every shell script of the repository, at every
+# cygnus — ShellCheck over every shell script of the repository, at every
 # severity, in a container on a pinned image. A `disable=` carries its reason
 # on the same line.
 #

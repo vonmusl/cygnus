@@ -1,0 +1,66 @@
+# cygnus-core — the transfer layer: identity, chain validation, membership lists and the transport on iroh.
+#
+# Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh, each admitted for
+# performance, reliability or simplicity (constitution, Principle XI), with its audit status in
+# specs/004-transport/features/001-transfer-layer/plan.md. The optional ones sit behind a feature each, all on by default, so an
+# application can opt out of any.
+[package]
+name = "cygnus-core"
+description = "The transfer layer of cygnus: identity, chain validation, membership lists and a post-quantum peer-to-peer transport on iroh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["vpn", "p2p", "quic", "post-quantum", "networking"]
+categories = ["network-programming", "cryptography"]
+
+[features]
+default = ["os-random", "toml", "stream", "table", "portmapper", "lookup"]
+# The operating system's generator as an implementation of the randomness interface (001 FR-001).
+os-random = ["dep:getrandom"]
+# Reading the configuration structures from TOML text (005 FR-004).
+toml = ["dep:toml", "dep:serde"]
+# The endpoint's events as a stream (004 FR-021).
+stream = ["dep:futures-util"]
+# Publishing in and looking up the Mainline table (004 FR-025, FR-026).
+table = ["dep:iroh-mainline-address-lookup", "dep:n0-mainline"]
+# Asking the local router to map the endpoint's port (004 FR-027).
+portmapper = ["iroh/portmapper"]
+# The lookup among linked nodes (spec 007): the filters' hash, and the stream the transport's lookup
+# hook returns.
+lookup = ["dep:blake3", "dep:futures-util"]
+
+[dependencies]
+# The transport (004 AD-03), built from its crates.io release with cygnus's patches (004 AD-05; the
+# workspace's [patch.crates-io]); AWS-LC under its TLS, never its operator's servers.
+iroh = { version = "1.5.0", default-features = false, features = ["tls-aws-lc-rs"] }
+# The Mainline table and its node, named to give it its entry nodes (004 FR-025).
+iroh-mainline-address-lookup = { version = "0.6.1", optional = true }
+n0-mainline = { version = "0.7", optional = true }
+# TLS 1.3 on AWS-LC through aws-lc-rs (constitution, Principle III: the default profile's backend, formally
+# verified ML-KEM, FIPS 140-3 validated), narrowed to cygnus's profiles (tls/).
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+# The post-quantum half of the key exchange (004 AD-01), pinned to one reviewed version.
+sntrup761 = { version = "=0.4.0", default-features = false, features = ["kgen", "ecap", "dcap"] }
+# X25519, the classical half (004 AD-02); the major version the transport uses.
+curve25519-dalek = { version = "5", default-features = false, features = ["zeroize"] }
+# The identity key; the major version the transport uses.
+ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
+# The positions of a subnet in a lookup filter (007 AD-01); the version the transport already locks.
+blake3 = { version = "1.8", optional = true, default-features = false, features = ["std"] }
+zeroize = "1.9"
+subtle = "2.6"
+tokio = { version = "1.48", default-features = false, features = ["rt", "time", "sync", "macros"] }
+thiserror = "2"
+getrandom = { version = "0.4", optional = true }
+toml = { version = "1", optional = true, default-features = false, features = ["parse", "serde", "std"] }
+serde = { version = "1", optional = true, default-features = false, features = ["derive", "std"] }
+futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
+
+[dev-dependencies]
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+
+[[test]]
+name = "spec_format"
+path = "../../tests/spec_format.rs"

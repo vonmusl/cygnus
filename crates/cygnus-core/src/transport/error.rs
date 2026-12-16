@@ -1,0 +1,325 @@
+//! # How the transport fails (spec 004, FR-024).
+//!
+//! Every failure is a variant of [`Error`]: what was being done — binding, dialing, accepting, the
+//! handshake, admission, a stream, a datagram —, on which connection ([`At`]: the peer and where it
+//! speaks from, as far as they are known), the limit or value involved, and the cause. A cause the
+//! transport gave is carried as its text, so no type of the transport appears in cygnus's API.
+
+use std::fmt;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use crate::identity::NodeId;
+use crate::admission::Refused;
+use crate::tls::Side;
+
+/// Which connection an error is about: the peer, the IP address and port it speaks from, as far as each
+/// is known, and the end this side is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct At {
+    /// The peer's identifier: the one dialed, or the one the handshake proved.
+    pub peer: Option<NodeId>,
+    /// The IP address and port the other end speaks from.
+    pub remote: Option<SocketAddr>,
+    /// The end this side is.
+    pub side: Side,
+}
+
+impl fmt::Display for At {
+    /// The connection in words.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let peer = self.peer.map(|id| format!("node {id}")).unwrap_or_else(|| "an unproven peer".to_owned());
+        let remote = self.remote.map(|remote| format!(" at {remote}")).unwrap_or_default();
+        match self.side {
+            Side::Dialing => write!(f, "the connection to {peer}{remote}"),
+            Side::Accepting => write!(f, "the connection from {peer}{remote}"),
+        }
+    }
+}
+
+/// Why an admission message is not one (contracts/wire.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Garbled {
+    /// The message does not begin with the byte of an admission.
+    #[error("it begins with the byte {byte:#04x}, which is not an admission's")]
+    Kind {
+        /// The byte read.
+        byte: u8,
+    },
+    /// A count of links outside what a chain holds.
+    #[error("it names {count} links, and a chain holds from 0 to 4")]
+    Count {
+        /// The count read.
+        count: u8,
+    },
+    /// The message ended before it was whole, or went on after it.
+    #[error("it is not one whole admission message")]
+    Cut,
+    /// The message is longer than the ceiling.
+    #[error("it is longer than the ceiling of {limit} bytes")]
+    TooLong {
+        /// The ceiling.
+        limit: usize,
+    },
+    /// A link of it cannot be read.
+    #[error("its link {place} cannot be read")]
+    Link {
+        /// Its place in the chain, the leaf being 0.
+        place: usize,
+    },
+    /// A link of its chain does not verify under the key above it names (spec 002, FR-010).
+    #[error("its link {place} does not verify under the key above it")]
+    Unsound {
+        /// Its place in the chain, the leaf being 0.
+        place: usize,
+    },
+    /// Its links do not follow on, each one's key above the next one's key.
+    #[error("its links do not follow on")]
+    Unlinked,
+}
+
+/// Why this end refused the other, or the other refused this one: what an application counts refusals
+/// by. Each refusal of admission closes the connection with its own code (data-model of feature 008).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The admission policy refused the peer, with this code (spec 004, FR-028).
+    Policy(u16),
+    /// The leaf of the peer's chain carries another key than the one its handshake proved.
+    LeafNotProven,
+    /// The admission message was not one, or a link of its chain does not verify.
+    Garbled,
+    /// The admission did not come within the opening deadline.
+    Late,
+    /// The admission policy no longer admits a connected peer.
+    Revoked,
+    /// The two ends speak no version of the application protocol in common.
+    Protocol,
+    /// The dialing end asked for another key than the one that answered.
+    WrongPeer,
+}
+
+/// The base of the codes the endpoint closes a connection with: above every code an application gives
+/// ([`super::Connection::close`] takes a `u32`), so the two never meet.
+const OWN: u64 = 1 << 32;
+
+/// Where a policy's codes begin above the base: past the endpoint's own refusals and the ceiling's code.
+const POLICY: u64 = 0x1_0000;
+
+impl Refusal {
+    /// The code a connection is closed with when admission refuses its peer, or the policy revokes it.
+    pub(crate) fn code(self) -> Option<u64> {
+        let number = match self {
+            Refusal::Policy(code) => POLICY + u64::from(code),
+            Refusal::LeafNotProven => 3,
+            Refusal::Garbled => 5,
+            Refusal::Late => 6,
+            Refusal::Revoked => 7,
+            Refusal::Protocol | Refusal::WrongPeer => return None,
+        };
+        Some(OWN + number)
+    }
+
+    /// The refusal a connection's close `code` says, when it is one of the endpoint's.
+    pub(crate) fn of_code(code: u64) -> Option<Refusal> {
+        let number = code.checked_sub(OWN)?;
+        if let Some(policy) = number.checked_sub(POLICY).and_then(|policy| u16::try_from(policy).ok()) {
+            return Some(Refusal::Policy(policy));
+        }
+        [Refusal::LeafNotProven, Refusal::Garbled, Refusal::Late, Refusal::Revoked].into_iter().find(|refusal| refusal.code() == Some(code))
+    }
+}
+
+/// What a stream was doing when it failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Op {
+    /// Opening it.
+    Open,
+    /// Accepting it.
+    Accept,
+    /// Sending on it.
+    Send,
+    /// Receiving on it.
+    Receive,
+    /// Finishing it.
+    Finish,
+}
+
+impl fmt::Display for Op {
+    /// The operation in words.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Op::Open => "opening a stream",
+            Op::Accept => "accepting a stream",
+            Op::Send => "sending on a stream",
+            Op::Receive => "receiving on a stream",
+            Op::Finish => "finishing a stream",
+        })
+    }
+}
+
+/// What went wrong in the transport.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The options cannot be used.
+    #[error("binding the endpoint failed: {0}")]
+    Options(#[from] crate::config::Error),
+    /// The endpoint could not be bound.
+    #[error("binding the endpoint to {address} failed: {reason}")]
+    Bind {
+        /// The address asked for.
+        address: SocketAddr,
+        /// Why.
+        reason: String,
+    },
+    /// The endpoint is closed.
+    #[error("the endpoint is closed")]
+    Closed,
+    /// The dial could not start: no address given or found, or the transport refused it.
+    #[error("dialing {at} failed: {reason}")]
+    Dial {
+        /// The connection.
+        at: At,
+        /// Why.
+        reason: String,
+    },
+    /// The endpoint holds as many connections as it may.
+    #[error("{at} is refused: the endpoint holds its {limit} connections already")]
+    Full {
+        /// The connection.
+        at: At,
+        /// The ceiling.
+        limit: usize,
+    },
+    /// The handshake and admission did not end in time.
+    #[error("opening {at} did not end within {limit:?}")]
+    Timeout {
+        /// The connection.
+        at: At,
+        /// The deadline.
+        limit: Duration,
+    },
+    /// The handshake failed.
+    #[error("the handshake of {at} failed{}: {reason}", match (.refusal, .by_peer) { (Some(_), true) => " (refused by the peer)", (Some(_), false) => " (refused here)", _ => "" })]
+    Handshake {
+        /// The connection.
+        at: At,
+        /// What refused it, when an alert says.
+        refusal: Option<Refusal>,
+        /// Whether the peer sent the alert.
+        by_peer: bool,
+        /// The reason.
+        reason: String,
+    },
+    /// The node at the address proved another key than the one dialed (FR-007).
+    #[error("{at} is refused: the node there is not node {asked}, the one dialed")]
+    WrongPeer {
+        /// The connection.
+        at: At,
+        /// The node dialed.
+        asked: NodeId,
+    },
+    /// The two ends speak no version in common (FR-005).
+    #[error("{at} has no version in common: this end speaks {ours:?}")]
+    Versions {
+        /// The connection.
+        at: At,
+        /// This end's versions.
+        ours: Vec<u16>,
+    },
+    /// The admission message of the peer was not one.
+    #[error("the admission of {at} failed: {why}")]
+    Garbled {
+        /// The connection.
+        at: At,
+        /// Why.
+        why: Garbled,
+    },
+    /// The leaf of the peer's chain carries another key than the one its handshake proved.
+    #[error("{at} is refused: its chain's leaf is node {leaf}, and the handshake proved node {proven}")]
+    LeafNotProven {
+        /// The connection.
+        at: At,
+        /// The node of the leaf's key.
+        leaf: NodeId,
+        /// The node of the proven key.
+        proven: NodeId,
+    },
+    /// The admission policy does not admit the proven peer.
+    #[error("{at} is refused: {refused}")]
+    Barred {
+        /// The connection.
+        at: At,
+        /// Why.
+        refused: Refused,
+    },
+    /// The peer refused this end, at admission or before.
+    #[error("{at} was refused by the peer{}", .refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default())]
+    RefusedBy {
+        /// The connection.
+        at: At,
+        /// The refusal, when the peer's close code says it.
+        refusal: Option<Refusal>,
+        /// The cause.
+        reason: String,
+    },
+    /// A stream failed.
+    #[error("{op} of {at} failed: {reason}")]
+    Stream {
+        /// The connection.
+        at: At,
+        /// What the stream was doing.
+        op: Op,
+        /// Why.
+        reason: String,
+    },
+    /// A message is longer than the ceiling.
+    #[error("a message of {len} bytes on {at} is over the ceiling of {limit}")]
+    TooLong {
+        /// The connection.
+        at: At,
+        /// The message's length.
+        len: usize,
+        /// The ceiling.
+        limit: usize,
+    },
+    /// A stream ended in the middle of a message.
+    #[error("a stream of {at} ended in the middle of a message")]
+    Cut {
+        /// The connection.
+        at: At,
+    },
+    /// A datagram is larger than the connection carries now.
+    #[error("a datagram of {len} bytes on {at} is larger than the {max} bytes the path carries now")]
+    DatagramTooLarge {
+        /// The connection.
+        at: At,
+        /// The datagram's length.
+        len: usize,
+        /// The largest the connection carries now.
+        max: usize,
+    },
+    /// A datagram could not be sent or received.
+    #[error("a datagram on {at} failed: {reason}")]
+    Datagram {
+        /// The connection.
+        at: At,
+        /// Why.
+        reason: String,
+    },
+}
+
+impl Error {
+    /// What refused the connection, when a refusal ended it.
+    pub fn refusal(&self) -> Option<Refusal> {
+        match self {
+            Error::Handshake { refusal, .. } | Error::RefusedBy { refusal, .. } => *refusal,
+            Error::WrongPeer { .. } => Some(Refusal::WrongPeer),
+            Error::Versions { .. } => Some(Refusal::Protocol),
+            Error::Garbled { .. } => Some(Refusal::Garbled),
+            Error::LeafNotProven { .. } => Some(Refusal::LeafNotProven),
+            Error::Barred { refused, .. } => Some(Refusal::Policy(refused.code())),
+            Error::Timeout { .. } => Some(Refusal::Late),
+            _ => None,
+        }
+    }
+}

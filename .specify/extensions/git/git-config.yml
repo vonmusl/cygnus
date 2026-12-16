@@ -1,5 +1,5 @@
 # Git Branching Workflow Extension Configuration
-# Copied to .specify/extensions/git/git-config.yml on install; lynx keeps this copy tracked.
+# Copied to .specify/extensions/git/git-config.yml on install; cygnus keeps this copy tracked.
 
 # Branch numbering strategy: "sequential" (001, 002, ...) or "timestamp" (YYYYMMDD-HHMMSS)
 branch_numbering: sequential

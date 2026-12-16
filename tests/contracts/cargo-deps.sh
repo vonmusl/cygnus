@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — a dependency is a decision, and the list of them is closed.
+# cygnus — a dependency is a decision, and the list of them is closed.
 #
 # Constitution, principle XI: every package from a package manager is received
 # with distrust. The direct dependencies of each manifest are a closed list, one
@@ -9,7 +9,7 @@
 # here after its dependency went fails it too. A dependency comes from
 # crates.io with a version: never from git, another registry or a path, never
 # under another name, and no manifest patches or replaces a package — but the
-# workspace's, whose [patch.crates-io] points each crate lynx patches in the open
+# workspace's, whose [patch.crates-io] points each crate cygnus patches in the open
 # (patches/<name>-<version>/, constitution Principle XI) at the folder
 # scripts/patched.sh prepares from its crates.io release, and nothing else. A crate held
 # to the exact version that was checked keeps that pin. No random-number crate
@@ -32,7 +32,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 fixtures="$repo/tests/fixtures/cargo-deps"
 failures=0
 
-# The closed lists of crates/lynx-core/Cargo.toml, one per section; each name's
+# The closed lists of crates/cygnus-core/Cargo.toml, one per section; each name's
 # reason is beside it in the manifest, and its audit status in the plan.
 core_dependencies="
 	iroh iroh-mainline-address-lookup n0-mainline rustls
@@ -59,7 +59,7 @@ ceiling=387
 # The transport's floors: the releases reviewed, patches included.
 floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"
 
-# The crates lynx patches: every folder under patches/ that records its release.
+# The crates cygnus patches: every folder under patches/ that records its release.
 patched="$(for dir in "$repo"/patches/*/; do [ -f "$dir/SHA256" ] && basename "$dir"; done | tr '\n' ' ')"
 
 check() {
@@ -174,9 +174,9 @@ else
 fi
 
 # Then the repository.
-manifest="crates/lynx-core/Cargo.toml"
+manifest="crates/cygnus-core/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
-if [ -z "$found" ]; then check "every dependency of lynx-core is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of lynx-core is on its closed list, from crates.io, pinned where it must be" "$found"; fi
+if [ -z "$found" ]; then check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" "$found"; fi
 
 found="$( { offences "$repo" Cargo.toml "$workspace_dependencies" "" "" "$patched"
 	for crate in $patched; do grep -q "= { path = \".build/patched/$crate\" }" "$repo/Cargo.toml" || printf 'Cargo.toml:%s:unpatched\n' "$crate"; done; } | tr '\n' ' ')"

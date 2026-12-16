@@ -36,12 +36,12 @@ It runs the Spec Kit CLI one-off, at the version pinned in `specs/agent-setup.sh
 
 ## What this repository is
 
-**lynx** is a peer-to-peer VPN and the transfer layer under it, built on iroh and inspired by Yggdrasil. It is a Cargo workspace of two crates:
+**cygnus** is a peer-to-peer VPN and the transfer layer under it, built on iroh and inspired by Yggdrasil. It is a Cargo workspace of two crates:
 
 | Crate | What it is |
 |---|---|
-| `lynx-core` | The library: identity (a key, and the names Yggdrasil's derivation gives it: a 120-bit identifier, an address under a prefix octet — `fd00::/8` by default —, a /64 subnet and a UUID), chains of links validated against an authority — COSE links with roles, groups and expiry, as spec 002 asks —, admission as a policy the application plugs in — the revocations and allow-only access rules its default (spec 003) —, the transport — iroh's protocol, QUIC with mutual TLS 1.3 and raw public keys, the key exchanges and cipher suites the application ranks or plugs in, X25519MLKEM768 and ChaCha20-Poly1305 first by default, contacting nothing the configuration does not name —, the members' signed records, from which a node finds a key from its address (spec 007), and relays the network's owner runs (spec 013). It persists nothing, makes no key and signs no link (constitution, Principle I). |
-| `lynx-vpn` | An application on `lynx-core`, built as the binary `lynx`: its configuration files and the tools that check and explain them, the tunnel device, the routing of packets between lynx addresses and peers (spec 014). |
+| `cygnus-core` | The library: identity (a key, and the names Yggdrasil's derivation gives it: a 120-bit identifier, an address under a prefix octet — `fd00::/8` by default —, a /64 subnet and a UUID), chains of links validated against an authority — COSE links with roles, groups and expiry, as spec 002 asks —, admission as a policy the application plugs in — the revocations and allow-only access rules its default (spec 003) —, the transport — iroh's protocol, QUIC with mutual TLS 1.3 and raw public keys, the key exchanges and cipher suites the application ranks or plugs in, X25519MLKEM768 and ChaCha20-Poly1305 first by default, contacting nothing the configuration does not name —, the members' signed records, from which a node finds a key from its address (spec 007), and relays the network's owner runs (spec 013). It persists nothing, makes no key and signs no link (constitution, Principle I). |
+| `cygnus-vpn` | An application on `cygnus-core`, built as the binary `cygnus`: its configuration files and the tools that check and explain them, the tunnel device, the routing of packets between cygnus addresses and peers (spec 014). |
 
 The domains, one specification each, are under `specs/`; `README.md` is the introduction; `docs/` has one document per module — the how and the why — and `docs/organization.md` maps every folder and file and holds the rules that cross modules.
 
@@ -85,7 +85,7 @@ The native suites never run on the host: `tests/native.sh` runs them in the buil
 
 ### Everything derives from the philosophy
 
-lynx is built from the top down: the **philosophy** (the constitution's tenets T1–T8, told in prose in `README.md`) → the **goals** (G1–G7, each naming the tenets that motivate it) → the **principles** (each naming the tenets and goals it serves, with its reasoning) → the **specifications** → the **code**. Every layer answers to the one above it:
+cygnus is built from the top down: the **philosophy** (the constitution's tenets T1–T8, told in prose in `README.md`) → the **goals** (G1–G7, each naming the tenets that motivate it) → the **principles** (each naming the tenets and goals it serves, with its reasoning) → the **specifications** → the **code**. Every layer answers to the one above it:
 
 - A plan opens by saying which goals its feature serves, and through which tenets; a feature that serves no goal is not planned.
 - A principle enters the constitution only with its reasoning from the philosophy; one whose reasoning no longer holds is changed or removed, by the maintainer.
@@ -103,8 +103,8 @@ lynx is built from the top down: the **philosophy** (the constitution's tenets T
 ```markdown
 - **FR-007** `[implemented]` — The system MUST refuse every declared length above 4 MiB.
   - **Standard**: [ETSI-303-645] §5.13-1B · [NIST-800-53] SI-10
-  - **Code**: `crates/lynx-core/src/transport/stream.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/stream.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 ```
 
 | Part | Rule |
@@ -151,7 +151,7 @@ The constitution is amended with `/speckit-constitution`, and only by the mainta
 ### Standards
 
 - **Cite only what is in `specs/standards.md`**, by its identifier. A reference that is not there is added to the catalogue first.
-- **The texts are never in a repository.** They are read from `LYNX_STANDARDS_DIR`. If the variable is unset or a text is missing, ask the maintainer; never cite a clause from memory as if it had been read.
+- **The texts are never in a repository.** They are read from `CYGNUS_STANDARDS_DIR`. If the variable is unset or a text is missing, ask the maintainer; never cite a clause from memory as if it had been read.
 - **A standards deviation is never decided on your own**: put it to the maintainer with the clause, what the code does (`file:line`) and what compliance would take.
 
 ---
@@ -160,12 +160,12 @@ The constitution is amended with `/speckit-constitution`, and only by the mainta
 
 These are the constitution's hard rules, with the detail an author needs.
 
-- **lynx persists nothing and generates no identity** (Principle I, hard rule 3). `lynx-core` writes no file, keeps no key store and reads no environment variable for configuration; it receives its configuration as the structures it declares, and offers a TOML parser into them. It never makes a key pair or signs a link: it validates a chain of keys, under its predefined format, against the authorities it is given. Keys and chains are made externally — this repository's scripts and tests use openssl (`scripts/chain.sh`); an implementor may use any tool that signs the same bytes.
-- **Errors are typed and explicit.** Each module has one error enum (`thiserror`); every failure is a variant. Each message says **what operation failed, on what, why (the cause is carried as the source and shown), and the limit or value involved**. `anyhow` is not a dependency of `lynx-core`; an application may use it above the library.
-- **Cryptography only through `lynx-core`'s own modules**, and only with the primitives of constitution Principle III: by default X25519MLKEM768 then X25519 for the key exchange and ChaCha20-Poly1305 then AES-256-GCM as TLS 1.3 suites, on aws-lc-rs, the accepting end's order deciding; the backend's other TLS 1.3 groups and suites, and lynx's sntrup761 + X25519, as options; an application's own through `tls::custom`; Ed25519 for keys, signatures and the links of a chain, never pluggable; BLAKE3 for hashing and key derivation; identifiers take the key's own bits, as Yggdrasil's do. Bernstein's primitives first where the choice is free; AES-128-GCM in no default (beyond QUIC's Initial and Retry packets); never RSA, never TLS before 1.3. Toward the transport's servers, their own standard profile (spec 004, FR-034).
-- **Every random byte comes from the randomness interface** — the trait the application implements and hands to `lynx-core`, with the operating system's generator as the implementation lynx ships. No module draws from another source.
+- **cygnus persists nothing and generates no identity** (Principle I, hard rule 3). `cygnus-core` writes no file, keeps no key store and reads no environment variable for configuration; it receives its configuration as the structures it declares, and offers a TOML parser into them. It never makes a key pair or signs a link: it validates a chain of keys, under its predefined format, against the authorities it is given. Keys and chains are made externally — this repository's scripts and tests use openssl (`scripts/chain.sh`); an implementor may use any tool that signs the same bytes.
+- **Errors are typed and explicit.** Each module has one error enum (`thiserror`); every failure is a variant. Each message says **what operation failed, on what, why (the cause is carried as the source and shown), and the limit or value involved**. `anyhow` is not a dependency of `cygnus-core`; an application may use it above the library.
+- **Cryptography only through `cygnus-core`'s own modules**, and only with the primitives of constitution Principle III: by default X25519MLKEM768 then X25519 for the key exchange and ChaCha20-Poly1305 then AES-256-GCM as TLS 1.3 suites, on aws-lc-rs, the accepting end's order deciding; the backend's other TLS 1.3 groups and suites, and cygnus's sntrup761 + X25519, as options; an application's own through `tls::custom`; Ed25519 for keys, signatures and the links of a chain, never pluggable; BLAKE3 for hashing and key derivation; identifiers take the key's own bits, as Yggdrasil's do. Bernstein's primitives first where the choice is free; AES-128-GCM in no default (beyond QUIC's Initial and Retry packets); never RSA, never TLS before 1.3. Toward the transport's servers, their own standard profile (spec 004, FR-034).
+- **Every random byte comes from the randomness interface** — the trait the application implements and hands to `cygnus-core`, with the operating system's generator as the implementation cygnus ships. No module draws from another source.
 - **No cryptographic implementation, TLS stack or QUIC stack is added or replaced without asking the maintainer first**, with its audit status (Principle IV). An unaudited one is an Accepted Deviation of the specification that uses it.
-- **The library wraps what is complex, opaquely** (Principle IX). The transport and its QUIC stack, the TLS stack, and the post-quantum and curve implementations are each named only inside their own module of `lynx-core`, and no public signature exposes any of them; replacing one is a change inside that module alone.
+- **The library wraps what is complex, opaquely** (Principle IX). The transport and its QUIC stack, the TLS stack, and the post-quantum and curve implementations are each named only inside their own module of `cygnus-core`, and no public signature exposes any of them; replacing one is a change inside that module alone.
 - **Every input from outside has a bound**: lengths, message sizes, connect, handshake, idle and reply times, connection counts.
 - **No private function calls a public function of the same module.** **A function appears after every function it calls.** **Shared state changes through one function.** **Loop state lives in the loop.**
 - **Every function has a `///` comment stating its intent**, how it relates to its neighbours, and the reason for a choice that is not obvious. A comment that describes behaviour that no longer exists is fixed in the same change.
@@ -176,7 +176,7 @@ These are the constitution's hard rules, with the detail an author needs.
 ### Security — what every change keeps true
 
 - **A package manager is a security hazard, and every package is distrusted.** Exactly three reasons admit a third-party dependency — **performance, reliability, simplicity** — and only as a significant, written improvement over what our own code would do. The same three questions decide what leaves. No git URL in `Cargo.toml`, and no registry but crates.io.
-- **One build image, and no dependency or build output in it** (hard rule 22). `image/Containerfile` is the build image: a pinned Alpine with its packages and rustup with the pinned Rust. No image runs `cargo fetch` or compiles lynx: builds mount cargo's downloads and the build output from `.build/`, never a named volume.
+- **One build image, and no dependency or build output in it** (hard rule 22). `image/Containerfile` is the build image: a pinned Alpine with its packages and rustup with the pinned Rust. No image runs `cargo fetch` or compiles cygnus: builds mount cargo's downloads and the build output from `.build/`, never a named volume.
 - **Every build is incremental, in a container as on the host** (hard rule 23). A build with nothing changed ends in seconds; `cargo build -v` names the cause of a rebuild in its `Dirty` lines.
 - **Clean up what is no longer used.** At the end of a task at the latest, remove what the task made and no longer uses: test images, superseded tags of the build image, stopped containers, scratch copies and their build folders. Say what was removed. The maintainer's own images and folders are removed only when they ask; list them as candidates instead. Before a large build, look at the free disk (`df -h /`, `podman system df`).
 - **Every image pulled from a registry names its registry and a version** — `docker.io/library/alpine:3.22`, never `alpine:3.22`, `:latest` or `:stable` — and every image the repository builds is `localhost/…`. `tests/contracts/image-pins.sh` reads every `FROM` and every `podman run`, `create`, `pull` and `build --tag` of the scripts.
@@ -205,7 +205,7 @@ Every `README.md` follows one pattern: `# title` (the repository name only); a b
 
 ### Draft first
 
-A PR body is written in English and saved before it is posted, outside this repository, in the `draft-prs/` folder of the workspace that holds this checkout, as `lynx-<branch-with-slashes-as-dashes>.md`.
+A PR body is written in English and saved before it is posted, outside this repository, in the `draft-prs/` folder of the workspace that holds this checkout, as `cygnus-<branch-with-slashes-as-dashes>.md`.
 
 ### Review before writing it
 

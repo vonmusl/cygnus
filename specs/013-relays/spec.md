@@ -6,12 +6,12 @@
 
 Where no direct path opens between two members — both behind NAT, or UDP refused on the way — their
 connection goes through a relay, and the search for a direct path is coordinated over it. A relay is
-the network owner's own: a role a member with a public address takes, running the relay server lynx
+the network owner's own: a role a member with a public address takes, running the relay server cygnus
 carries, declared by the owner in the configuration. A relay of anyone else is used only when the
 configuration names it, and the public relays of the transport's operator are never a default. Each
 node keeps two lists: its **home relays**, at which it stays connected and can be found, which its
 record announces; and its **dial relays**, through which it accepts to reach others. For each peer it
-chooses the relay with the shortest round trip through it, from what each end measures. A lynx relay
+chooses the relay with the shortest round trip through it, from what each end measures. A cygnus relay
 judges, by rules over the chains its clients present, who may stay connected at it and which pairs it
 carries; and it carries only the two ends' cipher, untouched.
 
@@ -23,7 +23,7 @@ relays, which check no chain; what a relay learns.
 **Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
 member's home relays and distances (`specs/007-lookup`); the selectors and the revocations relay rules
 use (`specs/003-membership`); the files the relays and the relay server are written in
-(`specs/014-vpn`); carrying traffic through more than one relay, which lynx does not do.
+(`specs/014-vpn`); carrying traffic through more than one relay, which cygnus does not do.
 
 ## Normative References
 
@@ -119,7 +119,7 @@ close one chosen; make the far one slightly faster and see the choice kept.
   the dial fails, naming the relays on both sides.
 - A relay that the rules no longer allow is left at once, and the connections through it move to
   another relay or a direct path, or end.
-- A stock relay checks no chain and applies none of a lynx relay's rules: whoever reaches it can use it,
+- A stock relay checks no chain and applies none of a cygnus relay's rules: whoever reaches it can use it,
   as its own operator allows.
 - Two endpoints with the same key never register at the same relay.
 
@@ -201,7 +201,7 @@ close one chosen; make the far one slightly faster and see the choice kept.
   PKI for a stock one.
 - **Home relays**: where a node stays connected and can be found; announced in its record.
 - **Dial relays**: the relays a node accepts to reach others through.
-- **Relay server**: the relay lynx carries, run on a member, with its rules and limits.
+- **Relay server**: the relay cygnus carries, run on a member, with its rules and limits.
 - **Pair**: two clients a relay server carries packets between, judged as one.
 
 ## Success Criteria *(mandatory)*

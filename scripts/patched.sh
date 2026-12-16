@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — the crates lynx builds with its own patches, prepared from their crates.io releases.
+# cygnus — the crates cygnus builds with its own patches, prepared from their crates.io releases.
 #
 # A dependency that falls short of the constitution is patched in the open (constitution, Principle
 # XI): patches/<name>-<version>/ holds the release's SHA-256, as crates.io's index records it, and the
@@ -45,7 +45,7 @@ prepare() {
 	dir="$1"
 	crate="$(basename "$dir")"
 	stamp="$(fingerprint "$dir")"
-	if [ -f "$out/$crate/.lynx-patched" ] && [ "$(cat "$out/$crate/.lynx-patched")" = "$stamp" ]; then
+	if [ -f "$out/$crate/.cygnus-patched" ] && [ "$(cat "$out/$crate/.cygnus-patched")" = "$stamp" ]; then
 		printf '%s: %s is ready\n' "$name" "$crate"
 		return 0
 	fi
@@ -60,13 +60,13 @@ prepare() {
 		{ rm -rf "$work"; die "$crate: the release does not unpack"; }
 	count=0
 	for patch in "$dir"/*.patch; do
-		# Inside another repository's tree (.build/ is inside lynx's), git apply would skip every
+		# Inside another repository's tree (.build/ is inside cygnus's), git apply would skip every
 		# path silently: the ceiling stops its search for a repository at the output folder.
 		(cd "$work/$crate" && GIT_CEILING_DIRECTORIES="$out" git apply "$patch") ||
 			{ rm -rf "$work"; die "$crate: $(basename "$patch") does not apply"; }
 		count=$((count + 1))
 	done
-	printf '%s\n' "$stamp" > "$work/$crate/.lynx-patched"
+	printf '%s\n' "$stamp" > "$work/$crate/.cygnus-patched"
 
 	rm -rf "${out:?}/$crate"
 	mv "$work/$crate" "$out/$crate"

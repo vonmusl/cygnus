@@ -1,4 +1,4 @@
-lynx patch to iroh 1.5.0 (constitution, Principle XI; spec 004, AD-05).
+cygnus patch to iroh 1.5.0 (constitution, Principle XI; spec 004, AD-05).
 
 Builder::session_resumption(false): an endpoint neither keeps nor hands out TLS session tickets, accepts no 0-RTT data, and runs a full handshake on every connection.
 

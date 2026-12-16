@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — the next branch number, counted across EVERY branch type.
+# cygnus — the next branch number, counted across EVERY branch type.
 #
 # Branches are <type>/NNN-slug (feature/, fix/, docs/, refactor/, ...) and NNN
 # is ONE sequence for the whole repository. The Spec Kit git extension numbers

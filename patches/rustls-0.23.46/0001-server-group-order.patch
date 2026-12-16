@@ -1,4 +1,4 @@
-lynx patch to rustls 0.23.46 (constitution, Principles III and XI; spec 004, AD-05, FR-002).
+cygnus patch to rustls 0.23.46 (constitution, Principles III and XI; spec 004, AD-05, FR-002).
 
 ServerConfig::ignore_client_order also covers the key exchange group: the server agrees the first group in its own order that the client offered, as it already does for the cipher suite, so that an endpoint accepting a connection prefers what it ranks first (a post-quantum group) over what the client ranks first. A group the client offered without a key share costs a HelloRetryRequest, as before. Unset, nothing changes.
 

@@ -1,6 +1,6 @@
 # Normative References
 
-**The catalogue of standards, protocol specifications and technical references lynx's specifications cite — one entry per document, with the identifier used in citations, the reference edition, what it governs here, how the text is obtained and the name of the file the text is looked for in.**
+**The catalogue of standards, protocol specifications and technical references cygnus's specifications cite — one entry per document, with the identifier used in citations, the reference edition, what it governs here, how the text is obtained and the name of the file the text is looked for in.**
 
 ---
 
@@ -8,7 +8,7 @@
 
 🔖 Every specification in `specs/` cites a standard by the **identifier** in the first column, followed by the clause: `[RFC-8439] §2.8`, `[RFC-9000] §10.1`. An identifier that is not in this file cannot appear in a specification — whoever needs a new reference first adds its row here.
 
-📁 The texts **are not in the repository**: many are under copyright. They are read from the folder named by the environment variable **`LYNX_STANDARDS_DIR`**, and the **File** column gives the exact name expected inside it. Papers and project documents live in its `literature/` subfolder.
+📁 The texts **are not in the repository**: many are under copyright. They are read from the folder named by the environment variable **`CYGNUS_STANDARDS_DIR`**, and the **File** column gives the exact name expected inside it. Papers and project documents live in its `literature/` subfolder.
 
 ⚠️ A clause is cited as verified only when it was checked against the full text. When the file is not in the folder, or the text is paid, the citation carries the mark **`(clause not verified)`** in the specification itself. A paid text is never asked for: it is cited from public material.
 
@@ -18,7 +18,7 @@
 
 ## 🔐 Cryptography — Bernstein's primitives first
 
-🥇 **lynx's preference in cryptography is for Daniel J. Bernstein's primitives** — the **ChaCha20** stream cipher, the **Poly1305** authenticator, the **X25519** key exchange, the **Ed25519** signatures and the post-quantum **sntrup761** encapsulation (NTRU Prime). Where there is a choice, his primitive wins over one designed by **NIST** or the **NSA**. The public record behind that trust is in this section: a random number generator designed by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's elliptic curves grow from seeds that were never explained, while every constant of Curve25519 is justified ([LIT-SAFECURVES]).
+🥇 **cygnus's preference in cryptography is for Daniel J. Bernstein's primitives** — the **ChaCha20** stream cipher, the **Poly1305** authenticator, the **X25519** key exchange, the **Ed25519** signatures and the post-quantum **sntrup761** encapsulation (NTRU Prime). Where there is a choice, his primitive wins over one designed by **NIST** or the **NSA**. The public record behind that trust is in this section: a random number generator designed by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's elliptic curves grow from seeds that were never explained, while every constant of Curve25519 is justified ([LIT-SAFECURVES]).
 
 📚 **NIST** documents stay in this catalogue for **practice** — key management, controls, secure development —, and never to choose an algorithm.
 
@@ -31,9 +31,9 @@
 | `NTRU-PRIME` | D. J. Bernstein et al. — *NTRU Prime: round 3* | 2020-10-07 | The post-quantum sntrup761 encapsulation | free (authors) | `NTRU-Prime-spec-20201007.pdf` |
 | `SNTRUP761` | S. Josefsson — *Streamlined NTRU Prime sntrup761* (draft-josefsson-ntruprime-streamlined-00) | 2023 | The sntrup761 algorithm described as a protocol specification | draft (IETF) | `draft-josefsson-ntruprime-streamlined-00.txt` |
 | `SNTRUP-SSH` | M. Friedl, J. Mojzis, S. Josefsson — *Secure Shell Key Exchange Method Using Hybrid Streamlined NTRU Prime sntrup761 and X25519 with SHA-512* (draft-ietf-sshm-ntruprime-ssh-03) | 2025 | The model of the sntrup761 + X25519 hybrid: the two secrets combined into one | draft (IETF) | `draft-ietf-sshm-ntruprime-ssh-03.txt` |
-| `FIPS-203` | NIST FIPS 203 — *Module-Lattice-Based Key-Encapsulation Mechanism Standard* (ML-KEM) | 2024-08-13 | The post-quantum half of lynx's default key exchange, ML-KEM-768: chosen by the maintainer for the public analysis it has had and the verified implementation it has, never for its endorsement | free (NIST) | `NIST-FIPS-203.pdf` |
+| `FIPS-203` | NIST FIPS 203 — *Module-Lattice-Based Key-Encapsulation Mechanism Standard* (ML-KEM) | 2024-08-13 | The post-quantum half of cygnus's default key exchange, ML-KEM-768: chosen by the maintainer for the public analysis it has had and the verified implementation it has, never for its endorsement | free (NIST) | `NIST-FIPS-203.pdf` |
 | `TLS-MLKEM` | K. Kwiatkowski, P. Kampanakis, B. Westerbaan, D. Stebila — *Post-quantum hybrid ECDHE-MLKEM Key Agreement for TLSv1.3*, Internet-Draft (draft-ietf-tls-ecdhe-mlkem) | draft, read as current | The X25519MLKEM768 group: its number, 0x11EC, and how its shares and secret are laid out | draft (IETF) | `draft-ietf-tls-ecdhe-mlkem.txt` |
-| `LIT-AWS-LC` | AWS — *AWS-LC* and *aws-lc-rs*, project documentation; NIST CMVP certificate 5314 (AWS-LC 3 Cryptographic Module) | 2026 | The cryptographic backend of lynx's default profile: its ML-KEM from mlkem-native, formally verified, and its FIPS 140-3 validation | free (online: aws.github.io/aws-lc-rs, csrc.nist.gov) | — |
+| `LIT-AWS-LC` | AWS — *AWS-LC* and *aws-lc-rs*, project documentation; NIST CMVP certificate 5314 (AWS-LC 3 Cryptographic Module) | 2026 | The cryptographic backend of cygnus's default profile: its ML-KEM from mlkem-native, formally verified, and its FIPS 140-3 validation | free (online: aws.github.io/aws-lc-rs, csrc.nist.gov) | — |
 | `RFC-8439` | RFC 8439 — *ChaCha20 and Poly1305 for IETF Protocols* | 2018 | The ChaCha20-Poly1305 AEAD construction | free (IETF) | `RFC-8439.txt` |
 | `RFC-7748` | RFC 7748 — *Elliptic Curves for Security* | 2016 | The X25519 function | free (IETF) | `RFC-7748.txt` |
 | `RFC-8032` | RFC 8032 — *Edwards-Curve Digital Signature Algorithm (EdDSA)* | 2017 | Ed25519 | free (IETF) | `RFC-8032.txt` |
@@ -46,7 +46,7 @@
 
 ## 🔗 Transport, TLS and QUIC
 
-🛰️ **lynx is built on iroh: every connection is QUIC whose handshake is mutual TLS 1.3**, with one preferred cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
+🛰️ **cygnus is built on iroh: every connection is QUIC whose handshake is mutual TLS 1.3**, with one preferred cipher suite, one key-exchange group and one signature scheme. These are the documents that define what crosses the wire.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
@@ -61,7 +61,7 @@
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
 | `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
 | `RFC-6762` | RFC 6762 — *Multicast DNS* | 2013 | Finding the peers of a network on the local network, when the configuration turns it on | free (IETF) | `RFC-6762.txt` |
-| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.5.0, 2026 | The transport lynx is built on: every connection, dialing by key, the direct path first | free (online: docs.iroh.computer) | — |
+| `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.5.0, 2026 | The transport cygnus is built on: every connection, dialing by key, the direct path first | free (online: docs.iroh.computer) | — |
 
 ---
 
@@ -79,8 +79,8 @@
 | `RFC-8392` | RFC 8392 — *CBOR Web Token (CWT)* | 2018 | The claims of a link: its time of validity, the time it was made and its identifier | free (IETF) | `RFC-8392.txt` |
 | `RFC-8747` | RFC 8747 — *Proof-of-Possession Key Semantics for CBOR Web Tokens (CWTs)* | 2020 | The claim that binds a link to its subject's key | free (IETF) | `RFC-8747.txt` |
 | `RFC-8949` | RFC 8949 — *Concise Binary Object Representation (CBOR)* | 2020 | The encoding of links, chains and revocation lists, in its deterministic form | free (IETF) | `RFC-8949.txt` |
-| `RFC-9596` | RFC 9596 — *CBOR Object Signing and Encryption (COSE) "typ" (type) Header Parameter* | 2024 | The type that names a lynx link or revocation list in its protected header, so that a signature made for anything else never passes as one | free (IETF) | `RFC-9596.txt` |
-| `RFC-5280` | RFC 5280 — *Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile* | 2008 | Not used: lynx has no X.509. Its path validation is the design lynx's own chain validation answers, rule for rule, for the failures X.509 implementations have had | free (IETF) | `RFC-5280.txt` |
+| `RFC-9596` | RFC 9596 — *CBOR Object Signing and Encryption (COSE) "typ" (type) Header Parameter* | 2024 | The type that names a cygnus link or revocation list in its protected header, so that a signature made for anything else never passes as one | free (IETF) | `RFC-9596.txt` |
+| `RFC-5280` | RFC 5280 — *Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile* | 2008 | Not used: cygnus has no X.509. Its path validation is the design cygnus's own chain validation answers, rule for rule, for the failures X.509 implementations have had | free (IETF) | `RFC-5280.txt` |
 | `LIT-YGGDRASIL-ADDRESS` | yggdrasil-go — `src/address/address.go`: `AddrForKey`, `SubnetForKey`, `GetKey` (LGPLv3; read, not copied) | commit `2c7f050`, 2026-10-24 | The derivation of a node's identifier, address, subnet and partial key from its key: the count of leading bits, the bits after the first one, inverted | free (online: github.com/yggdrasil-network/yggdrasil-go) | — |
 
 ---
@@ -113,7 +113,7 @@
 
 ## 🐾 Inspiration
 
-🌍 **lynx is inspired by Yggdrasil**, and by ironwood, the routing library under it. Both are cited for design, not compliance: where an idea is taken from them, the specification says so and cites it.
+🌍 **cygnus is inspired by Yggdrasil**, and by ironwood, the routing library under it. Both are cited for design, not compliance: where an idea is taken from them, the specification says so and cites it.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
@@ -124,9 +124,9 @@
 
 ## 🧩 The family
 
-🧩 **lynx has two siblings**, free software under the same philosophy: merkv, a replicated key-value store, and egregor, an overlay. `lynx-core` depends on neither; `lynx-vpn` builds its members' table on both. They are cited for what `lynx-vpn` takes from them.
+🧩 **cygnus has two siblings**, free software under the same philosophy: merkv, a replicated key-value store, and egregor, an overlay. `cygnus-core` depends on neither; `cygnus-vpn` builds its members' table on both. They are cited for what `cygnus-vpn` takes from them.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
-| `LIT-MERKV` | merkv — *Mesh Embedded Replicated Key-Value*, the family's replicated store: specification and constitution (github.com/vonmusl/merkv) | master, 2026 | The store `lynx-vpn` keeps each network's records and revocation lists in, replicated among its members by exchanging only what differs | free (online: github.com/vonmusl/merkv) | — |
-| `LIT-EGREGOR` | egregor — the family's overlay: specification and constitution (github.com/vonmusl/egregor) | master, 2026 | The overlay `lynx-vpn` carries the replicated records over, on admitted connections, checking each message before it relays it | free (online: github.com/vonmusl/egregor) | — |
+| `LIT-MERKV` | merkv — *Mesh Embedded Replicated Key-Value*, the family's replicated store: specification and constitution (github.com/vonmusl/merkv) | master, 2026 | The store `cygnus-vpn` keeps each network's records and revocation lists in, replicated among its members by exchanging only what differs | free (online: github.com/vonmusl/merkv) | — |
+| `LIT-EGREGOR` | egregor — the family's overlay: specification and constitution (github.com/vonmusl/egregor) | master, 2026 | The overlay `cygnus-vpn` carries the replicated records over, on admitted connections, checking each message before it relays it | free (online: github.com/vonmusl/egregor) | — |

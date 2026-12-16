@@ -1,14 +1,14 @@
-# lynx — the workspace: the transfer layer (lynx-core) and, from feature 002, the VPN (lynx-vpn).
+# cygnus — the workspace: the transfer layer (cygnus-core) and, from feature 002, the VPN (cygnus-vpn).
 [workspace]
 resolver = "3"
-members = ["crates/lynx-core"]
+members = ["crates/cygnus-core"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 license = "LGPL-3.0-or-later"
-repository = "https://github.com/vonmusl/lynx"
+repository = "https://github.com/vonmusl/cygnus"
 
 # The tests run the cryptography optimized, as every shipped build does, so that what they time means
 # what it says (spec 002, SC-002) and the handshakes take their real time.
@@ -21,7 +21,7 @@ opt-level = 3
 [profile.dev.package.sntrup761]
 opt-level = 3
 
-# The crates lynx patches in the open (constitution, Principle XI; spec 004, AD-05): each is its
+# The crates cygnus patches in the open (constitution, Principle XI; spec 004, AD-05): each is its
 # crates.io release, verified by its checksum and patched by scripts/patched.sh from patches/, which
 # must run before any cargo command (tests/native.sh runs it).
 [patch.crates-io]

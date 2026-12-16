@@ -1,4 +1,4 @@
-lynx patch to iroh-relay 1.5.0 (constitution, Principle XI; spec 004, AD-05).
+cygnus patch to iroh-relay 1.5.0 (constitution, Principle XI; spec 004, AD-05).
 
 The Initial suite helper (quic_initial_suite) that iroh's patch 0001 uses, and the same rule for the QUIC address discovery client and server.
 

@@ -1,15 +1,15 @@
-# lynx's build image: the one image the workspace builds and tests in.
+# cygnus's build image: the one image the workspace builds and tests in.
 #
-# It holds the toolchain and nothing lynx builds (constitution, one build image): a pinned Alpine,
+# It holds the toolchain and nothing cygnus builds (constitution, one build image): a pinned Alpine,
 # its packages, and rustup with the pinned Rust and the components the workspace uses. It never
-# fetches the workspace's dependencies, never compiles lynx and holds no binary of it: a build runs in
+# fetches the workspace's dependencies, never compiles cygnus and holds no binary of it: a build runs in
 # a container of this image, with cargo's downloads and the build output bind-mounted from a folder
 # of the repository that git ignores (.build/), so the next build redoes only what changed.
 #
-# It is built for the host's own architecture and tagged localhost/lynx-build:<the first twelve
+# It is built for the host's own architecture and tagged localhost/cygnus-build:<the first twelve
 # hexadecimal digits of this file's SHA-256>, so a change to this file makes a new one.
 #
-#     podman build --tag localhost/lynx-build:<digest> --file image/Containerfile image
+#     podman build --tag localhost/cygnus-build:<digest> --file image/Containerfile image
 FROM docker.io/library/alpine:3.22
 
 ARG RUST=1.97.0

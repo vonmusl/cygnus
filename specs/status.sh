@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — what the specification still asks for.
+# cygnus — what the specification still asks for.
 #
 # Every functional requirement under specs/ carries a state: `[implemented]`,
 # `[pending]` or `[field validation]`. This reads them all and prints, per

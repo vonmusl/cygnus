@@ -1,4 +1,4 @@
-# lynx — the tasks of the repository. Rust is pinned in image/Containerfile and
+# cygnus — the tasks of the repository. Rust is pinned in image/Containerfile and
 # Spec Kit (with the uv that fetches it) in specs/agent-setup.sh; nothing else
 # is installed on the host.
 min_version = "2026.3.10"
