@@ -1,11 +1,11 @@
 #!/bin/sh
 #
-# lynx — make a network's keys and chains with openssl, outside lynx's code.
+# cygnus — make a network's keys and chains with openssl, outside cygnus's code.
 #
-# lynx makes no key and signs no link: it validates the chains it is given (specs/002-chains). This
+# cygnus makes no key and signs no link: it validates the chains it is given (specs/002-chains). This
 # script is the repository's own way to make them — an operator may use any tool that signs the same
 # bytes. Every key is Ed25519, the private half in PKCS #8 PEM, readable only by its owner. A link is a
-# key, the key above it, and the signature of the key above over `lynx-chain-v1`, a zero byte, the key
+# key, the key above it, and the signature of the key above over `cygnus-chain-v1`, a zero byte, the key
 # above and the key; its text is the 128 bytes as 256 hexadecimal digits. No file that exists is ever
 # overwritten.
 #
@@ -38,7 +38,7 @@ usage() {
 }
 
 # The context a link's signature begins with, before its zero byte.
-context="lynx-chain-v1"
+context="cygnus-chain-v1"
 
 # The files a new identity or link writes must not exist yet.
 fresh() {
@@ -75,7 +75,7 @@ new_key() {
 }
 
 # The text of the link of the raw key $3 under the raw key above $2, signed by the private key $1
-# over the context $4 — the context differs from lynx's only in the test set's broken variants.
+# over the context $4 — the context differs from cygnus's only in the test set's broken variants.
 link_text() {
 	lt_work="$(mktemp -d)"
 	{ printf '%s\000' "$4"; cat "$2" "$3"; } >"$lt_work/signed"
@@ -179,7 +179,7 @@ testset() {
 	raw_of_private "$dir/anchor2.key.pem" "$ts_work/anchor2"
 	raw_of_private "$dir/root.key.pem" "$ts_work/root"
 	link_text "$dir/other-anchor.key.pem" "$ts_work/anchor" "$ts_work/node-a" "$context" >"$dir/forged.link"
-	link_text "$dir/anchor.key.pem" "$ts_work/anchor" "$ts_work/node-a" "lynx-chain-v0" >"$dir/other-context.link"
+	link_text "$dir/anchor.key.pem" "$ts_work/anchor" "$ts_work/node-a" "cygnus-chain-v0" >"$dir/other-context.link"
 	cut -c1-64 "$dir/node-a.link" | tr -d '\n' >"$dir/moved.link"
 	hex <"$ts_work/anchor2" | tr -d '\n' >>"$dir/moved.link"
 	cut -c129-256 "$dir/node-a.link" >>"$dir/moved.link"

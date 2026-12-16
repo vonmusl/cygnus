@@ -552,7 +552,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("lynx-spec-format-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("cygnus-spec-format-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).expect("a scratch directory");
         Scratch(path)

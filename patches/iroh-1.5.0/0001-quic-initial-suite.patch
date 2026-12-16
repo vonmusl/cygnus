@@ -1,4 +1,4 @@
-lynx patch to iroh 1.5.0 (constitution, Principle XI; spec 004, AD-05).
+cygnus patch to iroh 1.5.0 (constitution, Principle XI; spec 004, AD-05).
 
 QUIC needs TLS13_AES_128_GCM_SHA256 only to protect Initial packets (RFC 9001, section 5.2), not as a negotiable suite: the Initial suite is taken from the provider when it offers it, and otherwise from ring's, through noq's with_initial, so a provider can offer TLS13_CHACHA20_POLY1305_SHA256 alone.
 

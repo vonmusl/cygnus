@@ -4,7 +4,7 @@
 
 ## Purpose and Scope
 
-`lynx-vpn` is the application this repository builds on `lynx-core`, the command `lynx`. It reads the
+`cygnus-vpn` is the application this repository builds on `cygnus-core`, the command `cygnus`. It reads the
 operator's configuration from files, opens one endpoint for each local member of each network, and
 carries IPv6 packets between a tunnel device and the admitted peers of each network, as datagrams on
 the connection between the two ends. An identity — a key file — may belong to several networks, and a
@@ -13,7 +13,7 @@ sender's proven address and the routes declared behind it; a packet to an addres
 node reach is answered at once. The configuration is one block grammar, whether it is kept in one file
 or in many, and the tools check it, show it, format it and explain its verdicts. Each network's members'
 records and revocation lists are replicated among its members with merkv over egregor, on connections
-`lynx-core` admitted, and every one kept is handed to `lynx-core`'s table. A network can live on a
+`cygnus-core` admitted, and every one kept is handed to `cygnus-core`'s table. A network can live on a
 local network alone, with no relay and no Internet.
 
 **In scope**: the configuration files — their grammar, includes, named objects and collections, the
@@ -25,7 +25,7 @@ and to one refused; the first packets of a tunnel; connections kept warm; names;
 local-network profile; replicating each network's records and revocation lists, and the overlay that
 carries them.
 
-**Out of scope**: the mechanisms of `lynx-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
+**Out of scope**: the mechanisms of `cygnus-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
 merkv's and egregor's own mechanisms, each specified in its own repository;
 filtering by port or protocol, which is the host firewall's; private keys sealed under a passphrase;
 other operating systems than Linux.
@@ -48,21 +48,21 @@ other operating systems than Linux.
 
 ### User Story 1 - A private network from one file (Priority: P1)
 
-An operator makes a root and a chain for each machine with the repository's tooling, runs `lynx init`,
-names the root and the key files, and starts `lynx run` on two machines. Each reaches the other's
+An operator makes a root and a chain for each machine with the repository's tooling, runs `cygnus init`,
+names the root and the key files, and starts `cygnus run` on two machines. Each reaches the other's
 address; nobody else does.
 
 **Why this priority**: it is the VPN.
 
 **Independent Test**: in two containers on separate networks, with a relay of the network's own in a
-third, write one file each from `lynx init`; run `lynx check`, then `lynx run`; ping each address from
+third, write one file each from `cygnus init`; run `cygnus check`, then `cygnus run`; ping each address from
 the other machine; ping from a third machine outside the root and see it refused.
 
 **Acceptance Scenarios**:
 
 1. **Given** two members of one root, each with a file allowing the root in, out and for control,
    **When** both run, **Then** each reaches the other's address
-2. **Given** a configuration with any error, **When** `lynx check` or `lynx run` reads it, **Then** it
+2. **Given** a configuration with any error, **When** `cygnus check` or `cygnus run` reads it, **Then** it
    is refused, naming the file and the line
 
 ---
@@ -70,13 +70,13 @@ the other machine; ping from a third machine outside the root and see it refused
 ### User Story 2 - One configuration in many files, the same result (Priority: P1)
 
 An operator splits a large configuration into a file per relay, per network, per group of members and
-per set of rules. `lynx show` gives exactly what the single file gave.
+per set of rules. `cygnus show` gives exactly what the single file gave.
 
 **Why this priority**: small networks fit one file, large ones do not, and neither should behave
 differently.
 
 **Independent Test**: write the same configuration as one file and as eight; compare the output of
-`lynx show` for both; rename the eight files and compare again.
+`cygnus show` for both; rename the eight files and compare again.
 
 **Acceptance Scenarios**:
 
@@ -110,17 +110,17 @@ millisecond, with an ICMPv6 answer.
 
 ### User Story 4 - The operator sees why (Priority: P2)
 
-A peer cannot connect. The operator runs `lynx explain` with its key and sees that no rule allows it,
+A peer cannot connect. The operator runs `cygnus explain` with its key and sees that no rule allows it,
 or which one does; the log already said so, once, with the reason.
 
 **Why this priority**: a refusal no one can explain is a support call.
 
-**Independent Test**: refuse a peer; read the log line; run `lynx explain` for its key and direction;
+**Independent Test**: refuse a peer; read the log line; run `cygnus explain` for its key and direction;
 see the same reason.
 
 **Acceptance Scenarios**:
 
-1. **Given** a refused peer, **When** the operator runs `lynx explain` for it, **Then** it names the rule
+1. **Given** a refused peer, **When** the operator runs `cygnus explain` for it, **Then** it names the rule
    that allows it, or says that none does and why
 
 ---
@@ -149,7 +149,7 @@ relays and local discovery; see the two members connect, and no packet leave the
 - A private key file another user can read is refused, as ssh refuses one.
 - A rule that names a root no network declares can never match, and is refused.
 - A rule that allows any root, or anyone, is allowed, and warned of on every check.
-- A member excluded from every relay its peers are found at cannot reach them through a relay: `lynx
+- A member excluded from every relay its peers are found at cannot reach them through a relay: `cygnus
   check` warns of it.
 - A reload with any error keeps the configuration in force, whole, and logs why.
 - The same key in an Internet network and a local-only network runs two endpoints, and never meets
@@ -259,7 +259,7 @@ relays and local discovery; see the two members connect, and no packet leave the
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-026** `[pending]` — The system MUST replicate each network's members' records and its revocation list among the network's members — every member coming to hold every record, a member that joins getting the whole table from its first connection, each new record or list reaching every member at once — as merkv collections carried by egregor through its lynx adapter, on connections of the members' protocol alone (`specs/007-lookup`, FR-001), so that no connection outside `lynx-core`'s admission carries a record; have `lynx-core` judge every record and list (`specs/007-lookup`, FR-015) before merkv keeps it or egregor passes it on; hand every one kept to `lynx-core`'s table; and take out of the collection, on the event that ends it, each record `lynx-core` drops (`specs/007-lookup`, FR-018) — never for its age —, every member ending it on the same revocation or rule, and refusing it if it comes back.
+- **FR-026** `[pending]` — The system MUST replicate each network's members' records and its revocation list among the network's members — every member coming to hold every record, a member that joins getting the whole table from its first connection, each new record or list reaching every member at once — as merkv collections carried by egregor through its cygnus adapter, on connections of the members' protocol alone (`specs/007-lookup`, FR-001), so that no connection outside `cygnus-core`'s admission carries a record; have `cygnus-core` judge every record and list (`specs/007-lookup`, FR-015) before merkv keeps it or egregor passes it on; hand every one kept to `cygnus-core`'s table; and take out of the collection, on the event that ends it, each record `cygnus-core` drops (`specs/007-lookup`, FR-018) — never for its age —, every member ending it on the same revocation or rule, and refusing it if it comes back.
   - **Standard**: [LIT-MERKV] · [LIT-EGREGOR] (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -272,13 +272,13 @@ relays and local discovery; see the two members connect, and no packet leave the
 
 | Command | What it does |
 |---|---|
-| `lynx init` | Writes a commented starting configuration that already holds every explicit line a working network needs — its root, `allow control`, `allow in`, `allow out`, and a relay of the owner's own to fill in, never a third party's — and how to filter ports in the host's firewall |
-| `lynx check` | Reads the whole configuration and the files it names, and gives every error and every warning with its file and line |
-| `lynx show` | Gives the configuration in force, merged, each item with the file and line it came from |
-| `lynx fmt` | Writes a configuration file in its canonical form |
-| `lynx explain <key> <direction>` | Names the rule that allows that key in that direction, or says that none does and why |
-| `lynx chain inspect <file>` | Shows a chain in readable form: every link's issuer, subject, time, identifier, roles, groups and grants |
-| `lynx run` | Runs the endpoints, the relay server when one is configured, and the tunnel |
+| `cygnus init` | Writes a commented starting configuration that already holds every explicit line a working network needs — its root, `allow control`, `allow in`, `allow out`, and a relay of the owner's own to fill in, never a third party's — and how to filter ports in the host's firewall |
+| `cygnus check` | Reads the whole configuration and the files it names, and gives every error and every warning with its file and line |
+| `cygnus show` | Gives the configuration in force, merged, each item with the file and line it came from |
+| `cygnus fmt` | Writes a configuration file in its canonical form |
+| `cygnus explain <key> <direction>` | Names the rule that allows that key in that direction, or says that none does and why |
+| `cygnus chain inspect <file>` | Shows a chain in readable form: every link's issuer, subject, time, identifier, roles, groups and grants |
+| `cygnus run` | Runs the endpoints, the relay server when one is configured, and the tunnel |
 
 ### Grammar
 
@@ -349,7 +349,7 @@ network's members are found, and those it does not name stay off (`specs/004-tra
 
 - **SC-001**: Two members in containers behind separate NAT, with their network's relay in a third,
   ping each other's addresses within five seconds of starting.
-- **SC-002**: The same configuration as one file and as eight gives the same `lynx show`, in 100% of
+- **SC-002**: The same configuration as one file and as eight gives the same `cygnus show`, in 100% of
   the tests, whatever the files' names.
 - **SC-003**: Every forged source in the tests is dropped, and every refused destination answered
   within one millisecond.
@@ -365,16 +365,16 @@ network's members are found, and those it does not name stay off (`specs/004-tra
 ## Assumptions
 
 - Linux, with a tunnel device and the right to open one.
-- The host's firewall filters ports, over the addresses lynx proves; allowing a peer opens every port
-  of the host to it until the firewall says otherwise, and `lynx init` says so.
-- Keys and chains are made with the repository's tooling or any tool that writes the same files; lynx
+- The host's firewall filters ports, over the addresses cygnus proves; allowing a peer opens every port
+  of the host to it until the firewall says otherwise, and `cygnus init` says so.
+- Keys and chains are made with the repository's tooling or any tool that writes the same files; cygnus
   never makes one.
 - The configuration holds no private key, so it can be kept in version control; the key files it names
   cannot.
-- merkv and egregor are used as published crates, and behave as their repositories specify; `lynx-core`
-  depends on neither, so the replication is `lynx-vpn`'s alone.
+- merkv and egregor are used as published crates, and behave as their repositories specify; `cygnus-core`
+  depends on neither, so the replication is `cygnus-vpn`'s alone.
 
 ## Related Documentation
 
-- [`docs/config.md`](../../docs/config.md) — the configuration structures `lynx-vpn` fills from its files
+- [`docs/config.md`](../../docs/config.md) — the configuration structures `cygnus-vpn` fills from its files
 - [`docs/membership.md`](../../docs/membership.md) — how peers are judged

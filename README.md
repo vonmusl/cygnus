@@ -1,4 +1,4 @@
-# lynx
+# cygnus
 
 **Every computer you own, one address away — from anywhere, with nobody in the middle.**
 
@@ -6,9 +6,9 @@
 
 - [💡 About](#-about)
 - [🧠 The philosophy](#-the-philosophy)
-- [🎯 Why lynx exists](#-why-lynx-exists)
+- [🎯 Why cygnus exists](#-why-cygnus-exists)
 - [🧬 From philosophy to code](#-from-philosophy-to-code)
-- [🐾 The name](#-the-name)
+- [🦢 The name](#-the-name)
 - [🧭 How it works](#-how-it-works)
 - [📦 Crates](#-crates)
 - [🔐 Cryptography](#-cryptography)
@@ -20,29 +20,29 @@
 
 ## 💡 About
 
-🌐 lynx is a peer-to-peer VPN for private networks. Every machine gets an IPv6 address that nobody hands out — it comes from the machine's own key — and reaches the others of its network wherever they happen to be: behind a home router, on a phone network, across an ocean. The connection goes straight from one end to the other, encrypted end to end, and only after both ends have proved who they are. No account. No subscription. No company in the path.
+🌐 cygnus is a peer-to-peer VPN for private networks. Every machine gets an IPv6 address that nobody hands out — it comes from the machine's own key — and reaches the others of its network wherever they happen to be: behind a home router, on a phone network, across an ocean. The connection goes straight from one end to the other, encrypted end to end, and only after both ends have proved who they are. No account. No subscription. No company in the path.
 
 🔐 Access control sits at the centre, coordination at the edges. Each network has an owner, who holds its root key and writes who may reach whom; nothing gets in that a rule doesn't name, and there is no coordination server to ask, to rent or to lose. Where two machines can't reach each other directly, they go through the owner's own relays — never someone else's. Post-quantum by default, too.
 
 🔑 You don't ask a server for permission to reach your own computer. You dial its key, and you're there.
 
-🧱 Under the VPN sits `lynx-core`, a library that stands on its own: it proves a peer's key, admits it by a chain of keys under whatever policy you plug in, carries bytes and packets, and finds a machine from its address alone. It stores nothing, issues nothing, and trusts nothing it cannot verify. The VPN is just the first thing I'm building with it — yours can be the next.
+🧱 Under the VPN sits `cygnus-core`, a library that stands on its own: it proves a peer's key, admits it by a chain of keys under whatever policy you plug in, carries bytes and packets, and finds a machine from its address alone. It stores nothing, issues nothing, and trusts nothing it cannot verify. The VPN is just the first thing I'm building with it — yours can be the next.
 
 ---
 
 ## 🧠 The philosophy
 
-🧠 Everything in lynx starts here. These are the eight beliefs it is built on, and every goal, every rule, every specification and every line of code in this repository has to answer to them. The [constitution](.specify/memory/constitution.md) states them as tenets T1 to T8.
+🧠 Everything in cygnus starts here. These are the eight beliefs it is built on, and every goal, every rule, every specification and every line of code in this repository has to answer to them. The [constitution](.specify/memory/constitution.md) states them as tenets T1 to T8.
 
-🏠 **T1 · Your computers are yours to reach.** I believe anyone should be able to reach any computer they own, from anywhere, directly. Yggdrasil believes it too, and it is a big part of why lynx exists. Somewhere along the way we were taught the opposite: that to open a file on your own computer from your own phone, it has to take a detour through someone else's.
+🏠 **T1 · Your computers are yours to reach.** I believe anyone should be able to reach any computer they own, from anywhere, directly. Yggdrasil believes it too, and it is a big part of why cygnus exists. Somewhere along the way we were taught the opposite: that to open a file on your own computer from your own phone, it has to take a detour through someone else's.
 
 🪙 **T2 · No trusted third party.** Satoshi Nakamoto's paper opened with a simple, radical promise: payments "sent directly from one party to another without going through a financial institution". Peer to peer, with no trusted third party, because the third party was the problem. I want the same for the oldest thing computers do — talking to each other. Nothing you don't control should stand between two of your machines, and what proves who a machine is should be mathematics, never somebody else's database.
 
 ⛰️ **T3 · The network belongs to its owner.** Call it digital sovereignty: whoever holds a network's root key decides who joins it and who leaves it, and keeps their secrets and their data on their own ground. It's the idea behind [hyground](https://github.com/vonmusl/hyground-core), an earlier project of mine: a cloud in reverse — a computer on the ground beside you rather than one floating out of reach — and the high ground you take back by hosting your own life.
 
-🐃 **T4 · Free as in freedom.** GNU taught a generation that software should be free as in free speech, not as in free beer: you can run it, study it, change it and share it, and nobody gets to take that back. lynx is free software in exactly that sense, and the license keeps it so. And you are free to leave: there is no account to close, because there never was one.
+🐃 **T4 · Free as in freedom.** GNU taught a generation that software should be free as in free speech, not as in free beer: you can run it, study it, change it and share it, and nobody gets to take that back. cygnus is free software in exactly that sense, and the license keeps it so. And you are free to leave: there is no account to close, because there never was one.
 
-🌳 **T5 · No center, no hierarchy.** Yggdrasil asked a question the internet stopped asking a long time ago: why should routing need a center at all? Today's networks are hierarchical, configured by hand, and lean on central authorities to scale. Yggdrasil's answer is a global mesh with no built-in point of centralisation, where every node mints its own identity instead of waiting for an authority to assign it an address, where a failed link heals around itself, and which aims at nothing less than the scale of the internet. It is one of the boldest ideas in networking. No registry, no gatekeeper but the network's own owner, no central point to fail, leak or be switched off, no server to ask — that's the spirit lynx is built in. What lynx doesn't take is the one global mesh: Yggdrasil already serves the open, public network, and few of us need one. lynx's networks are many and private, each its owner's, sized to them, every member minting its own identity all the same.
+🌳 **T5 · No center, no hierarchy.** Yggdrasil asked a question the internet stopped asking a long time ago: why should routing need a center at all? Today's networks are hierarchical, configured by hand, and lean on central authorities to scale. Yggdrasil's answer is a global mesh with no built-in point of centralisation, where every node mints its own identity instead of waiting for an authority to assign it an address, where a failed link heals around itself, and which aims at nothing less than the scale of the internet. It is one of the boldest ideas in networking. No registry, no gatekeeper but the network's own owner, no central point to fail, leak or be switched off, no server to ask — that's the spirit cygnus is built in. What cygnus doesn't take is the one global mesh: Yggdrasil already serves the open, public network, and few of us need one. cygnus's networks are many and private, each its owner's, sized to them, every member minting its own identity all the same.
 
 🔢 **T6 · Every machine its own address.** I think IPv6 is how the internet was always meant to work: an address space so vast that every machine can have its own, forever, and talk to any other end to end. NAT was a patch for running out of IPv4 addresses, and it broke that promise — it's why your computer at home can't simply be reached, and why whole products exist only to tunnel around it. Yggdrasil showed what happens when you take IPv6 seriously: give every node a stable address that comes from its own key, and ordinary applications work across the mesh unmodified.
 
@@ -52,19 +52,19 @@
 
 ---
 
-## 🎯 Why lynx exists
+## 🎯 Why cygnus exists
 
-🎯 From those beliefs come lynx's goals: what it sets out to do, and why it's worth building at all. Each one names the beliefs that call for it; the constitution states them as goals G1 to G7.
+🎯 From those beliefs come cygnus's goals: what it sets out to do, and why it's worth building at all. Each one names the beliefs that call for it; the constitution states them as goals G1 to G7.
 
 🔗 **G1 · Every machine, one address away.** A stable IPv6 address from each machine's own key, through which a machine reaches any other its network allows, wherever both are. *Because of T1, T5, T6.*
 
-⚡ **G2 · Straight to the other end.** Connections go directly between two machines, encrypted end to end, with no server needed; where a relay is needed, it carries ciphertext and nothing else. This is where lynx takes another road from Yggdrasil: Yggdrasil carries packets through the mesh itself, multi-hop by design, which lets it reach places the internet doesn't; lynx's overlay only *finds* a machine, then gets out of the way, and your packets take the straight line, over QUIC, direct first. Same addresses, same freedom, a shorter road. *Because of T1, T2, T7, T8.*
+⚡ **G2 · Straight to the other end.** Connections go directly between two machines, encrypted end to end, with no server needed; where a relay is needed, it carries ciphertext and nothing else. This is where cygnus takes another road from Yggdrasil: Yggdrasil carries packets through the mesh itself, multi-hop by design, which lets it reach places the internet doesn't; cygnus's overlay only *finds* a machine, then gets out of the way, and your packets take the straight line, over QUIC, direct first. Same addresses, same freedom, a shorter road. *Because of T1, T2, T7, T8.*
 
 📜 **G3 · Networks their owners run.** Machines get in by a chain of keys to the owner's root, judged by a policy the owner chooses — by default, rules that allow only what they name —, and can be thrown out at any moment — no password to guess, nothing to brute-force. The relays are the owner's too. *Because of T2, T3, T8.*
 
 🔍 **G4 · Found by address alone.** Any member of a network is found from its address, by what its members tell each other, signed, with no server to ask — up to the size its owner runs, every bound written down. *Because of T1, T5, T6.*
 
-🧱 **G5 · A foundation, not a product.** `lynx-core` is a library of mechanisms with pluggable policies — a meta-protocol, free software, for anyone to build what they need on. The VPN is one composition of it. *Because of T4, T7.*
+🧱 **G5 · A foundation, not a product.** `cygnus-core` is a library of mechanisms with pluggable policies — a meta-protocol, free software, for anyone to build what they need on. The VPN is one composition of it. *Because of T4, T7.*
 
 🖥️ **G6 · The middleman retired.** Take remote desktop: to reach a computer you most likely own — the one under your desk — tools like TeamViewer start every session at their own servers, relay it through them whenever a direct path fails, and keep the whole thing under their license and their terms. A middleman for a conversation between two of your machines, and you pay for the privilege. Or take storage: Google and Apple rent you back your own photos and your own calendar — a monthly fee for a slice of their disks, a year of which costs about what a disk of the same size would — while your private life sits on their computers, under their rules, because we've been told that's the only way to have it everywhere. It isn't. A disk at home, one address away from your phone over a direct and encrypted connection, is faster, cheaper, and yours. None of this needs new technology: public keys, QUIC, hole punching and a spare machine at home have been around for years; they were just never put in order for *you*. Once every machine you own is one address away, half of what we call "the cloud" stops looking like a necessity and starts looking like a joke — a computer you rent, when you already have one. This is not a crusade against anyone. It's a different way to network, one that hands the advantage to the side of the table that usually doesn't have it, and I think a better one. *Because of T1, T2, T3.*
 
@@ -74,7 +74,7 @@
 
 ## 🧬 From philosophy to code
 
-🧬 lynx is built from the top down, and every layer answers to the one above it. The philosophy is the root; the goals follow from it; the principles of the [constitution](.specify/memory/constitution.md) follow from both, each one naming the tenets and goals it serves and saying why — a principle that serves none has no place. The specifications under `specs/` follow from the principles, and the code follows from the specifications: every requirement names the code that meets it and the test that proves it.
+🧬 cygnus is built from the top down, and every layer answers to the one above it. The philosophy is the root; the goals follow from it; the principles of the [constitution](.specify/memory/constitution.md) follow from both, each one naming the tenets and goals it serves and saying why — a principle that serves none has no place. The specifications under `specs/` follow from the principles, and the code follows from the specifications: every requirement names the code that meets it and the test that proves it.
 
 | Layer | Where it lives | Answers to |
 |---|---|---|
@@ -88,9 +88,17 @@
 
 ---
 
-## 🐾 The name
+## 🦢 The name
 
-🔗 lynx comes from **links** — what it makes between machines. And lynxes live across Europe, Asia and North America, in forests, mountains and snow: wherever they are, they get around. So does lynx.
+🌌 On the seventh night of the seventh month, East Asia tells of two lovers kept apart by a river of stars. Orihime the weaver — Zhīnǚ in China, the star Vega — and Hikoboshi the cowherd — Niúláng, the star Altair — stand on the two banks of the Milky Way. Once a year, at Tanabata in Japan and Qixi in China, the magpies of the world fly up, lay their wings side by side across the river, and the two cross to meet.
+
+🌉 That bridge has a place in the sky. In the river between Vega and Altair lies the Swan, **Cygnus**, its wings spread across the Milky Way. Deneb, its brightest star, marks the magpies' bridge, and Chinese astronomers named nine of its stars 天津, the Celestial Ford: the crossing over the Heavenly River. The East saw a flock of birds making a bridge; the West saw one bird. The name is the constellation, not the star, because the bridge is not one magpie but all of them.
+
+🪽 That is what cygnus is. Two of your machines stand on two banks — of the internet, of NATs and firewalls, of distance — and cygnus is the bridge between them: many nodes and paths, each lending its wings, making a crossing for the two it is meant for and for nobody else. The meeting on the bridge is theirs alone.
+
+🎶 The Swan has a Greek story too. Orpheus crossed into the underworld and came back with his song. His lyre — the one Hermes made from a tortoise shell, Hermes who walks between the worlds and who, in the old relief and in Rilke's poem, leads Eurydice — is the constellation Lyra, and Vega is its brightest star. Plato tells that Orpheus' soul chose to come back as a swan, and in the sky the Swan flies beside the lyre.
+
+🐾 cygnus was called lynx until December 2026. The plans of the features closed before then, under `specs/*/features/`, keep the old name, as they were written.
 
 ---
 
@@ -98,17 +106,17 @@
 
 🪪 **Your address is your key.** A machine's identity is an Ed25519 key, and its names carry the key's own leading bits, derived exactly the way Yggdrasil derives its addresses: a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` by default, or any octet you choose —, a /64 subnet for whatever lives behind it, and a UUID. No registry hands addresses out, and nobody takes yours without your key: faking one means making a key that matches it in 113 bits or more, and every connection checks the address against the key the handshake proved, and every packet's source against its sender.
 
-📜 **You decide who's in.** Each network has a root key, made by you with any tool you like — lynx never makes keys or signs anything for you. A machine presents a chain of links up to your root, each a small signed statement in standard COSE form: this key, valid until then, holding these roles and groups, allowed to grant this much below it. Only a key you made an issuer can sign members, and nothing it grants goes beyond what it holds — so a member can't mint members, by construction. lynx checks every link, then hands the machine to *your* admission policy.
+📜 **You decide who's in.** Each network has a root key, made by you with any tool you like — cygnus never makes keys or signs anything for you. A machine presents a chain of links up to your root, each a small signed statement in standard COSE form: this key, valid until then, holding these roles and groups, allowed to grant this much below it. Only a key you made an issuer can sign members, and nothing it grants goes beyond what it holds — so a member can't mint members, by construction. cygnus checks every link, then hands the machine to *your* admission policy.
 
-🚦 **Nothing gets in unless you say so.** The default policy is a handful of rules that only allow: `allow in from` your root, `allow out to` it, `allow control from` it — and with no rule, nothing connects. Revocation comes first and always wins: a revocation list your network's list key signs throws out a machine, or a whole branch, while it's connected. Rules speak of identities and addresses, never ports; inside the tunnel an address *is* a proven key, so your host firewall does ports better than lynx ever could. Want a different scheme? Plug it in: `lynx-core` is a meta-protocol, and the VPN is just one way to compose it.
+🚦 **Nothing gets in unless you say so.** The default policy is a handful of rules that only allow: `allow in from` your root, `allow out to` it, `allow control from` it — and with no rule, nothing connects. Revocation comes first and always wins: a revocation list your network's list key signs throws out a machine, or a whole branch, while it's connected. Rules speak of identities and addresses, never ports; inside the tunnel an address *is* a proven key, so your host firewall does ports better than cygnus ever could. Want a different scheme? Plug it in: `cygnus-core` is a meta-protocol, and the VPN is just one way to compose it.
 
-🛰️ **Direct first, and nothing unwritten.** Machines talk to each other directly over UDP. lynx contacts nothing your configuration doesn't name — no router port mapping, no local-network broadcast, no relay, no telemetry — until you turn it on. And there's no public table to turn on: your machines tell where they are to your network, and to no one else. Where no direct path opens, traffic goes through *your* relays: any member with a public address can run the relay built into lynx, and its rules say whom it serves. The first packet goes through the relay at once while the direct path is punched beside it; a relay carries ciphertext and nothing else. n0's public relays are never a default, and never needed.
+🛰️ **Direct first, and nothing unwritten.** Machines talk to each other directly over UDP. cygnus contacts nothing your configuration doesn't name — no router port mapping, no local-network broadcast, no relay, no telemetry — until you turn it on. And there's no public table to turn on: your machines tell where they are to your network, and to no one else. Where no direct path opens, traffic goes through *your* relays: any member with a public address can run the relay built into cygnus, and its rules say whom it serves. The first packet goes through the relay at once while the direct path is punched beside it; a relay carries ciphertext and nothing else. n0's public relays are never a default, and never needed.
 
-🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `lynx-core` judges every record and never depends on how it travels; `lynx-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregor](https://github.com/vonmusl/egregor), lynx's siblings, on connections lynx admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
+🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `cygnus-core` judges every record and never depends on how it travels; `cygnus-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregor](https://github.com/vonmusl/egregor), cygnus's siblings, on connections cygnus admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
 
 > 🚧 The rules, the new chain format, the members' records, relays and the VPN itself are specified and being built; today's code still has the whitelist, 128-byte links, a Yggdrasil-style lookup tree, and the Mainline table, which is on its way out. `mise run spec-status` lists exactly what's left.
 
-🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every lynx connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a network with no center looks like. lynx adds what neither has on its own: networks that belong to whoever holds their root, with access control by chains and rules and no coordination server anywhere.
+🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every cygnus connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a network with no center looks like. cygnus adds what neither has on its own: networks that belong to whoever holds their root, with access control by chains and rules and no coordination server anywhere.
 
 ---
 
@@ -116,30 +124,30 @@
 
 | Crate | What it is |
 |---|---|
-| `lynx-core` | The library: identity, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records, and relays |
-| `lynx-vpn` | The VPN, built as the binary `lynx`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregor |
+| `cygnus-core` | The library: identity, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records, and relays |
+| `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregor |
 
 ---
 
 ## 🔐 Cryptography
 
-🥇 No TLS before 1.3, no RSA, no thin margins. Two lynx nodes always speak X25519MLKEM768 and ChaCha20-Poly1305: ML-KEM-768 and X25519 together, so a recording of today's traffic stays useless to tomorrow's quantum computer, and the X25519 half still holds if the lattice half ever falls. It all runs on AWS-LC, whose ML-KEM is formally verified and whose module is FIPS 140-3 validated. I took a hard look at November 2026's news against lattice schemes before choosing: a quantum, "galactic" result that doesn't reach ML-KEM, and the hybrid covers the rest. X25519 and AES-256-GCM come after, only for a peer that has nothing better. AES-128-GCM is out of every default: too thin a margin for my taste. And the end that accepts a connection decides in its *own* order, so a lynx node serves ML-KEM first, whoever dials. Keys, signatures and the links of a chain are Ed25519, and that part is never up for negotiation; hashing, where lynx needs any, is BLAKE3.
+🥇 No TLS before 1.3, no RSA, no thin margins. Two cygnus nodes always speak X25519MLKEM768 and ChaCha20-Poly1305: ML-KEM-768 and X25519 together, so a recording of today's traffic stays useless to tomorrow's quantum computer, and the X25519 half still holds if the lattice half ever falls. It all runs on AWS-LC, whose ML-KEM is formally verified and whose module is FIPS 140-3 validated. I took a hard look at November 2026's news against lattice schemes before choosing: a quantum, "galactic" result that doesn't reach ML-KEM, and the hybrid covers the rest. X25519 and AES-256-GCM come after, only for a peer that has nothing better. AES-128-GCM is out of every default: too thin a margin for my taste. And the end that accepts a connection decides in its *own* order, so a cygnus node serves ML-KEM first, whoever dials. Keys, signatures and the links of a chain are Ed25519, and that part is never up for negotiation; hashing, where cygnus needs any, is BLAKE3.
 
-🎛️ Everything else is yours. Rank any TLS 1.3 key exchange or cipher suite AWS-LC has — lynx's own sntrup761 hybrid too — in a config file or in code. Or plug in your own, written with whatever code you trust, through two small traits. Relays and the like get a list of their own, in their own standard, so stock iroh relays just work: they carry nothing but what's already encrypted end to end.
+🎛️ Everything else is yours. Rank any TLS 1.3 key exchange or cipher suite AWS-LC has — cygnus's own sntrup761 hybrid too — in a config file or in code. Or plug in your own, written with whatever code you trust, through two small traits. Relays and the like get a list of their own, in their own standard, so stock iroh relays just work: they carry nothing but what's already encrypted end to end.
 
-> ⚠️ Not every implementation lynx uses has had a public security audit — the sntrup761 option and its combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand lynx; and lynx carries six small patches of its own, to iroh, iroh-relay and rustls, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
+> ⚠️ Not every implementation cygnus uses has had a public security audit — the sntrup761 option and its combiner, the BLAKE3 implementation the lookup's filters use, and iroh and its QUIC stack among them; AWS-LC draws its own key shares, not from the generator you hand cygnus; and cygnus carries six small patches of its own, to iroh, iroh-relay and rustls, kept in the open under `patches/`. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
 
 ---
 
 ## 🚧 Status
 
-🌱 lynx is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, the transport on iroh, and a lookup among machines. A design review then reshaped what comes next, and it is all written down in `specs/`: nothing contacted unless configured, chains with roles and expiry, allow-only rules, members' records in place of the lookup tree, the owner's own relays, and the VPN itself — the `lynx` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
+🌱 cygnus is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, the transport on iroh, and a lookup among machines. A design review then reshaped what comes next, and it is all written down in `specs/`: nothing contacted unless configured, chains with roles and expiry, allow-only rules, members' records in place of the lookup tree, the owner's own relays, and the VPN itself — the `cygnus` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
 
 ---
 
 ## 🛠️ Development
 
-📐 lynx is built one specification at a time, with [Spec Kit](https://github.com/github/spec-kit): nothing lands without a specification under `specs/` saying what it must do, and the constitution in `.specify/memory/constitution.md` keeps every decision honest. Slower to write, much faster to trust. `AGENTS.md` holds the day-to-day rules, for people and coding agents alike.
+📐 cygnus is built one specification at a time, with [Spec Kit](https://github.com/github/spec-kit): nothing lands without a specification under `specs/` saying what it must do, and the constitution in `.specify/memory/constitution.md` keeps every decision honest. Slower to write, much faster to trust. `AGENTS.md` holds the day-to-day rules, for people and coding agents alike.
 
 🧰 Everything builds and tests in a container (podman), from a pinned image:
 
@@ -155,4 +163,4 @@ mise run spec-status              # what the specification still asks for
 
 ## ⚖️ License
 
-📄 lynx is free software, and it stays that way: it is under the **GNU Lesser General Public License, version 3 or later**. Changes to lynx itself stay free, and a program that links lynx must let its users rebuild it with a modified lynx. The terms are in `LICENSE`, the LGPL's own text, and the GPL it builds on is in `COPYING`. Copyright © 2026 vonmusl.
+📄 cygnus is free software, and it stays that way: it is under the **GNU Lesser General Public License, version 3 or later**. Changes to cygnus itself stay free, and a program that links cygnus must let its users rebuild it with a modified cygnus. The terms are in `LICENSE`, the LGPL's own text, and the GPL it builds on is in `COPYING`. Copyright © 2026 vonmusl.

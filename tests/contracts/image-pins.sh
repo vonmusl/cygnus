@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — every image the repository pulls names its registry and a version.
+# cygnus — every image the repository pulls names its registry and a version.
 #
 # A tag like `alpine:latest` or `:stable` is whatever the registry calls newest
 # on the day of the build: the same checkout builds on different code next
@@ -199,9 +199,9 @@ fi
 # Then the repository.
 found="$(offences "$repo" | tr '\n' ' ')"
 if [ -z "$found" ]; then
-	check "every image lynx pulls names its registry and a version, and every image it builds is localhost/" ok
+	check "every image cygnus pulls names its registry and a version, and every image it builds is localhost/" ok
 else
-	check "every image lynx pulls names its registry and a version, and every image it builds is localhost/" "refused on: $found"
+	check "every image cygnus pulls names its registry and a version, and every image it builds is localhost/" "refused on: $found"
 fi
 
 [ "$failures" -eq 0 ] || exit 1

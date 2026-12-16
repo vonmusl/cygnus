@@ -13,7 +13,7 @@ and every signature Ed25519. A link names both ends of what it signs, under a ty
 cannot be forged, moved under another key, or made by accident by a signature meant for anything
 else; and a chain bounds delegation by itself: only a key granted the issuer role signs a link below
 it, and nothing a key grants exceeds what it holds. This domain says the bytes of a link and of a
-chain, the bytes a link's signature covers, and how a chain is validated against an authority. lynx
+chain, the bytes a link's signature covers, and how a chain is validated against an authority. cygnus
 validates; it never makes a key or signs a link.
 
 **In scope**: reading a key, a link and a chain, in bytes and in text; validating a chain against a
@@ -38,14 +38,14 @@ handshake does (`specs/004-transport`).
 | `RFC-8747` | The confirmation claim that binds a link to its subject's key |
 | `RFC-8949` | CBOR, and the deterministic encoding a link is read in |
 | `RFC-9596` | The type in a link's protected header |
-| `RFC-5280` | The path validation of X.509, whose recorded failures each rule of lynx's validation answers |
+| `RFC-5280` | The path validation of X.509, whose recorded failures each rule of cygnus's validation answers |
 | `NIST-800-53` | Bounds on what a chain can make a node do, error handling |
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A chain is checked against an authority, and only that one (Priority: P1)
 
-An application gives lynx an authority's public key; a peer presents its chain; lynx says whether the
+An application gives cygnus an authority's public key; a peer presents its chain; cygnus says whether the
 chain reaches that authority by valid links, and gives the keys it passes through, the identifiers of
 their links, and the roles and groups its leaf holds.
 
@@ -68,19 +68,19 @@ the root; validate it against another root and see it refused.
 ### User Story 2 - A chain made by any tool is read the same way (Priority: P1)
 
 An operator writes a link's claims, has openssl sign the bytes the link's signature covers, or any other
-tool that signs the same bytes; lynx reads and validates the link without caring which tool made it.
+tool that signs the same bytes; cygnus reads and validates the link without caring which tool made it.
 
-**Why this priority**: lynx makes no key and signs nothing, so it must accept what external tools make.
+**Why this priority**: cygnus makes no key and signs nothing, so it must accept what external tools make.
 
 **Independent Test**: sign the same link's bytes with openssl and with another Ed25519 implementation,
 and validate both; read the chain from its text armour and from its bytes, and get the same chain.
 
 **Acceptance Scenarios**:
 
-1. **Given** a chain in its text armour, **When** lynx reads it, **Then** it gives every link's issuer,
+1. **Given** a chain in its text armour, **When** cygnus reads it, **Then** it gives every link's issuer,
    subject, time of validity, identifier, roles, groups and grants
 2. **Given** text that is not a chain's armour, bytes that are not in CBOR's deterministic encoding, or
-   a link with a claim lynx does not know, **When** lynx reads it, **Then** it is refused, saying where
+   a link with a claim cygnus does not know, **When** cygnus reads it, **Then** it is refused, saying where
 
 ---
 
@@ -144,36 +144,36 @@ and one that ended a minute ago; see the first two refused and the third accepte
 
 - **FR-001** `[implemented]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, or a key whose first 128 bits are all zero, which names no node (`specs/001-keys-and-identity`, FR-013), naming the length, the position or the reason.
   - **Standard**: [RFC-8032] §5.1.3 (clause not verified)
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/identity/key.rs`
-  - **Test**: `crates/lynx-core/src/chain/tests.rs`, `crates/lynx-core/src/identity/key.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/identity/key.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/identity/key.rs`
 - **FR-002** `[pending]` — The system MUST validate a chain — its links, leaf first, each link's issuer the subject of the link after it — against an authority key it is given: refuse a chain whose links do not follow on so; verify each link's signature with Ed25519, strictly, under its issuer's key, over the bytes the table *The bytes of a link* gives, from the leaf up to the link whose issuer is the authority; apply to every link on that path the rules of FR-012 to FR-014; and give, when it passes, the path — every key from the leaf to the authority, each with its link's identifier — and the roles and groups the leaf's link grants. The links after that one are not read.
   - **Standard**: [RFC-8032] §5.1.7 · [RFC-9052] §4.4 · [RFC-5280] §6.1 (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-003** `[implemented]` — The system MUST validate a chain against an authority within a depth when it is given one — 0 the authority's own key, the chain then empty or its leaf's key the authority's; 1 a key the authority signed; 2 a key signed by one of those; and so on — and refuse a chain that reaches the authority only deeper than that.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`
-  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`
 - **FR-004** `[implemented]` — The system MUST refuse a chain of more than four links, before checking any signature.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`
-  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`
 - **FR-005** `[implemented]` — The system MUST validate a chain against the authority it is given and only against it — NEVER against a trust store of the operating system or anything else it was not given.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `crates/lynx-core/src/lists/mod.rs`
-  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/lists/mod.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`
 - **FR-007** `[pending]` — The system MUST decide identity only by the key the handshake proved: a chain grants that key, under the authority it reaches, the roles and groups its leaf's link states, within what every issuer above it could grant, and nothing more — never a name or an identity of its own.
   - **Standard**: [RFC-8747] §3 (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-008** `[implemented]` — The system MUST NOT generate a key pair nor sign a link: every key and link it reads is made externally.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`, `scripts/chain.sh`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `scripts/chain.sh`
   - **Test**: no test
 - **FR-009** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — read, validate —, the link and its place in the chain, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: `crates/lynx-core/src/chain/mod.rs`
-  - **Test**: `crates/lynx-core/src/chain/tests.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`
 - **FR-010** `[pending]` — The system MUST check every link of a chain on its own — read whole (FR-011), the links following on, each link's signature verified strictly under its issuer's key over the bytes the table *The bytes of a link* gives — with no authority given, so that a chain is known sound before any admission policy judges whom it reaches.
   - **Standard**: [RFC-8032] §5.1.7 · [RFC-9052] §4.4 (clause not verified)
   - **Code**: —
@@ -200,13 +200,13 @@ and one that ended a minute ago; see the first two refused and the third accepte
 | Part | Bytes |
 |---|---|
 | Link | a COSE_Sign1 message, CBOR tag 18: an array of the protected header, the unprotected header, the payload and the signature |
-| Protected header | a byte string holding a CBOR map of exactly two entries: `1` (algorithm) = `-8`, EdDSA; `16` (type) = the text `lynx-link-v2` |
+| Protected header | a byte string holding a CBOR map of exactly two entries: `1` (algorithm) = `-8`, EdDSA; `16` (type) = the text `cygnus-link-v2` |
 | Unprotected header | an empty map, never read for a decision |
 | Payload | a byte string holding the claims of the next table, as one CBOR map |
 | Signature | 64 bytes: Ed25519, by the private key of the link's issuer, over the signature structure |
 | Signature structure | the CBOR array of the text `Signature1`, the protected header's byte string, an empty byte string, and the payload's byte string, in CBOR's deterministic encoding |
 | Chain | a CBOR array of one to four links, leaf first; a node whose own key is an authority presents an empty chain |
-| Text armour | the chain's bytes in base64, between the lines `-----BEGIN LYNX CHAIN-----` and `-----END LYNX CHAIN-----` |
+| Text armour | the chain's bytes in base64, between the lines `-----BEGIN CYGNUS CHAIN-----` and `-----END CYGNUS CHAIN-----` |
 | Bounds | a link of at most 1 024 bytes; a chain of at most 4 096 bytes |
 
 ### The claims of a link
@@ -224,7 +224,7 @@ and one that ended a minute ago; see the first two refused and the third accepte
 | Depth | the text `lx-depth` | how many links may follow below the subject, from 1 to 3 | with the role `issuer` only |
 | Grants | the text `lx-grants` | a map of `roles` and `groups`, each a list as above: what the subject may grant below it | with the role `issuer` only |
 
-Every claim the table does not name refuses the link: a claim of lynx's is always critical.
+Every claim the table does not name refuses the link: a claim of cygnus's is always critical.
 
 ### The rules of validation
 
@@ -235,7 +235,7 @@ tests, a chain that breaks it.
 |---|---|---|
 | 1 | A key above the leaf, other than the authority, does not hold the role `issuer`, or more links follow it than its depth | FR-012 |
 | 2 | A link grants a role, a group, a time or a depth beyond what its issuer may grant | FR-013 |
-| 3 | A protected header names an algorithm other than EdDSA, or a type other than `lynx-link-v2` | FR-011 |
+| 3 | A protected header names an algorithm other than EdDSA, or a type other than `cygnus-link-v2` | FR-011 |
 | 4 | A signature does not verify strictly, or a key is of small order or names no node | FR-001, FR-002, FR-010 |
 | 5 | The leaf's subject is not the key the handshake proved | `specs/004-transport`, FR-004 |
 | 6 | A link holds a claim this specification does not name | FR-011 |

@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# lynx — every test: the structural contracts, then the native suites.
+# cygnus — every test: the structural contracts, then the native suites.
 #
 #   sh tests/run.sh              everything
 #   sh tests/run.sh contracts    the contracts alone (no podman needed)

@@ -12,12 +12,12 @@ Every member holds every record of its network, so finding a member — from its
 address in its subnet, or from its key — is a read of the local table, with no round trip.
 
 The records, and the network's revocation lists (`specs/003-membership`), travel between members by a
-**replication** the application plugs in. `lynx-core` keeps no links, replicates nothing of its own and
+**replication** the application plugs in. `cygnus-core` keeps no links, replicates nothing of its own and
 depends on no replication; it gives the replication what only it can give: connections under the
 **members' protocol**, each admitted as every connection is; the node's own record, each time it signs
 one; and the judgement of every record and list, before the replication keeps it or passes it on. It
 takes from the replication what it brought, judges it, and keeps the table its lookups read.
-`lynx-vpn` plugs in merkv over egregor (`specs/014-vpn`).
+`cygnus-vpn` plugs in merkv over egregor (`specs/014-vpn`).
 
 What members share is records and revocation lists, and nothing else. Traffic between two members
 always goes on a connection between them: the direct path first, a relay of the network's when no
@@ -36,7 +36,7 @@ the errors.
 connection are judged by, and the bytes of a revocation list (`specs/003-membership`); the connection,
 its handshake and admission (`specs/004-transport`); the options' form (`specs/005-configuration`);
 relays, and the choice among them (`specs/013-relays`); the replication itself — how records travel
-between members, which `lynx-vpn` does with merkv over egregor —, carrying packets, and routing them to
+between members, which `cygnus-vpn` does with merkv over egregor —, carrying packets, and routing them to
 the key a lookup found (`specs/014-vpn`).
 
 ## Normative References
@@ -99,7 +99,7 @@ alone; the connection opens at the locators its record gave.
 
 ### User Story 3 - Records spread with no server (Priority: P1)
 
-The application plugs in a replication — `lynx-vpn` plugs in merkv over egregor (`specs/014-vpn`) —,
+The application plugs in a replication — `cygnus-vpn` plugs in merkv over egregor (`specs/014-vpn`) —,
 and the node gives it the members' protocol: connections admission accepted for the direction
 `control`. With no server and no coordinator, every member comes to hold every record of its network.
 A record changes only when something happens — the member signs a newer one, its key is revoked —,
@@ -203,36 +203,36 @@ record changes and when a connection of the members' protocol opens.
 
 - **FR-001** `[pending]` — The system MUST keep no links and replicate no record of its own: serve the members' protocol — accept and dial connections under its name, each a connection of `specs/004-transport`, admitted for the direction `control` — only when the instance turns it on, and hand those connections to the replication the application plugs in, which carries records and revocation lists between members; take from that replication every record and list it brought (FR-016, FR-019); and offer it the node's own record each time it signs one (FR-011).
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name `lynx-members`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
+  - **Code**: `crates/cygnus-core/src/lookup/node.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
+- **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name `cygnus-members`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/config/mod.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-009** `[pending]` — The system MUST answer a lookup — by an address, by an address in a subnet, or by a key — from its table alone, giving the member whose key gives back the address, whose subnet holds it, or that is the key sought, with no message sent to any node for it; fail at once, naming what was sought, when no record matches; and fail a lookup of a subnet that two records match, naming both keys.
   - **Standard**: [LIT-YGGDRASIL] (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/mod.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lookup/node.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/found.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/found.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-011** `[pending]` — The system MUST put in its record exactly the fields of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, after the context the table gives; and sign a new one, with a newer sequence, whenever its locators, its home relays or its measured distances to them change, and only then — never to renew one that nothing changed.
   - **Standard**: [RFC-8032] §5.1.6 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/transport/found.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lookup/wire.rs`, `crates/cygnus-core/src/transport/found.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-012** `[pending]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/lookup/node.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lookup/wire.rs`, `crates/cygnus-core/src/lookup/node.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a member's address, or one in its subnet —, giving back the whole key, and the table as a subscription — every member known, with its key, address, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/lookup/mod.rs`, `crates/lynx-core/src/lookup/node.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/lookup/mod.rs`, `crates/cygnus-core/src/lookup/node.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — take, offer, judge, look up —, the peer or what was looked up, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lookup/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/lookup/tests.rs`
 - **FR-015** `[pending]` — The system MUST offer the replication the judgement of FR-016 and FR-019 on its own, for a record or a list before the replication keeps it or passes it on, so that no replication need relay what a member would not take; and take records and lists in any order, any number of times, leaving the same table.
   - **Standard**: —
   - **Code**: —
@@ -276,13 +276,13 @@ whatever the configuration says.
 | Home relays | at most 4 | each a relay's key, or its URL for a relay that has none (`specs/013-relays`) |
 | Distances | at most 8 | each a home or dial relay's place in the record's relay list and the smoothed round trip to it, in milliseconds |
 | Chain | at most 4 links | the member's chain to the network's root (`specs/002-chains`) |
-| Signature | 64 bytes | Ed25519, by the member's key, over `lynx-record-v2`, a zero byte, and every field above |
+| Signature | 64 bytes | Ed25519, by the member's key, over `cygnus-record-v2`, a zero byte, and every field above |
 
 ### Key Entities
 
 - **Members' protocol**: the protocol name under which admitted connections carry the replication.
 - **Replication**: what the application plugs in to carry records and revocation lists between members
-  — merkv over egregor in `lynx-vpn` (`specs/014-vpn`).
+  — merkv over egregor in `cygnus-vpn` (`specs/014-vpn`).
 - **Record**: what a member signs about itself — its locators, its home relays, its distances to relays
   and its chain — under a sequence that grows.
 - **Table**: every record a member holds of its network, at most the bound.
@@ -313,7 +313,7 @@ whatever the configuration says.
 - **Reason**: BLAKE3 is the hash of the constitution's closed list, no audited implementation of it is known, and the maintainer chose it for the filters
 - **Goal**: filter positions both ends compute alike, spread evenly whatever the keys
 - **How it reaches the goal**: the implementation is the designers' own, tested against the official vectors, and pinned to the version the transport already uses
-- **Safeguard**: a filter only steers where a lookup goes; it never admits a peer, verifies a signature or protects a secret, so a flaw in the hash can at most send a lookup down a needless link or miss a node, and the answer is still checked against its key; the hash is used in one module, and it leaves lynx's own code with the filters
+- **Safeguard**: a filter only steers where a lookup goes; it never admits a peer, verifies a signature or protects a secret, so a flaw in the hash can at most send a lookup down a needless link or miss a node, and the answer is still checked against its key; the hash is used in one module, and it leaves cygnus's own code with the filters
 
 ## Assumptions
 
@@ -325,7 +325,7 @@ whatever the configuration says.
 - Each connection of the members' protocol is admitted as every connection is (`specs/004-transport`),
   so a replication that carries records only over them reaches only the members of the networks a
   node is admitted to, and only those the rules allow for `control`. A replication that opened
-  connections of its own would go around admission; `lynx-vpn`'s does not (`specs/014-vpn`).
+  connections of its own would go around admission; `cygnus-vpn`'s does not (`specs/014-vpn`).
 - A network holds at most the table's bound of members; a larger one is several networks.
 
 ## Related Documentation

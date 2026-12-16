@@ -5,14 +5,14 @@
 ## Purpose and Scope
 
 Who may connect is decided by the admission policy the application plugs in (`specs/004-transport`).
-lynx ships its default, made of two parts. The **revocations** come first and always win: a blacklist
+cygnus ships its default, made of two parts. The **revocations** come first and always win: a blacklist
 of keys and link identifiers, fed by the application and by the network's **revocation lists**, which
 a key the network's root granted the role `lists` signs. Then the **access rules**, which only allow:
 each names, through a selector over the proven chain, who may hold the links that carry the network's
 records, who may open a tunnel to the node, to whom the node may open one, and which announced relays
 it accepts; with no rule, nothing connects. Rules speak of identities and IP addresses only — ports
 and protocols are the host firewall's. Revocations and rules can change while connections are open,
-and every open connection is judged again at once. lynx also offers, as a policy of its own, the
+and every open connection is judged again at once. cygnus also offers, as a policy of its own, the
 **whitelist** of groups — an authority and a depth each — a peer is admitted into the first of.
 
 **In scope**: the whitelist and its groups; the blacklist; the revocation lists, their bytes and their
@@ -42,7 +42,7 @@ An operator names the network's root and writes three rules: its members may hol
 links, open a tunnel to this node, and be dialed by it. Members of the root connect; anyone else is
 refused, and with no rule at all, no one connects.
 
-**Why this priority**: deny by default, allow by rule, is the access model of every lynx network.
+**Why this priority**: deny by default, allow by rule, is the access model of every cygnus network.
 
 **Independent Test**: give a node the three rules over a root; connect a member of the root and a
 stranger with a chain to another root; see the member admitted and the stranger refused with code 1;
@@ -113,28 +113,28 @@ and a peer of no group refused.
 
 - **FR-001** `[implemented]` — The system MUST take as a whitelist an ordered list of groups, each an authority's public key, the depth below it within which a chain fits it, and the group's name, and admit a proven peer into the first group whose authority its chain reaches within that depth; and refuse a peer whose chain fits no group.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/lists/mod.rs`
-  - **Test**: `crates/lynx-core/src/lists/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lists/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lists/tests.rs`
 - **FR-002** `[implemented]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and refuse a proven peer whose path holds one of them — its own key, or the key of an authority that actually signed on its path, found by signature and not by the order presented —, so that blocking an authority refuses everything it issued and blocking a group's authority refuses the whole group.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lists/mod.rs`
-  - **Test**: `crates/lynx-core/src/lists/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lists/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lists/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-003** `[implemented]` — The system MUST accept a whitelist and a blacklist changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer admitted, giving the application the typed reason, and tell the application of every peer whose group changed.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lists/mod.rs`, `crates/lynx-core/src/transport/mod.rs`
-  - **Test**: `crates/lynx-core/src/lists/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lists/mod.rs`, `crates/cygnus-core/src/transport/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lists/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-004** `[pending]` — The system MUST NOT sign or order the lists and rules it is given: the whitelist, the blacklist and the access rules are taken as the application hands them, and their provenance is the application's to secure; but an entry of a revocation list is taken only once the list verifies as FR-010 says.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
 - **FR-005** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — judge, change —, the peer and the reason, with the cause underneath.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lists/mod.rs`
-  - **Test**: `crates/lynx-core/src/lists/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lists/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lists/tests.rs`
 - **FR-006** `[implemented]` — The system MUST offer the whitelist and the blacklist together as an admission policy (`specs/004-transport`, FR-028): judging a candidate as FR-001 and FR-002 say, whatever its use, refusing with code 1 a chain that fits no group and with code 2 a peer whose path holds a blocked key; and revoking or moving the peer of an open connection as FR-003 says.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/lists/mod.rs`
-  - **Test**: `crates/lynx-core/src/lists/tests.rs`
+  - **Code**: `crates/cygnus-core/src/lists/mod.rs`
+  - **Test**: `crates/cygnus-core/src/lists/tests.rs`
 - **FR-007** `[pending]` — The system MUST offer access rules as an admission policy: each rule allows, for one direction (FR-008), the candidates its selector matches (FR-009), under its qualifiers when it has any (FR-011); a candidate is admitted when any rule allows it, into the first group its leaf's link grants, or into none when it grants none; and refused with code 1 when no rule does. No rule denies, the order of the rules never changes a verdict, the rules given from any number of places are judged as one union, and with no rule no one is admitted.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
   - **Code**: —
@@ -203,7 +203,7 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 
 | Part | Bytes |
 |---|---|
-| List | a COSE_Sign1 message as a link's (`specs/002-chains`), its protected header's type the text `lynx-revocations-v1` |
+| List | a COSE_Sign1 message as a link's (`specs/002-chains`), its protected header's type the text `cygnus-revocations-v1` |
 | Network | the claim `lx-network`: the network's root key, 32 bytes |
 | Sequence | the claim `lx-sequence`: an unsigned integer that only grows; a newer list replaces the older whole |
 | Made | the claim `6`: the time the list was made, in seconds since 1970 in UTC |
@@ -238,11 +238,11 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 ## Assumptions
 
 - The application sources the whitelist, the blacklist and the rules, and secures how it does so;
-  lynx enforces what it is given.
+  cygnus enforces what it is given.
 - A network's revocation lists reach its members through the replication (`specs/007-lookup`) or from the
-  application; lynx checks each one, wherever it came from.
+  application; cygnus checks each one, wherever it came from.
 - Allowing a peer opens every port of the node to it; filtering by port is the host firewall's, over
-  the addresses lynx has proven.
+  the addresses cygnus has proven.
 
 ## Related Documentation
 

@@ -1,4 +1,4 @@
-lynx patch to iroh 1.5.0 (constitution, Principle XI; spec 004, AD-05, FR-034).
+cygnus patch to iroh 1.5.0 (constitution, Principle XI; spec 004, AD-05, FR-034).
 
 Builder::ca_crypto_provider: the TLS iroh speaks to external services — relays, their QUIC address discovery, pkarr servers, DNS over HTTPS — takes a crypto provider of its own, apart from native iroh connections, so that those connections can keep a narrowed profile while external services are spoken to in their own standard. Unset, the endpoint's provider serves both, as before.
 

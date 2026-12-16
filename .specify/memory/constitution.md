@@ -1,8 +1,8 @@
-# lynx Constitution
+# cygnus Constitution
 
-lynx is built from the top down, and every layer answers to the one above it. The **philosophy** is
-the root: what lynx believes. The **goals** follow from it: what lynx sets out to do. The **core
-principles** follow from both: the constraints lynx imposes on itself to reach its goals without
+cygnus is built from the top down, and every layer answers to the one above it. The **philosophy** is
+the root: what cygnus believes. The **goals** follow from it: what cygnus sets out to do. The **core
+principles** follow from both: the constraints cygnus imposes on itself to reach its goals without
 betraying its beliefs. The specifications under `specs/` follow from the principles, and the code from
 the specifications. Every goal names the tenets that motivate it, and every principle the tenets and
 goals it serves; a principle that serves none has no place here. Every specification, every plan and
@@ -13,7 +13,7 @@ Standards and references are cited by their identifier in [`specs/standards.md`]
 
 ## Philosophy
 
-What lynx believes. The README tells it in prose; these are its tenets.
+What cygnus believes. The README tells it in prose; these are its tenets.
 
 - **T1 — Your computers are yours to reach.** Anyone should be able to reach any computer they own,
   from anywhere, directly — not by a detour through someone else's.
@@ -43,7 +43,7 @@ What lynx believes. The README tells it in prose; these are its tenets.
 
 ## Goals
 
-What lynx sets out to do, each because of the tenets it names.
+What cygnus sets out to do, each because of the tenets it names.
 
 - **G1 — Every machine, one address away.** A stable IPv6 address from each machine's own key,
   through which a machine reaches any other its network allows, wherever both are. *From T1, T5, T6.*
@@ -83,38 +83,38 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 
 ### I. Transfer Only
 
-lynx is a **transfer layer**: it proves who a peer is, admits or refuses it, carries bytes and
+cygnus is a **transfer layer**: it proves who a peer is, admits or refuses it, carries bytes and
 packets between peers under one end-to-end cipher, presents the peer's identity as an IPv6 address,
 and finds a member of its network from its address, in the records the members sign and share. It does
 nothing else.
 
-- **lynx persists nothing.** The library writes no file, keeps no key store, seals nothing at rest
+- **cygnus persists nothing.** The library writes no file, keeps no key store, seals nothing at rest
   and reads no configuration from the environment. Where state and secrets live, whether they are
   encrypted at rest, and how configuration arrives — a file, an encrypted store, a request at run
   time — are the application's decisions.
-- **Configuration is typed.** lynx defines its configuration as structures and receives them filled
+- **Configuration is typed.** cygnus defines its configuration as structures and receives them filled
   in. It offers a parser from TOML into those structures, as the suggested format for configuration
   kept in files; an application is free to build the structures any other way.
-- **lynx generates no key pair and signs no link for an identity.** It validates a presented chain
+- **cygnus generates no key pair and signs no link for an identity.** It validates a presented chain
   of keys against an authority, under the format it predefines. Roots, anchors, leaves, their keys and
   the links that sign them are made **externally** (Principle V).
 - **Members tell each other where they are, and carry no traffic.** What members share — the records
   each signs about itself and the network's revocation lists — travels among them by a replication the
   application plugs in, over connections admission accepted, and nothing else travels with it.
-  `lynx-core` judges every record and list before it is kept or passed on, and holds the table its
+  `cygnus-core` judges every record and list before it is kept or passed on, and holds the table its
   lookups read; it keeps no links, replicates nothing of its own, and depends on no overlay and no
-  replicated store. `lynx-vpn` plugs in merkv over egregor ([LIT-MERKV], [LIT-EGREGOR]). A packet
+  replicated store. `cygnus-vpn` plugs in merkv over egregor ([LIT-MERKV], [LIT-EGREGOR]). A packet
   between two nodes always travels on a connection between them, direct or through a relay the
   configuration names; no node carries traffic between two others but such a relay, and the relay
   carries only their end-to-end cipher (Principle III).
-- **Mechanisms in the library, policies plugged in.** `lynx-core` is a meta-protocol, not a closed
+- **Mechanisms in the library, policies plugged in.** `cygnus-core` is a meta-protocol, not a closed
   program: it holds the mechanisms — proving a key, checking a chain's links, carrying bytes, finding
-  a node — and takes each policy as an interface the application implements, or as a default lynx
+  a node — and takes each policy as an interface the application implements, or as a default cygnus
   ships. Whom to admit is the first such policy: the revocations and the access rules are its default
   implementation (Principle XIV), never the only one.
-- An application built on lynx — `lynx-vpn` in this repository among them — may read files, keep
-  state and offer tooling; those are its own, and never reach into the library. `lynx-vpn` is one
-  composition of `lynx-core`'s mechanisms and defaults, not the shape every application must take.
+- An application built on cygnus — `cygnus-vpn` in this repository among them — may read files, keep
+  state and offer tooling; those are its own, and never reach into the library. `cygnus-vpn` is one
+  composition of `cygnus-core`'s mechanisms and defaults, not the shape every application must take.
 
 **Why:** a transfer layer that also stores, configures and issues grows three more attack surfaces
 and forces one answer on every application. Each application knows best how to keep its secrets, and
@@ -122,7 +122,7 @@ whom to trust.
 
 **From the philosophy** — T3, T4, T7; G2, G3, G5: a library that stores nothing and makes no key leaves
 every secret and every byte of data with its owner, on the owner's ground (T3); keeping the mechanisms
-in the library and the policies with the application keeps lynx a foundation anyone may build on,
+in the library and the policies with the application keeps cygnus a foundation anyone may build on,
 change, or leave (T4, G5), and keeps each part small enough to stay simple (T7). The members' links
 carry records and never traffic because the shortest path between two machines is a straight line
 (T7, G2).
@@ -144,7 +144,7 @@ access, and honesty means an error says so instead of being covered by a guess.
 
 ### III. The Strongest by Default, the Choice Left to the Application
 
-lynx ships one **default profile** — the strongest construction it can stand behind, on the soundest
+cygnus ships one **default profile** — the strongest construction it can stand behind, on the soundest
 implementation it can find — and lets whoever builds on it choose otherwise, wherever the choice does
 not touch identity. The default profile:
 
@@ -155,16 +155,16 @@ not touch identity. The default profile:
 | The implementation of both | AWS-LC, through aws-lc-rs: formally verified ML-KEM, a FIPS 140-3 validated module | [LIT-AWS-LC] |
 | Node keys, signatures and the links of a chain | Ed25519 — fixed, never a choice | [DJB-ED25519] · [RFC-8032] |
 | Hashing, key derivation, keyed hashing | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
-| Random bytes | the generator the application supplies through lynx's randomness interface — the operating system's by default — for every draw lynx and its TLS make | [RFC-4086] |
+| Random bytes | the generator the application supplies through cygnus's randomness interface — the operating system's by default — for every draw cygnus and its TLS make | [RFC-4086] |
 
 - **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
   in its order of preference — post-quantum key exchanges always before classical ones, and ciphers of
   256-bit keys alone by default —, and TLS 1.3 agrees the first both ends support, a choice its
   signed transcript keeps anyone in between from lowering. The accepting end agrees in its own order,
-  not the dialer's, so a node prefers what it ranks first whichever end dials. Between two lynx nodes
+  not the dialer's, so a node prefers what it ranks first whichever end dials. Between two cygnus nodes
   that is always the post-quantum hybrid and ChaCha20-Poly1305; what comes after them in the default
   only serves a peer that has nothing better, and is never chosen over them. Between constructions,
-  lynx's default ranks the stronger first, even when it costs a dependency or some performance. There
+  cygnus's default ranks the stronger first, even when it costs a dependency or some performance. There
   is no RSA and no TLS before 1.3, ever.
 - **Bernstein's primitives, where the choice is free.** Where two constructions are equally sound, a
   primitive of Daniel J. Bernstein's wins: the public record supports that trust — a generator designed
@@ -180,38 +180,38 @@ not touch identity. The default profile:
   parameters in practice nor X25519.
 - **The choice is the application's.** The key exchange and the cipher suite are pluggable. An
   application may list, in its order of preference, any of the TLS 1.3 key exchanges and cipher suites
-  lynx offers — those of its backend, NIST curves and AES-GCM among them, and lynx's own sntrup761 +
+  cygnus offers — those of its backend, NIST curves and AES-GCM among them, and cygnus's own sntrup761 +
   X25519 hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) — or plug in an implementation of its own through
-  lynx's interfaces, with whatever code and generator it trusts. What an application chooses is its
-  own; lynx states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
+  cygnus's interfaces, with whatever code and generator it trusts. What an application chooses is its
+  own; cygnus states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
   version 1) and the proof of identity (Ed25519 raw public keys, which addresses and chains rest on)
   are never pluggable.
-- **The transport's servers speak their own standard.** The TLS lynx speaks to the servers of its
+- **The transport's servers speak their own standard.** The TLS cygnus speaks to the servers of its
   transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a connection
   between peers: it carries what two peers have already encrypted end to end, or questions that are
   public anyway. It has a profile of its own, apart from the peers': by default the backend's standard
   one less AES-128-GCM — TLS 1.3, ChaCha20-Poly1305 first among its suites, X25519MLKEM768 first among
-  its key exchanges, the Web PKI's signatures —, so that lynx works with the transport's stock servers,
+  its key exchanges, the Web PKI's signatures —, so that cygnus works with the transport's stock servers,
   as the transport itself does ([LIT-IROH]); an application may narrow it or replace it, at the cost
   of that compatibility.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
   as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
   QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values
   ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy.
-- **Any other exception is written.** Wherever lynx's own default or built-in options depart from this
+- **Any other exception is written.** Wherever cygnus's own default or built-in options depart from this
   principle — a draw that does not come through the randomness interface, an implementation without
   an audit — it is an entry in the *Accepted Deviations* of the specification that uses it.
 - **The transport's own draws are written too.** The random bytes the transport and its QUIC stack
   draw for themselves — connection identifiers, tokens, path probes — and those the backend draws for
   the key shares of its own groups come from their generators, seeded by the operating system, and not
-  through lynx's randomness interface; each is an Accepted Deviation of the specification that uses it.
+  through cygnus's randomness interface; each is an Accepted Deviation of the specification that uses it.
 - **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
   them. A hop of the path — a relay — authenticates whoever arrives by its key and takes the request;
   what passes it afterwards goes through untouched: the hop does not decrypt, check or encrypt it
   again. The one exception is the relay's own outer TLS, which carries already-encrypted packets
   where the network refuses UDP, written in the specification that adds relays.
 - **One place per primitive.** Each primitive, and each pluggable interface, lives in one module of
-  `lynx-core`; replacing it is a change to that place ([ETSI-303-645] §5.5-3).
+  `cygnus-core`; replacing it is a change to that place ([ETSI-303-645] §5.5-3).
 
 **Why:** the cryptography is what separates a peer's traffic from whoever should not have it. The
 default is chosen by trust in the design and in the implementation, not by what is most common; the
@@ -219,9 +219,9 @@ choice is left open because no one profile fits every network, and new construct
 
 **From the philosophy** — T1, T2, T4, T7, T8; G2, G5, G7: the strongest means available, preferred by
 default and lowered by no one in between, is what "without compromise" asks (T8); trusting a primitive
-because of the institution that blessed it would bring back the trusted third party lynx exists to
+because of the institution that blessed it would bring back the trusted third party cygnus exists to
 remove (T2) — so trust is earned in public, by a design whose constants are justified and an
-implementation that is verified; the transport's stock servers stay usable, so lynx reaches wherever
+implementation that is verified; the transport's stock servers stay usable, so cygnus reaches wherever
 its transport does (T1); and the core holds the mechanisms while the choices are left to whoever builds
 on it, free to plug in any construction they trust (T4, T7, G5) — except the proof of identity, which
 everything else rests on.
@@ -237,8 +237,8 @@ the safeguard, and the migration path to an audited implementation.
   stack without asking the maintainer first, with its audit status.
 - A pinned version of a cryptographic crate changes only by the maintainer's decision, with the
   reason.
-- An implementation an application plugs in through lynx's interfaces (Principle III) is the
-  application's, and so is its audit; lynx's default and built-in options hold to this principle.
+- An implementation an application plugs in through cygnus's interfaces (Principle III) is the
+  application's, and so is its audit; cygnus's default and built-in options hold to this principle.
 - The move to an audited backend is a decision the maintainer takes on its own schedule; until then
   the accepted deviations stand, each one written.
 
@@ -252,15 +252,15 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
 
 - **Chains are made externally.** A network's root, the anchors and leaves beneath it, their keys
   and the links that sign each key with its parent's are made **externally**, by whatever tool the
-  operator chooses — so that their origin does not depend on lynx's code being right — and kept by
+  operator chooses — so that their origin does not depend on cygnus's code being right — and kept by
   the operator. A chain is a sequence of links, each a statement the key above signs about the key
   below it — the key, the time it is valid, the roles and groups it holds, and what it may grant in
-  turn —, in the one format lynx predefines from public standards (spec 002); every key and every
-  signature in it is Ed25519, as the transport's identities are. lynx never generates a root, an
+  turn —, in the one format cygnus predefines from public standards (spec 002); every key and every
+  signature in it is Ed25519, as the transport's identities are. cygnus never generates a root, an
   anchor, a leaf or the key of an identity, and never signs a link; it only validates a chain under its
   predefined format. This repository's own tooling and tests make them with openssl; an implementor is
   free to use any tool that signs the same bytes.
-- **The root's key never enters lynx.** lynx holds only the root's public key, the point every chain
+- **The root's key never enters cygnus.** cygnus holds only the root's public key, the point every chain
   it validates ends at. A chain is validated against the authorities it is given and no other: no
   trust store of the operating system is ever consulted.
 - **Delegation is bounded by the chain itself.** Below a root, authority is delegated through
@@ -273,17 +273,17 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
 - **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
   the node and nothing else; the key that signs a network's revocation lists signs those and nothing
   else.
-- **Keys in memory are wiped.** Every secret lynx holds is zeroed in memory when it ceases to exist.
-- **What lynx cannot protect is said.** A key the application hands lynx is exactly as safe as the
-  application keeps it; lynx states this, and never pretends to protect what it does not hold.
+- **Keys in memory are wiped.** Every secret cygnus holds is zeroed in memory when it ceases to exist.
+- **What cygnus cannot protect is said.** A key the application hands cygnus is exactly as safe as the
+  application keeps it; cygnus states this, and never pretends to protect what it does not hold.
 
-**Why:** a root made outside lynx is not weakened by a bug in lynx. One key per purpose limits the
+**Why:** a root made outside cygnus is not weakened by a bug in cygnus. One key per purpose limits the
 damage of a leak to one purpose. A chain that states its own limits — who may issue, how deep, until
 when — keeps a member from issuing beyond them by construction, not by the operator's discipline: the
 mistake X.509's missing issuer constraints let happen is not possible here.
 
 **From the philosophy** — T2, T3, T8; G3: the root is made with the owner's own tool and held by the
-owner alone, so no one — not even lynx — stands between owners and their networks (T2), and whom to
+owner alone, so no one — not even cygnus — stands between owners and their networks (T2), and whom to
 trust is theirs to say (T3, G3); one key per purpose, and delegation bounded by the chain, keep a leak
 or a careless issuer from becoming a loss of everything (T8).
 
@@ -372,17 +372,17 @@ configuration names a relay, a connection never waits on the search for a direct
 packets go through the relay at once, and move to the direct path when it opens. Discovery is a hint:
 it can lead to a connection, never stand in for the proof the handshake gives.
 
-- **Nothing unwritten connects.** lynx opens no socket, dials no address and accepts no connection
+- **Nothing unwritten connects.** cygnus opens no socket, dials no address and accepts no connection
   the configuration does not name — peers, relays, discovery on the local network and the router's
-  port mapping alike: each stays off until the configuration turns it on. lynx sends no telemetry and
+  port mapping alike: each stays off until the configuration turns it on. cygnus sends no telemetry and
   asks no one for updates.
 - **No central server, and no public table.** A node is found by the records its network's members
   share, with no server at all. It tells where it is to its own network and to no one else: it
   publishes nothing in a public table, and looks no one up in one.
 - **Relays are the owner's.** Rendezvous and relaying are roles a member takes: any member with a
-  public address runs the relay server built into lynx, and the network's owner declares it. A
+  public address runs the relay server built into cygnus, and the network's owner declares it. A
   network is meant to run on its owner's own relays; no server of a third party — the transport's
-  operator's public relays among them — is ever a default, an example or a suggestion of lynx's, and
+  operator's public relays among them — is ever a default, an example or a suggestion of cygnus's, and
   any relay is used only when the configuration names it.
 
 **Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it; a
@@ -397,27 +397,27 @@ be direct are the owner's own (T3); and a node that contacts nothing unwritten l
 
 ### IX. An Opaque Library, a Typed Protocol
 
-- **`lynx-core` is the library; applications build on it.** Every third-party crate whose use is
+- **`cygnus-core` is the library; applications build on it.** Every third-party crate whose use is
   complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the post-quantum and curve
   implementations, the chain validator and the decoder of a chain's encoding — is wrapped inside one
-  module of `lynx-core`, and no public
-  signature exposes it: replacing it is a change inside `lynx-core` alone.
-- **Every message on the wire is a value of a type declared in `lynx-core`**, with its version; no
+  module of `cygnus-core`, and no public
+  signature exposes it: replacing it is a change inside `cygnus-core` alone.
+- **Every message on the wire is a value of a type declared in `cygnus-core`**, with its version; no
   message is assembled by hand.
-- **Configuration is a set of types `lynx-core` declares** (Principle I).
+- **Configuration is a set of types `cygnus-core` declares** (Principle I).
 
 **Why:** the machinery behind a transfer changes; whoever uses it should not have to change with it.
 One typed protocol in one place keeps two ends from disagreeing on what a byte means.
 
 **From the philosophy** — T4, T7; G5: a foundation others build on must not shift under them: what
 is complex is wrapped where it can be replaced without anyone noticing, and what crosses the wire is
-typed once, so that whoever builds on lynx stays free to (T4, G5), and the parts stay simple (T7).
+typed once, so that whoever builds on cygnus stays free to (T4, G5), and the parts stay simple (T7).
 
 ### X. Explicit Errors
 
-Every error of lynx is a variant of its module's error type, and says **what operation failed, on
+Every error of cygnus is a variant of its module's error type, and says **what operation failed, on
 what, why, and the limit or value involved** — the cause always travels with it, as its source. An
-application may add context to lynx's errors without losing them. An error reaches only the
+application may add context to cygnus's errors without losing them. An error reaches only the
 application or an authenticated peer, never an unauthenticated one ([NIST-800-53] SI-11).
 
 **Why:** a vague message such as "connection failed" costs a day; one that says "message of 4 194 330
@@ -428,7 +428,7 @@ wrong, where, and by how much.
 
 ### XI. Distrust of Packages
 
-lynx is its own code on established open-source dependencies. **Every package from a package manager
+cygnus is its own code on established open-source dependencies. **Every package from a package manager
 is received with distrust** ([NIST-800-218] PW.4.1): the list of direct dependencies is closed, the
 number of locked packages has a ceiling, and lowering that number is a security goal. **Three reasons
 admit a dependency, and only these: performance, reliability and simplicity** — a significant gain,
@@ -436,7 +436,7 @@ justified in writing, over what our own code would do. The same yardstick decide
 dependency comes from a git URL or a registry other than crates.io.
 
 - **A dependency that falls short is patched in the repository, in the open.** Where a crate stops
-  lynx from meeting this constitution, lynx may change it: each change is a patch file under
+  cygnus from meeting this constitution, cygnus may change it: each change is a patch file under
   `patches/`, applied to the crates.io release whose checksum the repository records, small and
   reviewed, written as an Accepted Deviation of the specification that needs it, and dropped once
   the crate carries an equivalent change. A patch never adds a dependency.
@@ -449,7 +449,7 @@ one thing fewer to attack or to trust blindly (T8).
 
 ### XII. The Standards Are Complied With
 
-lynx is anchored in standards and complies with them. Each clause that governs a domain is checked
+cygnus is anchored in standards and complies with them. Each clause that governs a domain is checked
 against the code: it complies, and the requirement says `[implemented]` with its **Standard** line;
 it departs, and the code is corrected or the requirement stays `[pending]`. A departure from a
 standard is never accepted by whoever writes the specification or the code: it goes to the
@@ -464,7 +464,7 @@ departure is written and decided by the maintainer, never slipped in.
 
 ### XIII. Event-Driven, Publish and Subscribe First
 
-lynx is designed **event-driven**, with a preference for **publish and subscribe** wherever it
+cygnus is designed **event-driven**, with a preference for **publish and subscribe** wherever it
 applies. A change — a peer connected, a path changed, a peer revoked, a packet arrived — is published
 when it happens; whoever needs it subscribes, and every state an application reads is offered as a
 subscription that delivers the whole picture first and then each change. A timer stays only where no
@@ -493,8 +493,8 @@ chain grants, a whole key — and, for routed traffic, IP routes; with no rule, 
   one, who may hold the connections that carry the network's records, and which announced relays the
   node accepts; once a tunnel is open, its packets flow both ways.
 - **Rules stop at layer 3.** They speak of identities and IP addresses, never of protocols or ports:
-  inside a lynx interface a source address is an authenticated identity, so ports are the host
-  firewall's to filter, over addresses lynx has proven.
+  inside a cygnus interface a source address is an authenticated identity, so ports are the host
+  firewall's to filter, over addresses cygnus has proven.
 
 **Why:** an allow-list is the only list whose mistakes fail closed: a rule forgotten denies, a rule
 mistyped matches nothing. A deny rule forgotten, mistyped or placed in the wrong order lets in whom it
@@ -508,13 +508,13 @@ not written stays shut, the strictest default security asks (T8, G7).
 
 They admit no exception, and every plan is checked against each one.
 
-1. **Only the primitives of Principle III, in lynx's default and built-in options.** Any other is an
+1. **Only the primitives of Principle III, in cygnus's default and built-in options.** Any other is an
    exception accepted by the maintainer and written in *Accepted Deviations*; what an application
-   plugs in through lynx's interfaces is its own.
+   plugs in through cygnus's interfaces is its own.
 2. **No cryptographic implementation without a public audit enters without the maintainer's
    decision** (Principle IV), and none is replaced without asking.
-3. **lynx persists nothing and generates no identity** (Principles I and V): no file written by
-   `lynx-core`, no key pair made and no link signed by it.
+3. **cygnus persists nothing and generates no identity** (Principles I and V): no file written by
+   `cygnus-core`, no key pair made and no link signed by it.
 4. **Every input from outside has a bound.** Length, message size, connection, handshake and silence
    deadlines, number of connections: none is unbounded.
 5. **No private function calls a public function of the same module.** The public interface is a
@@ -538,7 +538,7 @@ They admit no exception, and every plan is checked against each one.
     to a later branch; only the maintainer says one waits.
 14. **A branch is cut from `master`, and only the maintainer merges**, with a merge commit. Nothing is
     pushed directly to `master`, and no branch is deleted.
-15. **A standard's text never enters the repository.** It is read from `LYNX_STANDARDS_DIR`. Only a
+15. **A standard's text never enters the repository.** It is read from `CYGNUS_STANDARDS_DIR`. Only a
     reference in `specs/standards.md` is cited, and a clause not checked against the full text carries
     the mark `(clause not verified)`.
 16. **The specification is alive and has no past.** Each domain's specification says what the system
@@ -559,7 +559,7 @@ They admit no exception, and every plan is checked against each one.
     advertisement line; an agent ends its commits with its own `Co-Authored-By:` trailer, and nothing
     more.
 21. **One cipher on traffic** (Principle III).
-22. **No container image holds a downloaded dependency or build output.** lynx has **one build
+22. **No container image holds a downloaded dependency or build output.** cygnus has **one build
     image** (`image/Containerfile`), with a pinned Rust; builds run in a container of it, with the
     downloads and the build output mounted from a folder of the repository that git ignores — never a
     named volume. Every image pulled from a registry names its registry and a version.
@@ -574,12 +574,12 @@ They admit no exception, and every plan is checked against each one.
 
 ### Only through specification, and only through Spec Kit
 
-lynx is developed **only** through Spec-Driven Development (SDD), with
+cygnus is developed **only** through Spec-Driven Development (SDD), with
 [Spec Kit](https://github.com/github/spec-kit) (Rule 19). It is the most recommended path and the one
 that gives the best results: what is asked for is written before it is built, what was built is
 checked against what was asked, and nothing the system does is left unwritten.
 
-- **It is said, every time.** Every agent given a request for work says, before starting, that lynx
+- **It is said, every time.** Every agent given a request for work says, before starting, that cygnus
   is developed only through SDD with Spec Kit, and which of the paths below the request takes.
 - **A request that goes around it gets a warning before anything else.** Code before the
   specification, a feature with no requirement, a change of behaviour that leaves the specification
@@ -658,7 +658,7 @@ outside them.
 
 ## Governance
 
-This constitution prevails over any other practice of lynx. Only the maintainer amends it, and an
+This constitution prevails over any other practice of cygnus. Only the maintainer amends it, and an
 amendment goes through the same review path as code.
 
 **Everything derives from the philosophy.** No principle enters this constitution without its
@@ -677,4 +677,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 6.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
+**Version**: 6.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16

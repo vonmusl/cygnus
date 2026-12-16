@@ -1,12 +1,12 @@
 # Random
 
-**Where every random byte lynx and its TLS draw comes from, and why the application chooses it.**
+**Where every random byte cygnus and its TLS draw comes from, and why the application chooses it.**
 
 ---
 
 ## 💡 About
 
-🎲 lynx draws from one place only: the `Random` trait in `crates/lynx-core/src/random/`, which the application implements and hands over. The operating system's generator is the implementation lynx ships (`OsRandom`, feature `os-random`, on by default); an application with a generator of its own — hardware, a reviewed construction — plugs it in instead (spec 001, FR-001).
+🎲 cygnus draws from one place only: the `Random` trait in `crates/cygnus-core/src/random/`, which the application implements and hands over. The operating system's generator is the implementation cygnus ships (`OsRandom`, feature `os-random`, on by default); an application with a generator of its own — hardware, a reviewed construction — plugs it in instead (spec 001, FR-001).
 
 🧯 A draw that fails fails the operation that needed it, and never falls back to another source (FR-002): a handshake whose key share cannot be drawn does not happen.
 

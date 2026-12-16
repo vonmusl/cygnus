@@ -4,8 +4,8 @@
 
 ## Purpose and Scope
 
-Two lynx nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
-handshake is mutual TLS 1.3 with raw public keys, a cipher suite and a key exchange — lynx's default
+Two cygnus nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
+handshake is mutual TLS 1.3 with raw public keys, a cipher suite and a key exchange — cygnus's default
 profile, those the application chose, or the application's own — and one signature scheme, Ed25519.
 A node has one **endpoint**, bound to one UDP port, from which it dials peers by their key and
 accepts them. Right after the handshake the two ends exchange their chains of keys, check them, and
@@ -194,112 +194,112 @@ timeout and see the connection end as silent.
 
 - **FR-001** `[implemented]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those a lookup finds, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
   - **Standard**: [RFC-9000] §5 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-002** `[implemented]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the instance is configured with, in its order of preference, and agree the first both ends support, in the accepting end's order — by default X25519MLKEM768, the session secret depending on both its halves, then X25519, and ChaCha20-Poly1305, then AES-256-GCM —, refusing a peer that offers none of them; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, whatever the suites offered (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/tls/kx.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-1.5.0/0004-server-order.patch`, `patches/rustls-0.23.46/0001-server-group-order.patch`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/tls/kx/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-relay-1.5.0/0001-quic-initial-suite.patch`, `patches/iroh-1.5.0/0004-server-order.patch`, `patches/rustls-0.23.46/0001-server-group-order.patch`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/tls/kx/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-003** `[implemented]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`
 - **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send, as one bounded message on the connection's first stream, its chain and the network it asks to be admitted to — named by the network's root key, inside the encrypted connection and never in the protocol name the handshake carries —; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain, the network, the use — the application's protocol and version, or a link of the members (`specs/007-lookup`) — and the side — dialing or accepting — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/admit.rs`
-  - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/admit.rs`
+  - **Test**: `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-005** `[implemented]` — The system MUST name, in the handshake, the application protocol of the use together with its version — the use's name, a slash and the version number —, the dialing end offering the versions the application gives it, newest first, at most 16, and the accepting end taking the first of them it also speaks; refuse in the handshake, before any stream, a peer with no version in common; and tell the application the version agreed.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-006** `[implemented]` — The system MUST NOT resume a session: no ticket is issued or accepted, no early data is sent or read, and every handshake is full; and the server name MUST NOT travel in the clear.
   - **Standard**: [RFC-8446] §2.2 · [RFC-9325] §4 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0002-session-resumption.patch`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0002-session-resumption.patch`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-007** `[implemented]` — The system MUST let the dialing end name the node it wants by its public key — its identifier and address following from it —, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/admit.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/admit.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-010** `[implemented]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/stream.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/stream.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-011** `[implemented]` — The system MUST carry whole messages on a stream, each preceded by its length; send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap; and end the connection that receives a message larger than that cap.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/stream.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/stream.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-012** `[implemented]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
   - **Standard**: [RFC-9221] §5 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-013** `[implemented]` — The system MUST cap the endpoint's connections at the number the application gives, counting the open ones and the ones opening; refuse the one over the cap before the handshake, telling the application of each refused dial once; give up an opening — handshake and admission — that does not end within the deadline the application gives; and bound what it holds of connections still on their way in.
   - **Standard**: [NIST-800-53] SC-5 · [RFC-9000] §8.1 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-014** `[implemented]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-015** `[field validation]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: no test
-- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares and encapsulation of lynx's own sntrup761 + X25519 group — from the randomness interface (`specs/001-keys-and-identity`); the key shares of the backend's own groups come from the backend's generator (AD-07), those of an application's own key exchange from whatever it draws from, and the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
+- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares and encapsulation of cygnus's own sntrup761 + X25519 group — from the randomness interface (`specs/001-keys-and-identity`); the key shares of the backend's own groups come from the backend's generator (AD-07), those of an application's own key exchange from whatever it draws from, and the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library or of a network socket, no packet, token, record or route.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
   - **Test**: `tests/contracts/wrapped-libraries.sh`
 - **FR-021** `[implemented]` — The system MUST publish the endpoint's events as a subscription — a connection opened, a connection ended and how, a peer's group changed, a dial refused over the cap, a peer refused at admission —, delivering each one when it happens.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-024** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — bind, dial, look up, accept, handshake, admit, send, receive —, the address or the peer, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/error.rs`, `crates/lynx-core/src/transport/admit.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-025** `[pending]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives, at those its network's table holds (`specs/007-lookup`, FR-010), or at those found on the local network when the instance turns that on (FR-036); and the dial fails at once, naming the key, when none of them has any.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-027** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing otherwise.
   - **Standard**: [RFC-6887] (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: no test
 - **FR-028** `[pending]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain, the network it asks for, the use and the side —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: `crates/lynx-core/src/admission/mod.rs`, `crates/lynx-core/src/transport/admit.rs`, `crates/lynx-core/src/transport/mod.rs`
-  - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/mod.rs`
+  - **Test**: `crates/cygnus-core/src/admission/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-029** `[implemented]` — The system MUST offer a stack of admission policies: every layer judges the candidate in order, the first refusal ends the judgement with that layer's refusal, the first layer's group names the peer, any layer may later revoke it, and only the first layer's regrouping moves it; and an empty stack admits no one.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/admission/mod.rs`
-  - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/admission/mod.rs`
+  - **Test**: `crates/cygnus-core/src/admission/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-030** `[implemented]` — The system MUST offer an admission policy made of a function the application gives, which judges each candidate once and never revokes or moves a peer afterwards.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/admission/mod.rs`
-  - **Test**: `crates/lynx-core/src/admission/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/admission/mod.rs`
+  - **Test**: `crates/cygnus-core/src/admission/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-031** `[implemented]` — The system MUST offer as the instance's key exchanges every TLS 1.3 group its cryptographic backend implements — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1 and secp384r1 — and its own sntrup761 + X25519 hybrid, under the group number the instance is configured with, the private-use number 0xFE31 by default; and as its cipher suites every TLS 1.3 suite the backend implements — ChaCha20-Poly1305, AES-256-GCM and AES-128-GCM.
   - **Standard**: [RFC-8446] §4.2.7, §B.4 · [TLS-MLKEM] · [FIPS-203] (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/config/mod.rs`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
-- **FR-032** `[implemented]` — The system MUST let the application plug in a key exchange of its own, through an interface lynx declares — one that names its TLS group number, starts an exchange with a public share, completes it with the peer's share into a secret, and refuses a share that is not one —, and use it as it uses a built-in one, under the number it names, with no type of the TLS library in the interface.
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/config/mod.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-032** `[implemented]` — The system MUST let the application plug in a key exchange of its own, through an interface cygnus declares — one that names its TLS group number, starts an exchange with a public share, completes it with the peer's share into a secret, and refuses a share that is not one —, and use it as it uses a built-in one, under the number it names, with no type of the TLS library in the interface.
   - **Standard**: [RFC-8446] §4.2.8 (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/custom.rs`, `crates/lynx-core/src/tls/mod.rs`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
-- **FR-033** `[implemented]` — The system MUST let the application plug in a cipher suite of its own, through an interface lynx declares — one that names its TLS suite number and the hash of its key schedule, seals and opens a packet under a key and a nonce, and gives QUIC's header-protection mask from a key and a sample —, and use it as it uses a built-in one, with no type of the TLS library in the interface.
+  - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-033** `[implemented]` — The system MUST let the application plug in a cipher suite of its own, through an interface cygnus declares — one that names its TLS suite number and the hash of its key schedule, seals and opens a packet under a key and a nonce, and gives QUIC's header-protection mask from a key and a sample —, and use it as it uses a built-in one, with no type of the TLS library in the interface.
   - **Standard**: [RFC-8446] §5.2, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/custom.rs`, `crates/lynx-core/src/tls/mod.rs`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-034** `[implemented]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with a TLS profile apart from the peers': the key exchanges and cipher suites the instance is configured with for them — by default its backend's standard ones, X25519MLKEM768 first, then X25519, secp256r1 and secp384r1, and ChaCha20-Poly1305, then AES-256-GCM, AES-128-GCM left out —, checking each server's certificate under the Web PKI with every signature scheme the backend implements, so that an endpoint works with the transport's stock relays; and let the instance narrow or replace those lists.
   - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
-  - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`
-  - **Test**: `crates/lynx-core/src/tls/tests.rs`
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`
 - **FR-035** `[pending]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
@@ -313,13 +313,13 @@ timeout and see the connection end as silent.
 
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
 - **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
-  lynx address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
+  cygnus address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
 - **Network**: what a peer asks to be admitted to, named by the network's root key.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: chain, key, identifier, address and group.
 - **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
-  lynx's default, those the application chose, or the application's own; the signature scheme is always
+  cygnus's default, those the application chose, or the application's own; the signature scheme is always
   Ed25519.
 - **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
   the use and the side, whether a peer is admitted, into which group, and whether it stays; the
@@ -344,21 +344,21 @@ timeout and see the connection end as silent.
 
 - **Standard**: [NTRU-PRIME] (clause not verified)
 - **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: computes the post-quantum half of lynx's own sntrup761 + X25519 group — an option the application may choose, never the default (FR-031) — with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee
+- **What the system does**: computes the post-quantum half of cygnus's own sntrup761 + X25519 group — an option the application may choose, never the default (FR-031) — with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee
 - **Concept**: the post-quantum half is kept even unaudited, because the classical half alone falls to a quantum computer
 - **Reason**: no audited implementation of sntrup761 is available to the workspace; the maintainer chose to keep the hybrid as a choice beside the default, a lattice of another construction than ML-KEM's
 - **Goal**: sessions that stay secret against a future quantum computer
 - **How it reaches the goal**: the session secret depends on both halves, so breaking it takes breaking sntrup761 and X25519
 - **Safeguard**: X25519 still protects the session if the sntrup761 implementation fails; the implementation is pinned to one reviewed version and tested against the published known answers; it lives in one module, and the migration path is an audited post-quantum backend, at the maintainer's decision
 
-### AD-02 — The hybrid combiner and X25519 written in lynx
+### AD-02 — The hybrid combiner and X25519 written in cygnus
 
 - **Standard**: [SNTRUP-SSH] · [RFC-7748] §6.1 (clause not verified)
 - **What the standard asks**: the hybrid model combines both secrets; X25519 refuses an all-zero shared secret
-- **What the system does**: implements its sntrup761 + X25519 option in lynx's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-031)
+- **What the system does**: implements its sntrup761 + X25519 option in cygnus's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-031)
 - **Concept**: a small, reviewed piece of glue between two primitives, instead of an unavailable audited hybrid
 - **Reason**: no audited library offers the sntrup761 + X25519 group
-- **Goal**: the hybrid key exchange in TLS 1.3, under a group number only lynx nodes speak — configurable, private-use by default, since no number is registered for this hybrid
+- **Goal**: the hybrid key exchange in TLS 1.3, under a group number only cygnus nodes speak — configurable, private-use by default, since no number is registered for this hybrid
 - **How it reaches the goal**: the concatenated secret feeds TLS 1.3's key schedule, which hashes it with the transcript
 - **Safeguard**: the code is short and tested with the RFC 7748 vectors, small-order keys are refused, and the migration path is an audited hybrid group, at the maintainer's decision
 
@@ -370,24 +370,24 @@ timeout and see the connection end as silent.
 - **Concept**: a maintained transport that already finds paths through NAT and between networks replaces a hand-written one, and is bounded and wrapped
 - **Reason**: the maintainer chose iroh as the transport; no audited peer-to-peer transport or QUIC stack exists for the workspace's language
 - **Goal**: direct connections between nodes wherever they are, found by key, with streams, datagrams and path migration
-- **How it reaches the goal**: the transport's TLS is the audited one, given lynx's own profile; lynx admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
+- **How it reaches the goal**: the transport's TLS is the audited one, given cygnus's own profile; cygnus admits every peer itself, right after the handshake, and bounds what a peer can make the endpoint hold (FR-004, FR-013)
 - **Safeguard**: the transport is wrapped in one module and named nowhere else; no type of it reaches the application; advisories are tracked and the version raised; the migration path is an audited transport when one exists
 
-### AD-05 — The transport and its TLS library carried with patches of lynx's own
+### AD-05 — The transport and its TLS library carried with patches of cygnus's own
 
 - **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2, §4.2.7 (clause not verified)
-- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids lynx, and leaves to the server which of the client's groups it agrees; constitution Principle XI takes every dependency from its crates.io release
-- **What the system does**: builds the transport and its TLS library from their crates.io releases with patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so a profile without AES-128-GCM can be offered; one gives the TLS lynx speaks to the transport's servers a provider of its own, apart from the peers'; one lets an endpoint issue, keep and accept no ticket and no early data, on both ends; and two make an accepting endpoint agree the cipher suite and the key exchange in its own order, not the dialer's (FR-002, FR-006, FR-034)
-- **Concept**: each release, verified by its checksum, plus small changes lynx reviews and keeps in the open
+- **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids cygnus, and leaves to the server which of the client's groups it agrees; constitution Principle XI takes every dependency from its crates.io release
+- **What the system does**: builds the transport and its TLS library from their crates.io releases with patches under `patches/`: one takes the Initial packets' cipher apart from the suites, so a profile without AES-128-GCM can be offered; one gives the TLS cygnus speaks to the transport's servers a provider of its own, apart from the peers'; one lets an endpoint issue, keep and accept no ticket and no early data, on both ends; and two make an accepting endpoint agree the cipher suite and the key exchange in its own order, not the dialer's (FR-002, FR-006, FR-034)
+- **Concept**: each release, verified by its checksum, plus small changes cygnus reviews and keeps in the open
 - **Reason**: the transport's release takes the Initial cipher only from the negotiable suites, always issues tickets and accepts early data when it accepts a connection, and takes one provider both for its peers and for its servers; the TLS library's server agrees the key exchange in the client's order, whatever its own
 - **Goal**: exactly the suites the instance chose on every connection, what it ranks first agreed whichever end dials, a full handshake every time, and the transport's stock servers spoken to in their own standard
 - **How it reaches the goal**: the patches are applied to the release's sources before every build, and the build refuses a source whose checksum differs or a patch that does not apply
-- **Safeguard**: each patch is a few dozen lines at most; lynx's own tests show their effects on every run — connections whose suites leave AES-128-GCM out, no second connection able to resume, and the accepting end's first choice agreed over the dialer's —, and the servers' provider by its contents until relays are tested against it in their own feature; the migration path is the transport carrying equivalent changes, after which the patches are dropped
+- **Safeguard**: each patch is a few dozen lines at most; cygnus's own tests show their effects on every run — connections whose suites leave AES-128-GCM out, no second connection able to resume, and the accepting end's first choice agreed over the dialer's —, and the servers' provider by its contents until relays are tested against it in their own feature; the migration path is the transport carrying equivalent changes, after which the patches are dropped
 
 ### AD-06 — The transport's own random values and keys
 
 - **Standard**: [RFC-9000] §10.3 (clause not verified)
-- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider; constitution Principle III draws every random byte through lynx's randomness interface and keeps to its list of primitives
+- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider; constitution Principle III draws every random byte through cygnus's randomness interface and keeps to its list of primitives
 - **What the system does**: lets the transport draw its connection IDs, path challenges and reset and token keys from its own generator, seeded by the operating system, and build them with its own primitives (FR-018)
 - **Concept**: values internal to QUIC stay with the stack that uses them
 - **Reason**: the transport offers no way to supply its generator or its key constructions
@@ -398,13 +398,13 @@ timeout and see the connection end as silent.
 ### AD-07 — The backend's own draws for the key shares of its groups
 
 - **Standard**: [RFC-4086] · [RFC-8446] §4.2.8 (clause not verified)
-- **What the standard asks**: key shares unpredictable to anyone; constitution Principle III draws every random byte through lynx's randomness interface
+- **What the standard asks**: key shares unpredictable to anyone; constitution Principle III draws every random byte through cygnus's randomness interface
 - **What the system does**: lets the cryptographic backend generate the ephemeral keys of its own groups — X25519MLKEM768, the default, among them — from its own generator, seeded by the operating system, not from the randomness interface (FR-018)
 - **Concept**: a validated implementation keeps the keys it generates inside itself, from its own generator
 - **Reason**: the backend offers no way to supply the generator of its key generation, and the maintainer chose it as the default profile's implementation, formally verified and validated
 - **Goal**: key shares unpredictable to anyone, from a generator inside a validated module
 - **How it reaches the goal**: AWS-LC's generator, seeded by the operating system, is part of the module its FIPS 140-3 validation covers
-- **Safeguard**: the handshake's random fields still come from the randomness interface; an application that wants every draw through its own generator chooses lynx's sntrup761 + X25519 group, or plugs in a key exchange of its own (FR-032); the migration path is a backend that takes the generator
+- **Safeguard**: the handshake's random fields still come from the randomness interface; an application that wants every draw through its own generator chooses cygnus's sntrup761 + X25519 group, or plugs in a key exchange of its own (FR-032); the migration path is a backend that takes the generator
 
 ## Assumptions
 
