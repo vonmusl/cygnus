@@ -60,22 +60,27 @@
 | `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, which relays answer | free (IETF) | `RFC-9308.txt` |
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
 | `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
-| `BEP-0005` | BitTorrent Enhancement Proposal 5 — *DHT Protocol* | 2008 | The Mainline distributed table a node publishes its addresses in and looks a peer's up | free (online: bittorrent.org) | `BEP-0005.html` |
-| `BEP-0044` | BitTorrent Enhancement Proposal 44 — *Storing arbitrary data in the DHT* | 2014 | The signed, mutable records the table holds under a public key | free (online: bittorrent.org) | `BEP-0044.html` |
+| `RFC-6762` | RFC 6762 — *Multicast DNS* | 2013 | Finding the peers of a network on the local network, when the configuration turns it on | free (IETF) | `RFC-6762.txt` |
 | `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.5.0, 2026 | The transport lynx is built on: every connection, dialing by key, the direct path first | free (online: docs.iroh.computer) | — |
-| `LIT-PKARR` | Pkarr — *Public-Key Addressable Resource Records*, project specification | site, read on 2026-11-30 | The record of a node's addresses, signed by its key, published in the table | free (online: pkarr.org) | — |
 
 ---
 
 ## 🪪 Certificates and identifiers
 
-📜 **Identity is an Ed25519 key, proven by a chain of keys**, and named by the key's own leading bits — as an identifier, a UUID and an IPv6 address.
+📜 **Identity is an Ed25519 key, proven by a chain of links in COSE and CBOR Web Token form**, and named by the key's own leading bits — as an identifier, a UUID and an IPv6 address.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
 | `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM text of an identity's private key | free (IETF) | `RFC-7468.txt` |
 | `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and its `urn:uuid:` form | free (IETF) | `RFC-9562.txt` |
+| `RFC-9052` | RFC 9052 — *CBOR Object Signing and Encryption (COSE): Structures and Process* | 2022 | The envelope of a chain's link and of a revocation list: the COSE_Sign1 message, its headers and the bytes its signature covers | free (IETF) | `RFC-9052.txt` |
+| `RFC-9053` | RFC 9053 — *CBOR Object Signing and Encryption (COSE): Initial Algorithms* | 2022 | EdDSA with Ed25519 in COSE, and the key type and curve of an Ed25519 COSE key | free (IETF) | `RFC-9053.txt` |
+| `RFC-8392` | RFC 8392 — *CBOR Web Token (CWT)* | 2018 | The claims of a link: its time of validity, the time it was made and its identifier | free (IETF) | `RFC-8392.txt` |
+| `RFC-8747` | RFC 8747 — *Proof-of-Possession Key Semantics for CBOR Web Tokens (CWTs)* | 2020 | The claim that binds a link to its subject's key | free (IETF) | `RFC-8747.txt` |
+| `RFC-8949` | RFC 8949 — *Concise Binary Object Representation (CBOR)* | 2020 | The encoding of links, chains and revocation lists, in its deterministic form | free (IETF) | `RFC-8949.txt` |
+| `RFC-9596` | RFC 9596 — *CBOR Object Signing and Encryption (COSE) "typ" (type) Header Parameter* | 2024 | The type that names a lynx link or revocation list in its protected header, so that a signature made for anything else never passes as one | free (IETF) | `RFC-9596.txt` |
+| `RFC-5280` | RFC 5280 — *Internet X.509 Public Key Infrastructure Certificate and Certificate Revocation List (CRL) Profile* | 2008 | Not used: lynx has no X.509. Its path validation is the design lynx's own chain validation answers, rule for rule, for the failures X.509 implementations have had | free (IETF) | `RFC-5280.txt` |
 | `LIT-YGGDRASIL-ADDRESS` | yggdrasil-go — `src/address/address.go`: `AddrForKey`, `SubnetForKey`, `GetKey` (LGPLv3; read, not copied) | commit `2c7f050`, 2026-10-24 | The derivation of a node's identifier, address, subnet and partial key from its key: the count of leading bits, the bits after the first one, inverted | free (online: github.com/yggdrasil-network/yggdrasil-go) | — |
 
 ---
@@ -89,6 +94,7 @@
 | `RFC-4193` | RFC 4193 — *Unique Local IPv6 Unicast Addresses* | 2005 | The fd00::/8 range a node's address and subnet live in by default | free (IETF) | `RFC-4193.txt` |
 | `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address, and the ranges already assigned a meaning that a configured prefix may not take | free (IETF) | `RFC-4291.txt` |
 | `RFC-8200` | RFC 8200 — *Internet Protocol, Version 6 (IPv6) Specification* | 2017 | The packet the tunnel carries: its header, source and destination, and the minimum link MTU | free (IETF) | `RFC-8200.txt` |
+| `RFC-4443` | RFC 4443 — *Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification* | 2006 | What the tunnel answers a packet too big for the path, or sent where no rule lets it go | free (IETF) | `RFC-4443.txt` |
 
 ---
 
@@ -113,3 +119,14 @@
 |---|---|---|---|---|---|
 | `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that carries a key's own leading bits, found back to the whole key by a lookup among nodes, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
 | `LIT-IRONWOOD` | ironwood — the routing library under Yggdrasil: `network/router.go`, `network/bloomfilter.go`, `network/pathfinder.go` (MPL-2.0; read for the design, not copied) | commit `0712ecc`, 2026-10-23 | The lookup among nodes: a tree rooted at the lowest key, a filter per link of what lies behind it, and a lookup that follows only the links whose filter holds what it seeks | free (online: github.com/Arceliar/ironwood) | — |
+
+---
+
+## 🧩 The family
+
+🧩 **lynx has two siblings**, free software under the same philosophy: merkv, a replicated key-value store, and egregor, an overlay. `lynx-core` depends on neither; `lynx-vpn` builds its members' table on both. They are cited for what `lynx-vpn` takes from them.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `LIT-MERKV` | merkv — *Mesh Embedded Replicated Key-Value*, the family's replicated store: specification and constitution (github.com/vonmusl/merkv) | master, 2026 | The store `lynx-vpn` keeps each network's records and revocation lists in, replicated among its members by exchanging only what differs | free (online: github.com/vonmusl/merkv) | — |
+| `LIT-EGREGOR` | egregor — the family's overlay: specification and constitution (github.com/vonmusl/egregor) | master, 2026 | The overlay `lynx-vpn` carries the replicated records over, on admitted connections, checking each message before it relays it | free (online: github.com/vonmusl/egregor) | — |

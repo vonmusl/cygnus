@@ -1,0 +1,230 @@
+# Specification: Relays
+
+**Domain**: `013-relays`
+
+## Purpose and Scope
+
+Where no direct path opens between two members — both behind NAT, or UDP refused on the way — their
+connection goes through a relay, and the search for a direct path is coordinated over it. A relay is
+the network owner's own: a role a member with a public address takes, running the relay server lynx
+carries, declared by the owner in the configuration. A relay of anyone else is used only when the
+configuration names it, and the public relays of the transport's operator are never a default. Each
+node keeps two lists: its **home relays**, at which it stays connected and can be found, which its
+record announces; and its **dial relays**, through which it accepts to reach others. For each peer it
+chooses the relay with the shortest round trip through it, from what each end measures. A lynx relay
+judges, by rules over the chains its clients present, who may stay connected at it and which pairs it
+carries; and it carries only the two ends' cipher, untouched.
+
+**In scope**: the relay client — the relays it may use, its home and dial relays, the choice of a
+relay for a peer, the first packets of a connection, the distances it measures; the relay server — the
+chains its clients present, its rules, its limits per key, judging again when they change; stock
+relays, which check no chain; what a relay learns.
+
+**Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
+member's home relays and distances (`specs/007-lookup`); the selectors and the revocations relay rules
+use (`specs/003-membership`); the files the relays and the relay server are written in
+(`specs/014-vpn`); carrying traffic through more than one relay, which lynx does not do.
+
+## Normative References
+
+| ID | What it governs in this domain |
+|---|---|
+| `LIT-IROH` | The relay protocol, and the search for a direct path coordinated over it |
+| `RFC-9308` | The networks that refuse UDP, which a relay answers |
+| `RFC-8446` | The relay's own TLS, where it carries packets over TCP |
+| `NIST-800-53` | Bounds per client, access control, error handling |
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Two members behind NAT connect through their network's own relay (Priority: P1)
+
+The network's owner runs the relay server on a member with a public address and declares it. Two
+members behind NAT, each with that relay as home and dial relay, connect to each other through it, and
+move to a direct path when one opens.
+
+**Why this priority**: without a relay, two nodes behind NAT may never reach each other.
+
+**Independent Test**: in containers, put two members behind separate NAT and a third, public, running
+the relay; dial one member from the other by key; the connection opens through the relay at once, and
+moves to a direct path when the NATs allow one.
+
+**Acceptance Scenarios**:
+
+1. **Given** two members whose home and dial relays include the network's relay, **When** one dials
+   the other, **Then** the connection opens through the relay
+2. **Given** a connection through a relay, **When** a direct path opens, **Then** the connection moves
+   to it, and the application is told
+
+---
+
+### User Story 2 - The first packet does not wait (Priority: P1)
+
+A member dials a peer whose direct path is not known. Its first packets go through the relay at once,
+while the search for a direct path runs beside them.
+
+**Why this priority**: a connection that waits for hole punching costs every application its patience.
+
+**Independent Test**: dial a peer that can only be reached through the relay; see the first packet
+arrive within one round trip through the relay, not after the search for a direct path ends.
+
+**Acceptance Scenarios**:
+
+1. **Given** a peer reachable through a relay, **When** it is dialed, **Then** the connection opens
+   through the relay without waiting for a direct path
+
+---
+
+### User Story 3 - A relay serves only whom its rules name (Priority: P1)
+
+The owner's relay allows members of the owner's root to stay connected at it and carries pairs of
+them, and nobody else. A stranger with a chain to another root is refused; a revoked member is cut at
+once.
+
+**Why this priority**: a relay that serves anyone carries anyone's traffic on its owner's bandwidth.
+
+**Independent Test**: run a relay that allows one root; register a member of it and a stranger; see the
+member kept and the stranger refused; revoke the member and see its relayed connection cut.
+
+**Acceptance Scenarios**:
+
+1. **Given** a relay with rules that allow one root, **When** a client of another root registers,
+   **Then** it is refused
+2. **Given** two clients under different declared roots, **When** one asks the relay to carry packets
+   to the other, **Then** the relay refuses, unless a rule names that pair
+3. **Given** a relay with no rule, **When** any client registers, **Then** it is refused
+
+---
+
+### User Story 4 - The relay nearest in time is chosen (Priority: P2)
+
+A member reaches a peer through the relay with the shortest round trip through it — its own distance to
+the relay plus the peer's —, and does not switch relays for a gain too small to matter.
+
+**Why this priority**: where the relay stands decides the latency of a relayed connection more than any
+algorithm does.
+
+**Independent Test**: give two members two common relays, one close to both and one far; dial; see the
+close one chosen; make the far one slightly faster and see the choice kept.
+
+**Acceptance Scenarios**:
+
+1. **Given** two common relays, **When** a member dials a peer, **Then** it goes through the one with
+   the smallest sum of the two round trips
+2. **Given** a chosen relay, **When** another becomes better by less than the margin, **Then** the
+   choice is kept
+
+### Edge Cases
+
+- A peer whose home relays share none with the node's dial relays cannot be reached through a relay;
+  the dial fails, naming the relays on both sides.
+- A relay that the rules no longer allow is left at once, and the connections through it move to
+  another relay or a direct path, or end.
+- A stock relay checks no chain and applies none of a lynx relay's rules: whoever reaches it can use it,
+  as its own operator allows.
+- Two endpoints with the same key never register at the same relay.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+- **FR-001** `[pending]` — The system MUST use as a relay only one the configuration declares — by its URL and the Ed25519 key it proves, or by its URL alone for a relay checked under the Web PKI — or one the network announces: a member whose chain grants it the role `relay` (`specs/002-chains`), taken only when an access rule of the direction `relay` allows it (`specs/003-membership`); and use no relay at all by default — never the public relays of the transport's operator, nor any other the configuration does not name.
+  - **Standard**: [LIT-IROH] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-002** `[pending]` — The system MUST keep two lists of relays: its home relays — at most four —, at which it stays connected, can be reached, and which its record announces (`specs/007-lookup`); and its dial relays, through which it may reach others; and reach a peer through a relay only when that relay is among the peer's home relays and among its own dial relays.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-003** `[pending]` — The system MUST open a connection to a peer whose direct path is not known through a relay at once, searching for a direct path at the same time, coordinated over the relay; move the connection to the direct path when it opens; and carry its packets, where the network refuses UDP, inside the relay's own TLS over TCP — the one exception to one cipher on traffic, which adds no secrecy and takes none away.
+  - **Standard**: [LIT-IROH] · [RFC-9308] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-004** `[pending]` — The system MUST choose, for a peer, the relay that gives the smallest sum of its own round trip to the relay and the peer's, among the relays FR-002 allows, the peer's taken from its record; smooth every round trip it measures, as the table *Limits* says; and change a chosen relay only when another is better by more than the margin the table gives.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-005** `[pending]` — The system MUST measure its round trip to each relay among its home and dial relays, and publish, in its record, at most eight of them, smoothed.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-006** `[pending]` — The system MUST run, when the configuration asks, a relay server on the node, which proves the node's key to its clients, and carries between two clients only what they send each other, untouched — never reading, checking or encrypting it again.
+  - **Standard**: [LIT-IROH] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-007** `[pending]` — The system MUST take, from every client that registers at its relay server, its chain, checked as admission checks one (`specs/004-transport`, FR-004), and keep the client only when a rule `register` allows it and no key or link on its path is revoked; refusing it otherwise, and refusing every client when it has no such rule.
+  - **Standard**: [NIST-800-53] AC-3 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-008** `[pending]` — The system MUST carry packets between two registered clients only when a rule `forward` allows the pair, judged as one, in both directions; a rule that allows the members of a set of declared roots among themselves allows two clients whose chains reach the same one of those roots, never two of different roots, and never a root the set does not name.
+  - **Standard**: [NIST-800-53] AC-4 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-009** `[pending]` — The system MUST keep the judgement of a pair while neither its rules nor the revocations change, and, on every change of either, judge again at once every client and pair its relay server holds, cutting those no longer allowed.
+  - **Standard**: [NIST-800-53] AC-2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-010** `[pending]` — The system MUST bound, at its relay server, each client key's bandwidth, with a burst, and the new pairs it opens per minute, at the values the configuration gives; and cap the clients and the pairs the server holds at once, as the table *Limits* says.
+  - **Standard**: [NIST-800-53] SC-5 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-011** `[pending]` — The system MUST speak to a stock relay — one that checks no chain — under the servers' profile (`specs/004-transport`, FR-034), and mark it, in what it shows the application, as a relay that applies none of the rules of FR-007 to FR-010.
+  - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-012** `[pending]` — The system MUST keep each network's relays apart: an endpoint is found only at the home relays of the network it is in, its record announces no relay of another network, and two endpoints with the same key never register at the same relay.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-013** `[pending]` — The system MUST publish, for every connection, whether its path is direct or goes through a relay, and which, when that changes.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — register, choose, carry, judge —, the relay or the client, the cause, and the limit involved.
+  - **Standard**: [NIST-800-53] SI-11 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+
+### Limits
+
+| Limit | Value |
+|---|---|
+| Home relays of a node | 4 |
+| Round trips a record carries | 8 |
+| Smoothing of a round trip | each new measure weighs one eighth |
+| Margin before a chosen relay changes | 20% and at least 10 ms better |
+| Clients a relay server holds at once | 4 096 |
+| Pairs a relay server carries at once | 16 384 |
+
+### Key Entities
+
+- **Relay**: a server two nodes reach each other through, by its URL and the key it proves, or the Web
+  PKI for a stock one.
+- **Home relays**: where a node stays connected and can be found; announced in its record.
+- **Dial relays**: the relays a node accepts to reach others through.
+- **Relay server**: the relay lynx carries, run on a member, with its rules and limits.
+- **Pair**: two clients a relay server carries packets between, judged as one.
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: Two members behind separate NAT in containers connect through their network's relay in
+  under one second, and the first packet arrives within one round trip through it.
+- **SC-002**: A client refused by the relay's rules, or revoked, is refused or cut in under one second,
+  in 100% of the tests.
+- **SC-003**: With two common relays, the one with the smaller sum of round trips is chosen in 100% of
+  the tests, and a gain under the margin never changes it.
+- **SC-004**: A node with no relay declared sends no packet to any relay.
+
+## Assumptions
+
+- A relay learns who talks to whom through it, when, how much, and from which IP addresses; it never
+  learns what they say. The owner places relays, and chooses whom they serve, knowing that.
+- Where a relay stands decides the latency of what it carries: the owner runs at least one near the
+  network's members.
+- A node behind NAT with no relay reaches only the peers it can reach directly.
+
+## Related Documentation
+
+- [`docs/transport.md`](../../docs/transport.md) — the endpoint, and the paths its connections take
+- [`docs/tls.md`](../../docs/tls.md) — the profile spoken to the transport's servers, relays among them

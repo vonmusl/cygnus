@@ -34,7 +34,7 @@ The constitution lets a specification name technology only where the name is the
 meant to shrink.
 
 - TOML (FR-004): the text format lynx suggests for configuration kept in files
-- PEM (FR-004): the text form of keys and certificates inside configuration
+- PEM (FR-004): the text form of the identity key inside configuration; the chain's text armour (FR-004): the form `specs/002-chains` fixes
 - X25519MLKEM768, X25519, ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM (FR-003): the default key exchanges and cipher suites, the words a person writes to change them
 
 ## Notes

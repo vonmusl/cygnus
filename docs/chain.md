@@ -16,6 +16,8 @@
 
 🧾 There is no date in a link: a key is trusted until the blacklist says otherwise ([membership.md](membership.md)).
 
+> 🚧 **Specified, not built yet.** Spec 002 now asks for links in COSE form — a COSE_Sign1 over CBOR Web Token claims: the subject's key, a time of validity, an identifier, roles, groups, and for an issuer what it may grant and how deep —, signed only by keys granted the issuer role and granting nothing beyond what their issuer holds (FR-002, FR-007, FR-010 to FR-014; `specs/deviations.md`). This document describes the 128-byte links the code reads today, and `scripts/chain.sh` makes.
+
 ---
 
 ## 🛠️ Making chains

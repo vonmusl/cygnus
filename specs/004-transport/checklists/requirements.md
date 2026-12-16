@@ -40,7 +40,8 @@ meant to shrink.
 - The Web PKI and its signature schemes (FR-034): what the transport's servers prove themselves by
 - Application-layer protocol negotiation with the version in the name, session resumption, early data, server name (FR-005, FR-006): TLS security parameters
 - UDP (FR-001): the carrier that crosses the network
-- The Mainline distributed table and its signed records (FR-025, FR-026): the public system a node is found through
+- Multicast DNS (FR-036): the protocol of finding peers on the local network, when turned on
+- The network named by its root key inside the admission message (FR-004): what crosses the boundary encrypted
 - Router port mapping (FR-027): the protocols spoken to the local router
 - Keep-alive interval 5 s (FR-015): a reliability parameter, the transport's own
 

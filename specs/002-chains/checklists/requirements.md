@@ -33,8 +33,10 @@
 The constitution lets a specification name technology only where the name is the rule. This list is
 meant to shrink.
 
-- Ed25519 (FR-001, FR-002): the signature primitive of the constitution's closed list
-- The bytes of a link and of what its signature covers (FR-001, FR-002): the format external tools sign
+- Ed25519 and EdDSA (FR-001, FR-002, FR-010, FR-011): the signature primitive of the constitution's closed list, and its name in COSE
+- COSE_Sign1, CBOR Web Token claims, the confirmation claim and CBOR's deterministic encoding (FR-011, the tables *The bytes of a link* and *The claims of a link*): the public standards the bytes external tools sign are built from
+- The type `lynx-link-v2`, the claim names `lx-*`, the roles `member`, `relay`, `issuer` and `lists`, and the text armour (FR-011, FR-012, FR-013): the words on the wire and in a chain's file
+- The tolerance of five minutes (FR-014): a security parameter every host must share
 
 ## Notes
 

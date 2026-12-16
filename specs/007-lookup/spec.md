@@ -5,264 +5,302 @@
 ## Purpose and Scope
 
 An address names a node but does not hold its whole key (`specs/001-keys-and-identity`, FR-011): the
-rest of the key, and where the node is reached now, come from a **lookup among nodes**, as Yggdrasil
-does it. Each node keeps a few **links** to other nodes of its network, each an admitted lynx
-connection. The links form a **tree**, rooted at the node whose key has the most leading zero bits.
-Each node tells each neighbour on the tree which nodes lie behind it, in a compact **filter**. A
-lookup travels only along the links whose filter holds what is sought. The node it names answers
-with its **record**, the locators its own key signs. The node that asked checks that the record's
-key matches what it asked for, and from then on reaches that node directly, by its key.
+rest of the key, and where the node is reached now, come from its network's **membership table**.
+Every member signs a **record** about itself — its locators, the relays it is found at, how far it is
+from each, and its chain — so that any member checks, on its own, that the record is a member's.
+Every member holds every record of its network, so finding a member — from its address, from an
+address in its subnet, or from its key — is a read of the local table, with no round trip.
 
-The lookup carries lookups and nothing else. Traffic between two nodes always goes on a connection
-between them: the direct path first, a relay when the transport can open no direct path. It never
-crosses the tree, and no node forwards another's packets.
+The records, and the network's revocation lists (`specs/003-membership`), travel between members by a
+**replication** the application plugs in. `lynx-core` keeps no links, replicates nothing of its own and
+depends on no replication; it gives the replication what only it can give: connections under the
+**members' protocol**, each admitted as every connection is; the node's own record, each time it signs
+one; and the judgement of every record and list, before the replication keeps it or passes it on. It
+takes from the replication what it brought, judges it, and keeps the table its lookups read.
+`lynx-vpn` plugs in merkv over egregor (`specs/014-vpn`).
 
-**In scope**: the links a node keeps; the tree and its root; the filters; looking up a node by an
-address, by an address in its subnet, or by its key; the answer, and the checks it passes; what a
-node keeps of the answers it got; handing what was found to the transport's dial; the protocol's name
-and version on the links; the bounds of everything a link can send; the state the application can
-watch; the errors.
+What members share is records and revocation lists, and nothing else. Traffic between two members
+always goes on a connection between them: the direct path first, a relay of the network's when no
+direct path opens. It never crosses the members' protocol, and no member forwards another's packets.
+
+**In scope**: the members' protocol, its name and version, and the connections it gives the
+replication; the record and what it carries; offering the replication the node's own record, and
+taking from it the records it brought; judging a record, for the table and for the replication; the
+table, its bound and the events that end a record; looking up a member by an address, an address in its
+subnet, or its key; handing what the table holds to the transport's dial; taking and offering
+revocation lists; the bounds of what the replication hands in; the table the application can watch;
+the errors.
 
 **Out of scope**: the derivation of an address, a subnet and a partial key from a key
-(`specs/001-keys-and-identity`); validating a chain (`specs/002-chains`); the lists a link's peer is
-judged by (`specs/003-membership`); the connection, its handshake, admission, streams and the public
-table (`specs/004-transport`); the options' form (`specs/005-configuration`); relays; carrying
-packets, and routing them to the key a lookup found, which belong to the application.
+(`specs/001-keys-and-identity`); validating a chain (`specs/002-chains`); the rules a record and a
+connection are judged by, and the bytes of a revocation list (`specs/003-membership`); the connection,
+its handshake and admission (`specs/004-transport`); the options' form (`specs/005-configuration`);
+relays, and the choice among them (`specs/013-relays`); the replication itself — how records travel
+between members, which `lynx-vpn` does with merkv over egregor —, carrying packets, and routing them to
+the key a lookup found (`specs/014-vpn`).
 
 ## Normative References
 
 | ID | What it governs in this domain |
 |---|---|
-| `LIT-YGGDRASIL` | A lookup among nodes, from an address to the whole key |
-| `LIT-IRONWOOD` | The tree rooted at the lowest key, the filters per link, the lookup that follows them |
-| `LIT-PKARR` | The record a node's key signs: its locators and the time it was made |
-| `LIT-IROH` | The transport the links and the dial run on |
-| `BLAKE3` | The hash that places an entry in a filter |
-| `RFC-4086` | The random identifier of a lookup |
-| `RFC-7301` | The protocol name and version every link names in its handshake |
+| `LIT-YGGDRASIL` | Finding a node's whole key from its address |
+| `LIT-IROH` | The transport the members' protocol and the dial run on |
+| `RFC-8032` | The Ed25519 signature of a record |
+| `RFC-7301` | The protocol name and version every connection of the members' protocol names in its handshake |
+| `BLAKE3` | The hash of the filters the code keeps until the table replaces them (AD-01) |
 | `NIST-800-53` | Bounds on what a peer can make a node do, input validation, error handling |
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Find a node's key from its address (Priority: P1)
+### User Story 1 - Find a member's key from its address (Priority: P1)
 
-A node has the address of another node, and nothing else. It asks its network, and within a moment it
-knows the whole key behind the address and where that node is reached, and dials it directly.
+A node has the address of another member of its network, and nothing else. It reads its table, knows
+at once the whole key behind the address and where that member is reached, and dials it directly.
 
-**Why this priority**: it is what lets an address alone reach a node anywhere in the network, which
-the tunnel needs for every packet to an address it has not seen.
+**Why this priority**: it is what lets an address alone reach a member anywhere, which the tunnel needs
+for every packet to an address it has not seen.
 
-**Independent Test**: link eight nodes on loopback in a line; from one end, look up the address of
-the node at the other end; get its key, then dial it by the key alone and see the connection open
-directly between the two ends.
+**Independent Test**: join eight members on loopback by a replication made for the test; once their
+tables hold every record, look up, from one of them, the address of another; get its key with no
+message sent, then dial it by the key alone and see the connection open directly between the two.
 
 **Acceptance Scenarios**:
 
-1. **Given** a tree of linked nodes, **When** a node looks up the address of any other node, **Then**
-   it gets that node's whole key, which gives back the same address
-2. **Given** a tree of linked nodes, **When** a node looks up an address in another node's subnet,
-   **Then** it gets that node's whole key
-3. **Given** an address no node of the network holds, **When** a node looks it up, **Then** it gets an
-   error naming the address and the deadline once the deadline passes
+1. **Given** a network whose members' records have spread, **When** a member looks up the address of
+   any other, **Then** it gets that member's whole key, which gives back the same address, with no
+   message sent
+2. **Given** the same network, **When** a member looks up an address in another member's subnet,
+   **Then** it gets that member's whole key
+3. **Given** an address no record holds, **When** a member looks it up, **Then** it gets at once an
+   error naming the address
 
 ---
 
-### User Story 2 - Find a node's locators by its key (Priority: P1)
+### User Story 2 - Find a member's locators by its key (Priority: P1)
 
-A node dials another by its key alone. Alongside the public table, the network itself answers with
-the other node's record, so the dial does not wait for the table.
+A node dials another member by its key alone. Its table already holds the member's record, so the dial
+goes straight to the locators and relays the record names.
 
-**Why this priority**: a lookup among linked nodes takes a few round trips; the public table takes
-seconds, and is not there at all on a network cut off from the Internet.
+**Why this priority**: there is no public table to ask, and nothing should be asked: the network's own
+records are local and current.
 
-**Independent Test**: with the public table disabled, link three nodes in a line; dial the far end by
-its key alone; the connection opens at the locators the record gave.
+**Independent Test**: join three members by a replication made for the test; dial one by its key
+alone; the connection opens at the locators its record gave.
 
 **Acceptance Scenarios**:
 
-1. **Given** the public table disabled and a tree of linked nodes, **When** a node dials another by its
-   key alone, **Then** the connection opens at the locators the other node's record holds
-2. **Given** a node whose locators change, **When** it is looked up afterwards, **Then** the answer holds
-   its new locators
+1. **Given** a network whose records have spread, **When** a member dials
+   another by its key alone, **Then** the connection opens at the locators the other member's record
+   holds
+2. **Given** a member whose locators change, **When** it signs a new record, **Then** every member of
+   the network holds the new record within the time of the success criteria
 
 ---
 
-### User Story 3 - A tree with no server (Priority: P1)
+### User Story 3 - Records spread with no server (Priority: P1)
 
-Each node links to the peers its configuration names and accepts links from admitted peers. With no
-server and no coordinator, the nodes agree on a root and each picks a parent. When a node leaves, the
-tree mends itself, and lookups find the nodes still there.
+The application plugs in a replication — `lynx-vpn` plugs in merkv over egregor (`specs/014-vpn`) —,
+and the node gives it the members' protocol: connections admission accepted for the direction
+`control`. With no server and no coordinator, every member comes to hold every record of its network.
+A record changes only when something happens — the member signs a newer one, its key is revoked —,
+never with the passing of time: a member that stops keeps its record, which is still the way to reach
+it when it comes back.
 
-**Why this priority**: the lookup is only as good as the tree it follows.
+**Why this priority**: the lookup is only as good as the table it reads.
 
-**Independent Test**: link five nodes in a ring on loopback; see every node agree on the same root,
-the one whose key has the most leading zero bits; stop the root; see the others agree on the next one,
-and lookups succeed again.
+**Independent Test**: on loopback, hand one node the records of five members through a replication made
+for the test, once in order and once shuffled and twice over; see its table hold the same five records
+both times; then hand it a revocation list that revokes one, and see that record dropped at once and
+refused when the replication brings it again; leave another member silent, and see its record stay.
 
 **Acceptance Scenarios**:
 
-1. **Given** linked nodes, **When** the tree settles, **Then** every node has the same root, and every
-   node but the root has exactly one parent among its links
-2. **Given** a settled tree, **When** the root stops, **Then** the remaining nodes agree on a new root
-   within the root's lifetime, and every remaining node can be looked up again
-3. **Given** a peer that is not admitted, **When** it tries to link, **Then** no link opens
+1. **Given** a record the replication brings, **When** it passes the judgement, **Then** the table holds
+   it, and the subscription shows it
+2. **Given** a member whose key the network's owner revokes, **When** the revocation list reaches the
+   members, **Then** every member drops its record, and refuses it when the replication brings it again
+3. **Given** a member that stops, **When** nothing else happens, **Then** every member keeps its record
+4. **Given** a peer that rules do not allow for `control`, **When** it opens a connection of the
+   members' protocol, **Then** the connection is refused
 
 ---
 
 ### User Story 4 - A member that lies cannot take another's place (Priority: P2)
 
-An admitted member may still misbehave. It can drop the lookups it receives, but it cannot answer for
-a node it is not, cannot forge a root, and cannot make a node do unbounded work.
+An admitted member may still misbehave. It can withhold records, but it cannot pass off a record of its
+own as another's, keep a revoked member in the table, or make a node do unbounded work.
 
 **Why this priority**: admission says who is in the network, not that each member behaves.
 
-**Independent Test**: on loopback, have one node answer a lookup for another's address with its own
-record, then with a record whose signature does not verify; see both answers ignored, and the lookup
-answered by the right node.
+**Independent Test**: on loopback, hand the node, through the replication, a record for another's key
+with its own signature, a record whose chain reaches another root, a record of a revoked key, and an
+older record; see each refused, the replication told not to pass it on, and the right record kept.
 
 **Acceptance Scenarios**:
 
-1. **Given** an answer whose key does not match what was looked up, or whose signature does not verify,
+1. **Given** a record whose signature does not verify, or whose chain does not reach the network's root,
    **When** it arrives, **Then** it is ignored
-2. **Given** a root announcement whose signature does not verify, or older than one already seen,
-   **When** it arrives, **Then** it is ignored
-3. **Given** a link that sends lookups faster than its bound, **When** the bound is passed, **Then** the
-   lookups over it are dropped
-4. **Given** two different keys that both answer for the same subnet, **When** the answers arrive,
-   **Then** the lookup fails, naming both keys, rather than choosing one
+2. **Given** a record of a key that is revoked, or that the rules do not allow for `control`, **When** it
+   arrives, **Then** it is ignored, and a record held of that key is dropped
+3. **Given** a record or a list over its size, **When** the replication hands it in, **Then** it is
+   refused before its signature is checked
+4. **Given** a table at its bound, **When** a record of a new key arrives, **Then** it is refused, and
+   the application is told
 
 ---
 
-### User Story 5 - The application sees the lookup's state (Priority: P3)
+### User Story 5 - Revocations reach every member (Priority: P2)
 
-The application watches the node's links, the root and the parent, to show them to a person.
+The network's list key signs a revocation list. Handed to any member, it reaches every member through
+the replication, and each judges its connections again.
 
-**Why this priority**: a person who runs a node needs to see whether it is part of a tree.
+**Why this priority**: a revocation that reaches only the node it was handed to revokes nothing
+elsewhere.
 
-**Independent Test**: subscribe to the state; see the whole picture first, then a change when a link
-opens and when the root changes.
+**Independent Test**: join five nodes by a replication made for the test; hand one a revocation list
+naming a member's key; see every node close its connections to that member.
 
 **Acceptance Scenarios**:
 
-1. **Given** a subscription, **When** it starts, **Then** it gives the links, the root, the parent and
-   the node's distance from the root
-2. **Given** a subscription, **When** a link opens or ends, or the root or the parent changes, **Then**
-   the change is delivered when it happens
+1. **Given** a valid revocation list newer than the one held, **When** a member takes it, **Then** it
+   offers it to the replication at once
+2. **Given** a revocation list that does not verify, **When** it arrives, **Then** it is refused, and
+   the replication is told not to pass it on
+
+---
+
+### User Story 6 - The application sees the table (Priority: P3)
+
+The application watches the members its node knows and the connections of the members' protocol it
+holds, to show them to a person.
+
+**Why this priority**: a person who runs a node needs to see whom it knows and how it is linked.
+
+**Independent Test**: subscribe to the table; see the whole picture first, then a change when a member's
+record changes and when a connection of the members' protocol opens.
+
+**Acceptance Scenarios**:
+
+1. **Given** a subscription, **When** it starts, **Then** it gives every member known — key, address,
+   locators, home relays — and the connections of the members' protocol
+2. **Given** a subscription, **When** a record is taken or dropped, or such a connection opens or ends,
+   **Then** the change is delivered when it happens
 
 ### Edge Cases
 
-- Two nodes that link to each other twice keep one link.
-- A lookup that comes back to a node it already passed is dropped, as is one past the hop limit.
-- A tree that is changing when a lookup passes may lose the lookup; the node that asked gets an error
-  at the deadline, and may ask again.
-- A node with no link answers lookups only from its own peers and what it already found.
-- A record older than one already seen for the same key is ignored.
-- The node asked for is the node asking, or a peer it is connected to: the answer comes at once,
-  without asking the network.
+- A record of a key already held, with a sequence not newer than the one held, is ignored, and the
+  replication is told not to pass it on.
+- A subnet that two records match fails the lookup, naming both keys, rather than choosing one: a
+  member willing to make about 2^49 keys could match another's subnet.
+- A member whose replication has brought nothing knows only itself and the peers it holds connections
+  to.
+- The member sought is the node itself: the answer is its own record.
+- A record whose chain expires, or whose key or link becomes revoked, is dropped when that happens.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST keep links with other nodes, each link a connection of `specs/004-transport` — handshake, admission and cipher — under the lookup protocol's name: dial the peers the configuration names, by key, and keep each one linked, dialing it again after a back-off when its link ends; accept links from admitted peers; keep one link per peer; keep no more links than the cap the configuration gives; and keep no link, answer no lookup and send none to the network when the instance disables the lookup.
-  - **Standard**: [LIT-IRONWOOD] (clause not verified)
+- **FR-001** `[pending]` — The system MUST keep no links and replicate no record of its own: serve the members' protocol — accept and dial connections under its name, each a connection of `specs/004-transport`, admitted for the direction `control` — only when the instance turns it on, and hand those connections to the replication the application plugs in, which carries records and revocation lists between members; take from that replication every record and list it brought (FR-016, FR-019); and offer it the node's own record each time it signs one (FR-011).
+  - **Standard**: —
   - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-002** `[implemented]` — The system MUST name, on every link, the lookup protocol and its version — the name `lynx-lookup`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a lookup and a link never carries the application's data; and refuse a link with no version in common in the handshake.
+- **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name `lynx-members`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/config/mod.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-003** `[implemented]` — The system MUST build a tree over its links with no coordinator: the root is the node whose key is lowest as a 256-bit number — the one with the most leading zero bits —; the root announces itself to its links in an announcement its key signs, with a sequence that grows with each announcement, renewed at the root's interval; every other node takes as parent the link that offers the lowest root and, for that root, the shortest path to it, and passes the root's newest announcement on to its other links with the path to the root it follows, its own key appended.
-  - **Standard**: [LIT-IRONWOOD] · [LIT-YGGDRASIL] (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/tree.rs`, `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-004** `[implemented]` — The system MUST ignore an announcement whose signature does not verify, whose sequence is older than the newest already seen for the same root, whose path holds the node's own key or any key twice, or whose path is longer than the hop limit; and drop a root it has not heard a newer announcement from within the root's lifetime, the tree then settling on the next lowest root still heard.
-  - **Standard**: [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/tree.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-005** `[implemented]` — The system MUST keep, for each link on the tree — its parent and its children —, a filter of the subnets reachable through it, and send over each such link the filter of the node's own subnet together with the filters it received over its other links on the tree, whenever that union changes; send an empty filter over a link that leaves the tree; and place an entry in a filter by the subnet's partial key (`specs/001-keys-and-identity`, FR-011), hashed to the filter's positions.
-  - **Standard**: [LIT-IRONWOOD] · [BLAKE3] (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/filter.rs`, `crates/lynx-core/src/lookup/node.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-006** `[implemented]` — The system MUST look up a node by an address, by an address in its subnet, or by its key: send the lookup, under a random identifier, over each link on the tree whose filter holds the subnet sought; and, at each node a lookup reaches, pass it on the same way over every other link on the tree, never back over the link it came by, dropping a lookup whose identifier it has already seen or that has passed the hop limit.
-  - **Standard**: [LIT-IRONWOOD] · [RFC-4086] (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-007** `[implemented]` — The system MUST answer a lookup that names the node itself — its key matching the partial key sought, or equal to the key sought — with its current record, sent back along the links the lookup came by; and keep its record current, signed by its key with the time it was made, whenever its locators change.
-  - **Standard**: [LIT-PKARR] (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/transport/found.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-008** `[implemented]` — The system MUST take an answer only when its record's signature verifies under the key it carries, that key matches what was looked up — it gives back the address sought, lies in the subnet sought, or is the key sought —, and the record is not older than one already seen for the same key; ignore any other answer; and fail a lookup of a subnet that two different keys answer within its settling time, naming both.
-  - **Standard**: [LIT-PKARR] · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/lookup/wire.rs`
-  - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-009** `[implemented]` — The system MUST answer a lookup from what it already knows, without asking the network, when the node sought is the node itself, a peer it holds a connection to, or a node it found within the record's lifetime; ask the network once for a node however many times it is looked up at once; and end a lookup no node answered within the deadline the configuration gives, with an error naming what was looked up and the deadline.
-  - **Standard**: —
+- **FR-009** `[pending]` — The system MUST answer a lookup — by an address, by an address in a subnet, or by a key — from its table alone, giving the member whose key gives back the address, whose subnet holds it, or that is the key sought, with no message sent to any node for it; fail at once, naming what was sought, when no record matches; and fail a lookup of a subnet that two records match, naming both keys.
+  - **Standard**: [LIT-YGGDRASIL] (clause not verified)
   - **Code**: `crates/lynx-core/src/lookup/node.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/transport/mod.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-010** `[implemented]` — The system MUST give the transport the locators a lookup found, so that a dial by key alone reaches the node at them; and, when the transport dials a key with no locators, look the key up among the nodes alongside the public table, the first record found serving the dial. What a lookup finds is a hint: the handshake still proves the key.
+- **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/found.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-011** `[implemented]` — The system MUST put in its record its locators — its IP addresses and ports, and its relay when it has one — and nothing else: no chain, group, peer or name.
-  - **Standard**: —
+- **FR-011** `[pending]` — The system MUST put in its record exactly the fields of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, after the context the table gives; and sign a new one, with a newer sequence, whenever its locators, its home relays or its measured distances to them change, and only then — never to renew one that nothing changed.
+  - **Standard**: [RFC-8032] §5.1.6 (clause not verified)
   - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/transport/found.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-012** `[implemented]` — The system MUST bound what a link can make the node do, by the limits of the table below: the size of every message, read whole and refused when it does not form a value of the expected type; the messages a link may send each second; the lookups a node tracks at once; the hops a path or a lookup may take; and the records a node keeps; and end a link that sends a message over its size or that does not decode.
+- **FR-012** `[pending]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/lookup/filter.rs`, `crates/lynx-core/src/lookup/node.rs`
+  - **Code**: `crates/lynx-core/src/lookup/wire.rs`, `crates/lynx-core/src/lookup/node.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-013** `[implemented]` — The system MUST offer the application the lookup by address — a node's address, or one in its subnet —, giving back the whole key, and the lookup's state as a subscription — the links, each with its peer's key and whether it is on the tree, the root, the parent and the node's distance from the root —, delivering the whole picture first and then each change when it happens; and show no filter, announcement, path or record.
+- **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a member's address, or one in its subnet —, giving back the whole key, and the table as a subscription — every member known, with its key, address, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`, `crates/lynx-core/src/lookup/mod.rs`, `crates/lynx-core/src/lookup/node.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
-- **FR-014** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — link, announce, filter, look up, answer —, the peer or what was looked up, the cause, and the limit involved.
+- **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — take, offer, judge, look up —, the peer or what was looked up, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/lynx-core/src/lookup/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/lookup/tests.rs`
+- **FR-015** `[pending]` — The system MUST offer the replication the judgement of FR-016 and FR-019 on its own, for a record or a list before the replication keeps it or passes it on, so that no replication need relay what a member would not take; and take records and lists in any order, any number of times, leaving the same table.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-016** `[pending]` — The system MUST take a record only when it is for the node's network, its signature verifies strictly under the key it carries, its chain validates to the network's root with that key as its leaf (`specs/002-chains`), no key or link on that chain is revoked, the access rules allow the key in the direction `control` (`specs/003-membership`), and its sequence is newer than the one held for that key; ignore any other; and drop a record held when its chain stops validating, or its key or a link of its chain is revoked.
+  - **Standard**: [RFC-8032] §5.1.7 · [NIST-800-53] SI-10 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-017** `[pending]` — The system MUST hold at most the records of the table's bound per network; refuse a record of a new key above it, telling the application, once per key, the key and the bound; and always let a newer record replace one of a key already held.
+  - **Standard**: [NIST-800-53] SC-5 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-018** `[pending]` — The system MUST end a record only on an event — a newer record of its key replaces it; its chain stops validating, or its key or a link of its chain is revoked, or the access rules stop allowing it (FR-016) —, telling the application of each record dropped; and never for its age, keeping no lifetime and asking no member to renew its record: whether a member is up is not the table's to say.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-019** `[pending]` — The system MUST take the network's revocation lists from the replication as it takes records: hand every list it brings to the revocations (`specs/003-membership`, FR-010); offer the replication each newer list the revocations took, whether from it or from the application; and judge a list for the replication before it is passed on (FR-015).
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
 
 ### Limits
 
-The limits of FR-012, and the intervals of FR-003 and FR-004. A link's peer is bound by them whatever
-the configuration says; the configuration sets only the cap of links and the deadline of a lookup
-(`specs/005-configuration`).
+The limits of FR-011, FR-012 and FR-017. What the replication hands the node is bound by them,
+whatever the configuration says.
 
 | Limit | Value |
 |---|---|
-| A message on a link | 4 KiB |
-| A filter | 8 192 bits; each entry sets 8 of them |
-| The hops of a path to the root, or of a lookup | 32 |
-| Messages a link may send | 64 per second, in bursts of up to 64; the rest dropped |
-| Lookups a node tracks at once, its own and those it passes on | 4 096 |
-| How long a node holds a lookup it passed on, and the longest deadline a configuration may give | 10 s |
-| How long a lookup of a subnet waits, after its first answer, for an answer from another key — its settling time | as long as the first answer took, and at least 20 ms |
-| Records a node keeps of the nodes it found | 4 096, the least recently used leaving first |
-| How long a record found serves, before the node is looked up again — the record's lifetime | 300 s |
-| The root's interval between announcements | 60 s |
-| The root's lifetime without a newer announcement | 180 s |
-| The back-off before dialing a configured peer again | 1 s, doubling up to 60 s |
+| A record or a revocation list handed in by the replication | 64 KiB |
+| Records a network's table holds | 4 096 |
+
+### The record
+
+| Field | Size | What it holds |
+|---|---|---|
+| Version | 1 byte | `2` |
+| Network | 32 bytes | the network's root key |
+| Key | 32 bytes | the member's key, which signs the record |
+| Sequence | 8 bytes | the time it was signed, in microseconds since 1970 in UTC; a newer one replaces an older one |
+| Locators | at most 16 | each an IP address and a port |
+| Home relays | at most 4 | each a relay's key, or its URL for a relay that has none (`specs/013-relays`) |
+| Distances | at most 8 | each a home or dial relay's place in the record's relay list and the smoothed round trip to it, in milliseconds |
+| Chain | at most 4 links | the member's chain to the network's root (`specs/002-chains`) |
+| Signature | 64 bytes | Ed25519, by the member's key, over `lynx-record-v2`, a zero byte, and every field above |
 
 ### Key Entities
 
-- **Link**: an admitted connection to another node under the lookup protocol, on the tree or off it.
-- **Tree**: the root, each node's parent, and the path from each node to the root.
-- **Announcement**: the root's key and sequence, signed by the root, and the path it came along.
-- **Filter**: the set of subnets reachable through a link, as 8 192 bits.
-- **Lookup**: what is sought — a partial key or a key —, its random identifier and the hops it took.
-- **Record**: a node's locators and the time they were signed, under its key's signature.
+- **Members' protocol**: the protocol name under which admitted connections carry the replication.
+- **Replication**: what the application plugs in to carry records and revocation lists between members
+  — merkv over egregor in `lynx-vpn` (`specs/014-vpn`).
+- **Record**: what a member signs about itself — its locators, its home relays, its distances to relays
+  and its chain — under a sequence that grows.
+- **Table**: every record a member holds of its network, at most the bound.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: In a line of eight nodes on loopback, a lookup by address from one end gives the other
-  end's key in under 500 ms.
-- **SC-002**: With the public table disabled, a node dialed by its key alone, three links away, is
-  connected in under 1 s on loopback.
-- **SC-003**: After the root of a tree of five nodes stops, every remaining node is found again within
-  the root's lifetime and 10 s more.
-- **SC-004**: Every forged answer and announcement in the tests — wrong key, bad signature, an older
-  sequence, a path through the node itself — is ignored, in 100% of the tests.
+- **SC-001**: A record or a revocation list the replication hands in is in the table, or refused, in
+  under one millisecond on a small host.
+- **SC-002**: A lookup by address, by subnet or by key answers from the table in under one millisecond,
+  with no message sent.
+- **SC-003**: A member dialed by its key alone, whose record the table holds, is connected in under one
+  second on loopback.
+- **SC-004**: The same records and lists, handed in any order and any number of times, leave the same
+  table, in 100% of the tests.
+- **SC-005**: Every forged, foreign, revoked or older record in the tests is refused, in 100% of the
+  tests.
 
 ## Accepted Deviations
 
@@ -270,23 +308,26 @@ the configuration says; the configuration sets only the cap of links and the dea
 
 - **Standard**: [BLAKE3] §2 (clause not verified)
 - **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: places a subnet's entry in a filter with the reference implementation of BLAKE3, which has no public third-party security audit (FR-005)
-- **Concept**: the reference implementation, by the function's designers, is accepted until an audited one exists
+- **What the system does**: places a subnet's entry in the filters of the lookup tree the code keeps until the membership table replaces it (FR-009), with the reference implementation of BLAKE3, which has no public third-party security audit
+- **Concept**: the reference implementation, by the function's designers, is accepted until an audited one exists or the filters leave
 - **Reason**: BLAKE3 is the hash of the constitution's closed list, no audited implementation of it is known, and the maintainer chose it for the filters
 - **Goal**: filter positions both ends compute alike, spread evenly whatever the keys
 - **How it reaches the goal**: the implementation is the designers' own, tested against the official vectors, and pinned to the version the transport already uses
-- **Safeguard**: a filter only steers where a lookup goes; it never admits a peer, verifies a signature or protects a secret, so a flaw in the hash can at most send a lookup down a needless link or miss a node, and the answer is still checked against its key; the hash is used in one module, and the migration path is an audited implementation when one exists, at the maintainer's decision
+- **Safeguard**: a filter only steers where a lookup goes; it never admits a peer, verifies a signature or protects a secret, so a flaw in the hash can at most send a lookup down a needless link or miss a node, and the answer is still checked against its key; the hash is used in one module, and it leaves lynx's own code with the filters
 
 ## Assumptions
 
-- The nodes of a network link to one another through peers the configuration names; a node with no
-  link finds only its own peers.
-- Each link is admitted as every connection is (`specs/004-transport`), so a lookup reaches only the
-  members of the networks a node is admitted to.
-- Every member of a network may see which subnets are reachable through it and which root it follows;
-  a member a lookup passes learns what was sought, but not who asked.
+- Every member of a network learns every other member's locators, home relays and distances to relays,
+  and the roles and groups its chain grants: that is the price of a lookup with no round trip. A node
+  that must not be seen by the others belongs in a network of its own.
+- Records reach a member only through the replication the application plugs in; members its
+  replication does not join up hold tables that do not know each other.
+- Each connection of the members' protocol is admitted as every connection is (`specs/004-transport`),
+  so a replication that carries records only over them reaches only the members of the networks a
+  node is admitted to, and only those the rules allow for `control`. A replication that opened
+  connections of its own would go around admission; `lynx-vpn`'s does not (`specs/014-vpn`).
+- A network holds at most the table's bound of members; a larger one is several networks.
 
 ## Related Documentation
 
-- [`docs/lookup.md`](../../docs/lookup.md) — the links, the tree, the filters and the lookup, and why
-  they follow Yggdrasil
+- [`docs/lookup.md`](../../docs/lookup.md) — the table, the replication that feeds it, and how a node finds a member from its address

@@ -26,9 +26,10 @@ What lynx believes. The README tells it in prose; these are its tenets.
 - **T4 — Free as in freedom.** The software is free to run, study, change and share, as GNU defines
   free software, and it stays so; and whoever uses it is free to leave, for there is no account to
   close.
-- **T5 — No center, no hierarchy.** No registry, no gatekeeper, no central point to fail, leak or be
-  switched off; every node makes its own identity — as Yggdrasil rethought routing for a global mesh
-  ([LIT-YGGDRASIL]).
+- **T5 — No center, no hierarchy.** No registry, no gatekeeper but the network's own owner, no
+  central point to fail, leak or be switched off, and no server to ask; every node makes its own
+  identity, as Yggdrasil showed a network can ([LIT-YGGDRASIL]). A network is its owner's, sized to
+  them — many networks, each with its own root, not one global mesh.
 - **T6 — Every machine its own address.** IPv6 as it was meant to be: an address for every machine,
   reachable end to end, not hidden behind a translation — and an address that comes from the
   machine's own key.
@@ -45,14 +46,16 @@ What lynx believes. The README tells it in prose; these are its tenets.
 What lynx sets out to do, each because of the tenets it names.
 
 - **G1 — Every machine, one address away.** A stable IPv6 address from each machine's own key,
-  through which any machine reaches any other, wherever both are. *From T1, T5, T6.*
+  through which a machine reaches any other its network allows, wherever both are. *From T1, T5, T6.*
 - **G2 — Straight to the other end.** Connections that go directly between two machines, encrypted end
   to end, with no server needed; a relay, where one is needed, carries ciphertext and nothing else.
   *From T1, T2, T7, T8.*
 - **G3 — Networks their owners run.** Admission by a chain of keys to the owner's root, judged by a
-  policy the owner chooses, revocable at any moment. *From T2, T3, T8.*
-- **G4 — Found by address alone.** Any machine of a network found from its address, across a mesh of
-  any size, with no center to ask. *From T1, T5, T6.*
+  policy the owner chooses — by default, rules that allow only what they name —, revocable at any
+  moment; and the relays a network uses are its owner's too. *From T2, T3, T8.*
+- **G4 — Found by address alone.** Any member of a network found from its address, by what its
+  members tell each other, signed, with no server to ask — up to the size its owner runs, every bound
+  written down. *From T1, T5, T6.*
 - **G5 — A foundation, not a product.** A library of mechanisms with pluggable policies, free
   software, on which anyone builds what they need; the VPN is one composition of it. *From T4, T7.*
 - **G6 — The middleman retired.** The everyday needs that today go through a company's computers —
@@ -68,13 +71,13 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 | Tenet | Goals | Principles |
 |---|---|---|
 | T1 Your computers are yours to reach | G1, G2, G4, G6 | III, VII, VIII |
-| T2 No trusted third party | G2, G3, G6 | III, V, VI, VIII |
-| T3 The network belongs to its owner | G3, G6 | I, V |
+| T2 No trusted third party | G2, G3, G6 | III, V, VI, VIII, XIV |
+| T3 The network belongs to its owner | G3, G6 | I, V, VIII, XIV |
 | T4 Free as in freedom | G5 | I, III, IX |
 | T5 No center, no hierarchy | G1, G4 | VII, VIII |
 | T6 Every machine its own address | G1, G4 | VII |
 | T7 Direct and simple | G2, G5 | I, III, VIII, IX, XI, XIII |
-| T8 Secure without compromise, and honest | G2, G3, G7 | II, III, IV, V, VI, X, XI, XII |
+| T8 Secure without compromise, and honest | G2, G3, G7 | II, III, IV, V, VI, VIII, X, XI, XII, XIV |
 
 ## Core Principles
 
@@ -82,7 +85,8 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 
 lynx is a **transfer layer**: it proves who a peer is, admits or refuses it, carries bytes and
 packets between peers under one end-to-end cipher, presents the peer's identity as an IPv6 address,
-and finds a node from its address by a lookup among the nodes it is linked to. It does nothing else.
+and finds a member of its network from its address, in the records the members sign and share. It does
+nothing else.
 
 - **lynx persists nothing.** The library writes no file, keeps no key store, seals nothing at rest
   and reads no configuration from the environment. Where state and secrets live, whether they are
@@ -94,15 +98,20 @@ and finds a node from its address by a lookup among the nodes it is linked to. I
 - **lynx generates no key pair and signs no link for an identity.** It validates a presented chain
   of keys against an authority, under the format it predefines. Roots, anchors, leaves, their keys and
   the links that sign them are made **externally** (Principle V).
-- **A lookup carries lookups, never traffic.** The links a node keeps to find others carry the
-  lookups, their answers and what builds the tree they follow, inspired by Yggdrasil
-  ([LIT-YGGDRASIL]). A packet between two nodes always travels on a connection between them, direct
-  or through a relay; no node forwards another's traffic.
+- **Members tell each other where they are, and carry no traffic.** What members share — the records
+  each signs about itself and the network's revocation lists — travels among them by a replication the
+  application plugs in, over connections admission accepted, and nothing else travels with it.
+  `lynx-core` judges every record and list before it is kept or passed on, and holds the table its
+  lookups read; it keeps no links, replicates nothing of its own, and depends on no overlay and no
+  replicated store. `lynx-vpn` plugs in merkv over egregor ([LIT-MERKV], [LIT-EGREGOR]). A packet
+  between two nodes always travels on a connection between them, direct or through a relay the
+  configuration names; no node carries traffic between two others but such a relay, and the relay
+  carries only their end-to-end cipher (Principle III).
 - **Mechanisms in the library, policies plugged in.** `lynx-core` is a meta-protocol, not a closed
   program: it holds the mechanisms — proving a key, checking a chain's links, carrying bytes, finding
   a node — and takes each policy as an interface the application implements, or as a default lynx
-  ships. Whom to admit is the first such policy: the whitelist and the blacklist are its default
-  implementation, never the only one.
+  ships. Whom to admit is the first such policy: the revocations and the access rules are its default
+  implementation (Principle XIV), never the only one.
 - An application built on lynx — `lynx-vpn` in this repository among them — may read files, keep
   state and offer tooling; those are its own, and never reach into the library. `lynx-vpn` is one
   composition of `lynx-core`'s mechanisms and defaults, not the shape every application must take.
@@ -114,15 +123,18 @@ whom to trust.
 **From the philosophy** — T3, T4, T7; G2, G3, G5: a library that stores nothing and makes no key leaves
 every secret and every byte of data with its owner, on the owner's ground (T3); keeping the mechanisms
 in the library and the policies with the application keeps lynx a foundation anyone may build on,
-change, or leave (T4, G5), and keeps each part small enough to stay simple (T7). The lookup carries
-lookups and never traffic because the shortest path between two machines is a straight line (T7, G2).
+change, or leave (T4, G5), and keeps each part small enough to stay simple (T7). The members' links
+carry records and never traffic because the shortest path between two machines is a straight line
+(T7, G2).
 
 ### II. Fail Closed
 
 Facing an ambiguity, the most restrictive default applies. A value that could not be read NEVER
 becomes a default value. A peer that does not prove who it is exchanges no byte of application data.
 A configuration that does not validate is refused whole, saying what is wrong; it is never completed
-with a guess.
+with a guess, and a reload that does not validate leaves the configuration in force untouched. A chain
+that cannot be checked in full — a link outside its time, a clock that cannot be read, an issuer that
+may not issue — grants nothing.
 
 **Why:** the silent error is the most expensive one. A value invented in one place becomes a wrong
 decision in another.
@@ -241,53 +253,63 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
 - **Chains are made externally.** A network's root, the anchors and leaves beneath it, their keys
   and the links that sign each key with its parent's are made **externally**, by whatever tool the
   operator chooses — so that their origin does not depend on lynx's code being right — and kept by
-  the operator. A chain is Ed25519 keys and nothing else, as the transport's identities are: each key
-  signed by the private key above it. lynx never generates a root, an anchor, a leaf or the key of an
-  identity, and never signs a link; it only validates a chain under its predefined format. This
-  repository's own tooling and tests make them with openssl; an implementor is free to use any tool
-  that signs the same bytes.
+  the operator. A chain is a sequence of links, each a statement the key above signs about the key
+  below it — the key, the time it is valid, the roles and groups it holds, and what it may grant in
+  turn —, in the one format lynx predefines from public standards (spec 002); every key and every
+  signature in it is Ed25519, as the transport's identities are. lynx never generates a root, an
+  anchor, a leaf or the key of an identity, and never signs a link; it only validates a chain under its
+  predefined format. This repository's own tooling and tests make them with openssl; an implementor is
+  free to use any tool that signs the same bytes.
 - **The root's key never enters lynx.** lynx holds only the root's public key, the point every chain
   it validates ends at. A chain is validated against the authorities it is given and no other: no
   trust store of the operating system is ever consulted.
-- **Anchors by use.** Below a root, authority is delegated through anchors, one per use; a use
-  accepts only what its anchor signed. Which authorities a node trusts, and how deep below them, is
-  its admission policy's to say (Principle VI): by default, a whitelist group names the authority it
-  trusts and the depth below it.
+- **Delegation is bounded by the chain itself.** Below a root, authority is delegated through
+  anchors, one per use. Only a key whose own link grants it the issuer role signs a link below it,
+  and nothing a key grants — time, roles, groups, depth — exceeds what it holds, so that a member
+  cannot mint members. Which authorities a node trusts, and for what, is its admission policy's to say
+  (Principles VI and XIV).
+- **A link expires.** Every link states the time it is valid from and until; outside that time it
+  grants nothing. Ending a key's or a link's trust before then is a revocation's job.
 - **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
-  the node and nothing else; the key that signs a list entry signs list entries and nothing else.
+  the node and nothing else; the key that signs a network's revocation lists signs those and nothing
+  else.
 - **Keys in memory are wiped.** Every secret lynx holds is zeroed in memory when it ceases to exist.
 - **What lynx cannot protect is said.** A key the application hands lynx is exactly as safe as the
   application keeps it; lynx states this, and never pretends to protect what it does not hold.
 
 **Why:** a root made outside lynx is not weakened by a bug in lynx. One key per purpose limits the
-damage of a leak to one purpose.
+damage of a leak to one purpose. A chain that states its own limits — who may issue, how deep, until
+when — keeps a member from issuing beyond them by construction, not by the operator's discipline: the
+mistake X.509's missing issuer constraints let happen is not possible here.
 
 **From the philosophy** — T2, T3, T8; G3: the root is made with the owner's own tool and held by the
 owner alone, so no one — not even lynx — stands between owners and their networks (T2), and whom to
-trust is theirs to say (T3, G3); one key per purpose keeps a leak from becoming a loss of everything
-(T8).
+trust is theirs to say (T3, G3); one key per purpose, and delegation bounded by the chain, keep a leak
+or a careless issuer from becoming a loss of everything (T8).
 
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
 Every connection is **QUIC whose handshake is mutual TLS 1.3 with raw public keys** ([RFC-7250]):
 each end proves its Ed25519 key. The cipher suite and the key exchange are the default profile's, or
 those the application chose (Principle III; [RFC-8446] §4.2.7, §4.3.2). Every use names its
-application protocol and its version, no session is resumed, no early data is sent, and no server
-name travels in the clear.
+application protocol and its version, no session is resumed, no early data is sent, and neither a
+server name nor a network's name travels in the clear.
 
 - **Identity is the handshake's, and only its.** Who the other end is comes from the key the
   handshake proved, and from nothing else; no protocol running on top carries an identity, proof or
   signature of its own about the sender. There is no clear path and no "debug mode" that opens one.
-  A statement a node signs about itself for the nodes beyond its neighbours to check — its record
-  of locators, a root's announcement of itself — is data about that node, checked against its key; it
-  never tells a receiver who handed it on.
+  A statement signed for nodes beyond the signer's neighbours to check — a member's record of itself,
+  a network's revocation list — is data about its signer or its network, checked against the key that
+  signed it and the chain that key presents; it never tells a receiver who handed it on.
 - **Admission comes before the application.** Right after the handshake, before any application
-  data, each end presents its chain of keys to the other on the connection. Each checks that every
-  link of the other's verifies and that its leaf is the key the handshake proved — a chain grants
-  authority to the proven key, never an identity of its own —, then hands the proven key and the chain
-  to the admission policy the application plugs in, which admits the peer into a group or refuses it,
-  and may revoke it later. The whitelist and the blacklist are the default policy; with no policy, no
-  peer is admitted. A peer that is not admitted is closed before the application learns of it.
+  data, each end presents its chain of keys to the other on the connection, and names the network it
+  asks to be admitted to — inside the encrypted connection, never in the handshake's protocol name,
+  which anyone on the path can read. Each checks that every link of the other's verifies and that its
+  leaf is the key the handshake proved — a chain grants authority to the proven key, never an identity
+  of its own —, then hands the proven key, the chain, the network and which end dialed to the admission
+  policy the application plugs in, which admits the peer into a group or refuses it, and may revoke it
+  later. The revocations and the access rules are the default policy (Principle XIV); with no policy,
+  no peer is admitted. A peer that is not admitted is closed before the application learns of it.
 - **Everything is bounded.** A message has a maximum size, the handshake and silence have deadlines,
   the opening of a connection has a deadline, and the number of connections is capped; what exceeds a
   bound ends the connection ([NIST-800-53] SC-5).
@@ -322,16 +344,21 @@ convert into one another without loss, and each gives back the key's leading bit
 that only the whole key completes.
 
 - An address is a name, never a proof: it is checked against the key the handshake proved, on every
-  connection, and every tunnelled packet's source address must be its sender's proven address.
+  connection, and every tunnelled packet's source address must be its sender's proven address, or lie
+  in the routes the configuration declares behind that sender.
 - An address leads to a key, and never stands for it: the rest of the key comes from the peers a node
-  knows or from a lookup, and a key found is taken only when it gives back the same address.
+  knows or from its network's membership records, and a key found is taken only when it gives back the
+  same address.
+- One key in two networks is the same key in both, and the two can tell: where that matters, a machine
+  takes one identity per network.
 - A key whose first 128 bits are all zero names no node, and is refused wherever a key enters.
 - A peer is dialed by its key ([LIT-IROH]).
 
 **Why:** when the address is derived from the key, no registry assigns addresses, and taking
 another's address takes a key that matches it in every bit the address carries — about 2^113 key
 generations at the least. Carrying the key's own bits, rather than a hash of them, lets a network find
-a key from an address alone, by a lookup among its nodes, as Yggdrasil does.
+a key from an address alone, in the records its members share, and keeps Yggdrasil's own addresses
+one octet away.
 
 **From the philosophy** — T1, T5, T6; G1, G4: an address that comes from the key needs no registry to
 hand it out (T5), gives every machine an address of its own (T6), and carries enough of the key that
@@ -340,27 +367,40 @@ an address alone finds its machine (T1, G1, G4).
 ### VIII. P2P First
 
 A direct path between two peers is always preferred. A relay carries traffic only when no direct
-path can be opened, and then carries only the end-to-end cipher (Principle III). Discovery is a hint:
+path can be opened, and then carries only the end-to-end cipher (Principle III); where the
+configuration names a relay, a connection never waits on the search for a direct path — its first
+packets go through the relay at once, and move to the direct path when it opens. Discovery is a hint:
 it can lead to a connection, never stand in for the proof the handshake gives.
 
-- **No central server is needed.** A node can be found with no server at all — through a public
-  distributed table its own key signs into, or by a lookup among the nodes of its network — and a
-  relay can be any node with a public address. No
-  server of a third party is ever a default: a relay or a lookup service is used only when the
-  configuration names it.
+- **Nothing unwritten connects.** lynx opens no socket, dials no address and accepts no connection
+  the configuration does not name — peers, relays, discovery on the local network and the router's
+  port mapping alike: each stays off until the configuration turns it on. lynx sends no telemetry and
+  asks no one for updates.
+- **No central server, and no public table.** A node is found by the records its network's members
+  share, with no server at all. It tells where it is to its own network and to no one else: it
+  publishes nothing in a public table, and looks no one up in one.
+- **Relays are the owner's.** Rendezvous and relaying are roles a member takes: any member with a
+  public address runs the relay server built into lynx, and the network's owner declares it. A
+  network is meant to run on its owner's own relays; no server of a third party — the transport's
+  operator's public relays among them — is ever a default, an example or a suggestion of lynx's, and
+  any relay is used only when the configuration names it.
 
 **Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it; a
-network that needs one operator's server stops when that server does.
+network that needs one operator's server stops when that server does; and every contact the
+configuration did not ask for tells someone that the node exists, where, and when.
 
-**From the philosophy** — T1, T2, T5, T7; G2, G4, G6: the direct path is the straight line (T7), the
-one with no third party in it (T2) and no server to depend on (T5) — the path by which owners reach
-their own machines (T1), and by which the middleman is retired (G6).
+**From the philosophy** — T1, T2, T3, T5, T7, T8; G2, G4, G6, G7: the direct path is the straight line
+(T7), the one with no third party in it (T2) and no server to depend on (T5) — the path by which owners
+reach their own machines (T1), and by which the middleman is retired (G6); the relays where it cannot
+be direct are the owner's own (T3); and a node that contacts nothing unwritten leaks nothing unasked
+(T8, G7).
 
 ### IX. An Opaque Library, a Typed Protocol
 
 - **`lynx-core` is the library; applications build on it.** Every third-party crate whose use is
   complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the post-quantum and curve
-  implementations, the chain validator — is wrapped inside one module of `lynx-core`, and no public
+  implementations, the chain validator and the decoder of a chain's encoding — is wrapped inside one
+  module of `lynx-core`, and no public
   signature exposes it: replacing it is a change inside `lynx-core` alone.
 - **Every message on the wire is a value of a type declared in `lynx-core`**, with its version; no
   message is assembled by hand.
@@ -437,6 +477,33 @@ one that reacts to the event works at the moment, and only then.
 **From the philosophy** — T7; G5: work only when something happens, and the whole picture at once —
 the simple design, and the one a foundation can be built on without waste.
 
+### XIV. Deny by Default, Allow by Rule
+
+Access is granted only by rules that name identities — a root, an authority and a depth, a group a
+chain grants, a whole key — and, for routed traffic, IP routes; with no rule, nothing connects.
+
+- **Rules only allow.** No rule denies, and the order rules are written in never changes a verdict:
+  the rules given in any number of places are judged as one union.
+- **Revocation lives in admission, and always wins.** A revoked key, or a path that holds a revoked
+  key or link, is refused before any rule is read; narrowing what a member may do is done by issuing it
+  another chain, not by a rule.
+- **Keys are named whole.** A rule names a key by all its bits, never by a prefix that grinding keys
+  could match; a rule that allows any root or anyone says so in words, and the tooling warns of it.
+- **Directions say who opens.** A rule says who may open a tunnel to a node, to whom the node may open
+  one, who may hold the connections that carry the network's records, and which announced relays the
+  node accepts; once a tunnel is open, its packets flow both ways.
+- **Rules stop at layer 3.** They speak of identities and IP addresses, never of protocols or ports:
+  inside a lynx interface a source address is an authenticated identity, so ports are the host
+  firewall's to filter, over addresses lynx has proven.
+
+**Why:** an allow-list is the only list whose mistakes fail closed: a rule forgotten denies, a rule
+mistyped matches nothing. A deny rule forgotten, mistyped or placed in the wrong order lets in whom it
+was written to keep out.
+
+**From the philosophy** — T2, T3, T8; G3, G7: whom a network lets in is its owner's to write (T3, G3),
+judged by mathematics — a chain to a root, a whole key — and not by anyone's database (T2); and what is
+not written stays shut, the strictest default security asks (T8, G7).
+
 ## Hard Rules
 
 They admit no exception, and every plan is checked against each one.
@@ -498,6 +565,10 @@ They admit no exception, and every plan is checked against each one.
     named volume. Every image pulled from a registry names its registry and a version.
 23. **Every build is incremental, in a container as on the host.** A build with nothing changed ends in
     seconds, and a change rebuilds only what depends on it.
+24. **Nothing unwritten connects** (Principle VIII). No default contacts a peer, a relay, the local
+    network or the router; each is reached only when the configuration names it. There is no public
+    table.
+25. **Rules only allow** (Principle XIV). There is no deny rule, and with no rule nothing connects.
 
 ## Development Workflow
 
@@ -606,4 +677,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 5.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-02
+**Version**: 6.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16

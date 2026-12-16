@@ -16,6 +16,8 @@
 
 🧭 The prefix is `fd`, the Unique Local range, unless the configuration names another octet (FR-012): `02` gives Yggdrasil's own addresses, and other octets keep networks apart. An octet whose /8 the Internet already gives a meaning to — `00`, `01`, `20` to `3f`, `fe`, `ff` — is refused, since routing it into a tunnel would take addresses from the host.
 
+🔗 One key in two networks is the same key in both. Whatever octet each network uses, the handshake shows both the same public key, so the two can tell it is one machine; where that matters, a machine takes one identity per network. Hashing the network's root into the address would hide nothing — the key is still in the handshake — and would lose Yggdrasil's addresses and the partial key; what keeps two networks apart on one host is a prefix octet each.
+
 🚫 A key whose first 128 bits are zero names no node: its count would not fit in seven bits. Nobody can hold its private key, so it can only arrive as text or in a link, where it is refused (FR-013); it is still given a name, the count taken as 127, so that an error can name it, and that name's partial key never matches it.
 
 🪪 A public key reads from 64 hexadecimal digits too, refusing a point Ed25519 does not accept or one of small order; and it checks a signature strictly, refusing a non-canonical one, for the links of a chain ([chain.md](chain.md)).

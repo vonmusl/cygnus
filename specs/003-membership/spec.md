@@ -1,40 +1,91 @@
-# Specification: Membership
+# Specification: Membership and Access
 
 **Domain**: `003-membership`
 
 ## Purpose and Scope
 
 Who may connect is decided by the admission policy the application plugs in (`specs/004-transport`).
-lynx ships one, its default, made of two plain lists the application gives: a **whitelist** of
-groups, each an authority and a depth below it, and a **blacklist** of keys. A peer is admitted into
-the first group its proven chain fits, and refused when any key on its proven path is blocked. Both
-lists can change while connections are open, and every open connection is judged again at once. lynx
-only holds and enforces the lists: sourcing them, and sourcing them securely, is the application's job.
+lynx ships its default, made of two parts. The **revocations** come first and always win: a blacklist
+of keys and link identifiers, fed by the application and by the network's **revocation lists**, which
+a key the network's root granted the role `lists` signs. Then the **access rules**, which only allow:
+each names, through a selector over the proven chain, who may hold the links that carry the network's
+records, who may open a tunnel to the node, to whom the node may open one, and which announced relays
+it accepts; with no rule, nothing connects. Rules speak of identities and IP addresses only — ports
+and protocols are the host firewall's. Revocations and rules can change while connections are open,
+and every open connection is judged again at once. lynx also offers, as a policy of its own, the
+**whitelist** of groups — an authority and a depth each — a peer is admitted into the first of.
 
-**In scope**: the whitelist and its groups; the blacklist; judging a proven peer against both; judging
-open connections again when either changes.
+**In scope**: the whitelist and its groups; the blacklist; the revocation lists, their bytes and their
+check; the access rules — directions, selectors, qualifiers —; the default policy that joins the
+revocations and the rules; judging open connections again when any of them changes.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the handshake that proves a peer and
-the closing of a connection (`specs/004-transport`); how the lists are given (`specs/005-configuration`);
-where the lists come from, how they are signed, carried or stored — the application's (constitution,
-Principle I).
+the closing of a connection (`specs/004-transport`); how the lists and rules are given
+(`specs/005-configuration`, and `specs/014-vpn` for the files an operator writes); carrying revocation
+lists among a network's members (`specs/007-lookup`); filtering by port or protocol, which belongs to
+the host's firewall.
 
 ## Normative References
 
 | ID | What it governs in this domain |
 |---|---|
 | `NIST-800-53` | Account and access management, error handling |
+| `RFC-9052` | The COSE_Sign1 envelope of a revocation list |
+| `RFC-8949` | The CBOR encoding of a revocation list |
+| `RFC-8032` | The Ed25519 signature of a revocation list |
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - A peer belongs to the first group its chain fits (Priority: P1)
+### User Story 1 - A private network in three rules (Priority: P1)
 
-An application declares groups — for example the regular nodes under an anchor, the administrators
-under their own root, the relays under theirs — and lynx admits a peer into the first group whose
-authority its chain reaches within the group's depth.
+An operator names the network's root and writes three rules: its members may hold the network's
+links, open a tunnel to this node, and be dialed by it. Members of the root connect; anyone else is
+refused, and with no rule at all, no one connects.
 
-**Why this priority**: groups are how an application tells a node from an administrator from a relay,
-by signatures alone.
+**Why this priority**: deny by default, allow by rule, is the access model of every lynx network.
+
+**Independent Test**: give a node the three rules over a root; connect a member of the root and a
+stranger with a chain to another root; see the member admitted and the stranger refused with code 1;
+remove every rule and see the member refused too.
+
+**Acceptance Scenarios**:
+
+1. **Given** a rule allowing incoming tunnels from a root, **When** a member of that root dials,
+   **Then** it is admitted
+2. **Given** no rule for outgoing tunnels, **When** the node dials a member, **Then** the node refuses
+   the connection itself, with code 1
+3. **Given** no rule at all, **When** any peer dials, **Then** it is refused
+
+---
+
+### User Story 2 - Revoking a key or a link ends it everywhere, at once (Priority: P1)
+
+The network's list key signs a revocation list naming a node's key, or the identifier of an anchor's
+link; every open connection whose proven path holds it is closed with the reason, and every new one is
+refused, whatever the rules allow.
+
+**Why this priority**: revocation that waits for a reconnection is no revocation, and a rule must never
+outweigh it.
+
+**Independent Test**: connect two peers issued by one anchor; hand the node a revocation list naming
+the anchor's link; see both connections closed as revoked, and a new dial refused with code 2.
+
+**Acceptance Scenarios**:
+
+1. **Given** open connections, **When** a valid revocation list names a key or link on a peer's proven
+   path, **Then** that connection is closed at once and reported as revoked
+2. **Given** a revocation list whose signature does not verify, or that a key without the role `lists`
+   signed, **When** it is handed to the node, **Then** nothing changes
+3. **Given** a revocation list older than the one held, **When** it arrives, **Then** it is ignored
+
+---
+
+### User Story 3 - The whitelist still sorts peers into groups (Priority: P2)
+
+An application that prefers ordered groups plugs in the whitelist and the blacklist: a peer is
+admitted into the first group whose authority its chain reaches within the group's depth.
+
+**Why this priority**: an application may want groups by authority and depth rather than rules.
 
 **Independent Test**: declare three groups; connect a peer of each; see each admitted into its own,
 and a peer of no group refused.
@@ -43,32 +94,18 @@ and a peer of no group refused.
 
 1. **Given** a whitelist of groups, **When** a peer's chain fits the second group and not the first,
    **Then** it is admitted into the second
-2. **Given** a peer whose chain fits no group, **When** it connects, **Then** it is refused
-
----
-
-### User Story 2 - Blocking a key blocks everything under it, at once (Priority: P1)
-
-The application adds a node's key, or an anchor's, to the blacklist; every open connection whose
-proven path holds that key is closed with the reason, and every new one is refused.
-
-**Why this priority**: revocation that waits for a reconnection is no revocation.
-
-**Independent Test**: connect two peers issued by one anchor; block the anchor; see both connections
-closed as revoked, and a new dial refused.
-
-**Acceptance Scenarios**:
-
-1. **Given** open connections, **When** the blacklist gains a key on a peer's proven path, **Then** that
-   connection is closed at once and reported as revoked
 2. **Given** an open connection, **When** the whitelist changes so the peer fits another group, **Then**
    the application is told the peer's new group
 
 ### Edge Cases
 
-- A peer that fits a group but holds a blocked key on its path is refused: the blacklist always wins.
-- An empty whitelist admits no one.
-- A key on the blacklist that is on no open connection's path changes nothing until such a peer dials.
+- A peer that a rule allows but whose path holds a revoked key or link is refused: revocation always
+  wins.
+- An empty set of rules admits no one; so does an empty whitelist.
+- A rule that names a root no chain reaches never matches; one that allows any root or anyone matches
+  widely, and the tooling that writes rules warns of it (`specs/014-vpn`).
+- A revoked key that is on no open connection's path changes nothing until such a peer dials.
+- A connection allowed only over a direct path is judged again when its path moves to a relay.
 
 ## Requirements *(mandatory)*
 
@@ -86,10 +123,10 @@ closed as revoked, and a new dial refused.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/lynx-core/src/lists/mod.rs`, `crates/lynx-core/src/transport/mod.rs`
   - **Test**: `crates/lynx-core/src/lists/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
-- **FR-004** `[implemented]` — The system MUST NOT check, sign or order the lists it is given: the whitelist and the blacklist are taken as the application hands them, and their provenance is the application's to secure.
+- **FR-004** `[pending]` — The system MUST NOT sign or order the lists and rules it is given: the whitelist, the blacklist and the access rules are taken as the application hands them, and their provenance is the application's to secure; but an entry of a revocation list is taken only once the list verifies as FR-010 says.
   - **Standard**: —
-  - **Code**: `crates/lynx-core/src/lists/mod.rs`
-  - **Test**: no test
+  - **Code**: —
+  - **Test**: —
 - **FR-005** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — judge, change —, the peer and the reason, with the cause underneath.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/lynx-core/src/lists/mod.rs`
@@ -98,25 +135,114 @@ closed as revoked, and a new dial refused.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/lists/mod.rs`
   - **Test**: `crates/lynx-core/src/lists/tests.rs`
+- **FR-007** `[pending]` — The system MUST offer access rules as an admission policy: each rule allows, for one direction (FR-008), the candidates its selector matches (FR-009), under its qualifiers when it has any (FR-011); a candidate is admitted when any rule allows it, into the first group its leaf's link grants, or into none when it grants none; and refused with code 1 when no rule does. No rule denies, the order of the rules never changes a verdict, the rules given from any number of places are judged as one union, and with no rule no one is admitted.
+  - **Standard**: [NIST-800-53] AC-3 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-008** `[pending]` — The system MUST judge a candidate only by the rules of the direction its use and side name, as the table *Directions* says — `control` for a connection of the members' protocol, which carries the network's records and revocation lists, on either side; `in` for the application's connection on the accepting side; `out` for the application's connection on the dialing side —; and offer the direction `relay` to the judgement of which announced relays the node accepts (`specs/013-relays`). A rule of one direction never allows another.
+  - **Standard**: [NIST-800-53] AC-4 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-009** `[pending]` — The system MUST match candidates by the selectors of the table *Selectors*, each naming a key by all its 32 bytes and never by a prefix, and match a set of selectors when any one of them matches.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-010** `[pending]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list* — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`) and whose leaf's link grants the role `lists`; refuse a list for another network, one that does not verify, or one whose sequence is not newer than the list held; add its keys and link identifiers to the revocations, the newer list replacing the older whole; and judge every open connection again at once, as FR-012 says.
+  - **Standard**: [RFC-9052] §4.4 · [RFC-8032] §5.1.7 · [NIST-800-53] AC-2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-011** `[pending]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, and judge a connection again when its path or its outer address changes.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-012** `[pending]` — The system MUST accept rules and revocations changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer allowed, as revoked, giving the application the typed reason; and publish every change of verdict as an event when it happens.
+  - **Standard**: [NIST-800-53] AC-2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-013** `[pending]` — The system MUST judge only by identities — keys, the chains that reach them, the roles and groups those grant — and by IP addresses: no rule names a protocol or a port.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-014** `[pending]` — The system MUST offer the revocations and the access rules together as its default admission policy: refuse with code 2 a candidate whose proven path holds a revoked key — its own, or one that signed on its path — or a revoked link identifier, before any rule is read; then judge it by the rules, as FR-007 says; and revoke the peer of an open connection as FR-012 says.
+  - **Standard**: [NIST-800-53] AC-2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+
+### Directions
+
+| Direction | What it allows | The connection it judges |
+|---|---|---|
+| `control` | The peer may hold a connection of the members' protocol with the node, carrying the network's records and revocation lists | A connection of the members' protocol (`specs/007-lookup`), on either side |
+| `in` | The peer may open a tunnel to the node | The application's connection, on the accepting side |
+| `out` | The node may open a tunnel to the peer | The application's connection, on the dialing side |
+| `relay` | The node accepts to go through a relay the network announces | No connection: the relay client's choice (`specs/013-relays`) |
+
+Once a tunnel is open, its packets flow both ways; to stop a peer from opening connections of its own
+inside a tunnel the node opened, the host's firewall drops what is new on the interface.
+
+### Selectors
+
+| Selector | Matches a candidate when |
+|---|---|
+| `root:K` | Its chain validates to `K`, within what every issuer on the path may grant (`specs/002-chains`) |
+| `authority:K depth n` | Its chain reaches `K` within `n` links |
+| `group:G` | Its leaf's link grants the group `G`, from an issuer allowed to grant it |
+| `key:K` | Its proven key is `K` |
+| `any-root` | Its chain validates to any root a network of the node declares |
+| `anyone` | Any proven key, with a chain or without one |
+
+### Qualifiers
+
+| Qualifier | Matches when |
+|---|---|
+| `via direct` | The connection's path is direct now |
+| `via relay` | The connection's path goes through a relay now |
+| `underlay C` | The peer's outer IP address lies in the network `C` |
+
+### The bytes of a revocation list
+
+| Part | Bytes |
+|---|---|
+| List | a COSE_Sign1 message as a link's (`specs/002-chains`), its protected header's type the text `lynx-revocations-v1` |
+| Network | the claim `lx-network`: the network's root key, 32 bytes |
+| Sequence | the claim `lx-sequence`: an unsigned integer that only grows; a newer list replaces the older whole |
+| Made | the claim `6`: the time the list was made, in seconds since 1970 in UTC |
+| Revoked keys | the claim `lx-keys`: a list of Ed25519 public keys, 32 bytes each |
+| Revoked links | the claim `lx-links`: a list of link identifiers, 16 bytes each |
+| Signer's chain | the claim `lx-chain`: the chain of the key that signs the list, to the network's root, its leaf's link granting the role `lists` |
+| Bounds | at most 1 024 entries in all; at most 40 KiB |
 
 ### Key Entities
 
-- **Group**: an authority's public key, a depth and a name; what a peer is admitted as.
+- **Group**: an authority's public key, a depth and a name; what the whitelist admits a peer as.
 - **Whitelist**: the ordered groups; a peer takes the first it fits.
-- **Blacklist**: the plain list of blocked Ed25519 public keys.
+- **Blacklist**: the keys and link identifiers revoked, from the application and from revocation lists.
+- **Revocation list**: a network's signed list of revoked keys and links, with a sequence that grows.
+- **Access rule**: a direction, a selector and optional qualifiers; it only allows.
+- **Selector**: what a rule matches in a candidate's proven chain or key.
+- **Qualifier**: a condition on a connection's path or its peer's outer address.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: A blocked key closes every open connection whose path holds it in under one second, on
+- **SC-001**: A revoked key closes every open connection whose path holds it in under one second, on
   a node with 64 connections.
 - **SC-002**: Every peer of the tests is admitted into exactly the group its chain fits first, or
   refused, in 100% of the cases.
+- **SC-003**: Every candidate of the tests is allowed or refused exactly as the tables *Directions*,
+  *Selectors* and *Qualifiers* say, whatever the order its rules are given in.
+- **SC-004**: A change of rules closes, in under one second, every open connection it no longer
+  allows, on a node with 64 connections.
 
 ## Assumptions
 
-- The application sources both lists, and secures how it does so; lynx enforces what it is given.
+- The application sources the whitelist, the blacklist and the rules, and secures how it does so;
+  lynx enforces what it is given.
+- A network's revocation lists reach its members through the replication (`specs/007-lookup`) or from the
+  application; lynx checks each one, wherever it came from.
+- Allowing a peer opens every port of the node to it; filtering by port is the host firewall's, over
+  the addresses lynx has proven.
 
 ## Related Documentation
 

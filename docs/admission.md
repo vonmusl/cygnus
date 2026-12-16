@@ -17,3 +17,5 @@
 📋 **The default.** The whitelist and the blacklist ([membership.md](membership.md)) are lynx's default policy: they refuse with code 1 a chain that fits no group and with code 2 a path that holds a blocked key, and revoke or regroup open connections whenever the lists change. `lynx-vpn` uses them by default; any application may plug in another scheme over the chains instead — lynx-core is a meta-protocol here, not a closed program (constitution, Principle I).
 
 🔢 **Codes on the wire.** A policy's code `c` closes the connection with `2^32 + 0x1_0000 + c`, above every code an application closes with and past the endpoint's own: a leaf that is not the proven key (`2^32 + 3`), a garbled admission or a chain whose links do not verify (`+ 5`), a late one (`+ 6`), a revocation (`+ 7`).
+
+> 🚧 **Specified, not built yet.** Spec 004 now asks for the network a peer asks to be admitted to — named by its root key inside the admission message, never in the protocol name — and the side, dialing or accepting, in the candidate (FR-004, FR-009, FR-028); the default policy becomes the revocations and the access rules of spec 003. This document describes the code as it stands.

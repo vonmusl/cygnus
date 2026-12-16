@@ -158,6 +158,9 @@ display and debug, and see no key bytes.
   admission always checks the key (`specs/004-transport`).
 - A key with many leading zero bits carries more of itself in its names, and is harder to share an
   address with: each leading zero bit doubles the work.
+- One key in two networks is the same key in both: whatever prefix octet each network uses, the
+  handshake shows both the same public key, so the two networks can tell it is one node. A node that
+  must not be linked across networks takes one identity per network.
 
 ## Requirements *(mandatory)*
 

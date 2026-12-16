@@ -20,7 +20,9 @@
 
 ## 💡 About
 
-🌐 lynx is a peer-to-peer VPN. Every machine gets an IPv6 address that nobody hands out — it comes from the machine's own key — and any machine can reach any other, wherever both happen to be: behind a home router, on a phone network, across an ocean. The connection goes straight from one end to the other, encrypted end to end, and only after both ends have proved who they are. No account. No subscription. No company in the path.
+🌐 lynx is a peer-to-peer VPN for private networks. Every machine gets an IPv6 address that nobody hands out — it comes from the machine's own key — and reaches the others of its network wherever they happen to be: behind a home router, on a phone network, across an ocean. The connection goes straight from one end to the other, encrypted end to end, and only after both ends have proved who they are. No account. No subscription. No company in the path.
+
+🔐 Access control sits at the centre, coordination at the edges. Each network has an owner, who holds its root key and writes who may reach whom; nothing gets in that a rule doesn't name, and there is no coordination server to ask, to rent or to lose. Where two machines can't reach each other directly, they go through the owner's own relays — never someone else's. Post-quantum by default, too.
 
 🔑 You don't ask a server for permission to reach your own computer. You dial its key, and you're there.
 
@@ -40,7 +42,7 @@
 
 🐃 **T4 · Free as in freedom.** GNU taught a generation that software should be free as in free speech, not as in free beer: you can run it, study it, change it and share it, and nobody gets to take that back. lynx is free software in exactly that sense, and the license keeps it so. And you are free to leave: there is no account to close, because there never was one.
 
-🌳 **T5 · No center, no hierarchy.** Yggdrasil asked a question the internet stopped asking a long time ago: why should routing need a center at all? Today's networks are hierarchical, configured by hand, and lean on central authorities to scale. Yggdrasil's answer is a global mesh with no built-in point of centralisation, where every node mints its own identity instead of waiting for an authority to assign it an address, where a failed link heals around itself, and which aims at nothing less than the scale of the internet. It is one of the boldest ideas in networking. No registry, no gatekeeper, no central point to fail, leak or be switched off — that's the spirit lynx is built in.
+🌳 **T5 · No center, no hierarchy.** Yggdrasil asked a question the internet stopped asking a long time ago: why should routing need a center at all? Today's networks are hierarchical, configured by hand, and lean on central authorities to scale. Yggdrasil's answer is a global mesh with no built-in point of centralisation, where every node mints its own identity instead of waiting for an authority to assign it an address, where a failed link heals around itself, and which aims at nothing less than the scale of the internet. It is one of the boldest ideas in networking. No registry, no gatekeeper but the network's own owner, no central point to fail, leak or be switched off, no server to ask — that's the spirit lynx is built in. What lynx doesn't take is the one global mesh: Yggdrasil already serves the open, public network, and few of us need one. lynx's networks are many and private, each its owner's, sized to them, every member minting its own identity all the same.
 
 🔢 **T6 · Every machine its own address.** I think IPv6 is how the internet was always meant to work: an address space so vast that every machine can have its own, forever, and talk to any other end to end. NAT was a patch for running out of IPv4 addresses, and it broke that promise — it's why your computer at home can't simply be reached, and why whole products exist only to tunnel around it. Yggdrasil showed what happens when you take IPv6 seriously: give every node a stable address that comes from its own key, and ordinary applications work across the mesh unmodified.
 
@@ -54,19 +56,19 @@
 
 🎯 From those beliefs come lynx's goals: what it sets out to do, and why it's worth building at all. Each one names the beliefs that call for it; the constitution states them as goals G1 to G7.
 
-🔗 **G1 · Every machine, one address away.** A stable IPv6 address from each machine's own key, through which any machine reaches any other, wherever both are. *Because of T1, T5, T6.*
+🔗 **G1 · Every machine, one address away.** A stable IPv6 address from each machine's own key, through which a machine reaches any other its network allows, wherever both are. *Because of T1, T5, T6.*
 
 ⚡ **G2 · Straight to the other end.** Connections go directly between two machines, encrypted end to end, with no server needed; where a relay is needed, it carries ciphertext and nothing else. This is where lynx takes another road from Yggdrasil: Yggdrasil carries packets through the mesh itself, multi-hop by design, which lets it reach places the internet doesn't; lynx's overlay only *finds* a machine, then gets out of the way, and your packets take the straight line, over QUIC, direct first. Same addresses, same freedom, a shorter road. *Because of T1, T2, T7, T8.*
 
-📜 **G3 · Networks their owners run.** Machines get in by a chain of keys to the owner's root, judged by a policy the owner chooses, and can be thrown out at any moment — no password to guess, nothing to brute-force. *Because of T2, T3, T8.*
+📜 **G3 · Networks their owners run.** Machines get in by a chain of keys to the owner's root, judged by a policy the owner chooses — by default, rules that allow only what they name —, and can be thrown out at any moment — no password to guess, nothing to brute-force. The relays are the owner's too. *Because of T2, T3, T8.*
 
-🔍 **G4 · Found by address alone.** Any machine of a network is found from its address, across a mesh of any size, with no center to ask. *Because of T1, T5, T6.*
+🔍 **G4 · Found by address alone.** Any member of a network is found from its address, by what its members tell each other, signed, with no server to ask — up to the size its owner runs, every bound written down. *Because of T1, T5, T6.*
 
 🧱 **G5 · A foundation, not a product.** `lynx-core` is a library of mechanisms with pluggable policies — a meta-protocol, free software, for anyone to build what they need on. The VPN is one composition of it. *Because of T4, T7.*
 
 🖥️ **G6 · The middleman retired.** Take remote desktop: to reach a computer you most likely own — the one under your desk — tools like TeamViewer start every session at their own servers, relay it through them whenever a direct path fails, and keep the whole thing under their license and their terms. A middleman for a conversation between two of your machines, and you pay for the privilege. Or take storage: Google and Apple rent you back your own photos and your own calendar — a monthly fee for a slice of their disks, a year of which costs about what a disk of the same size would — while your private life sits on their computers, under their rules, because we've been told that's the only way to have it everywhere. It isn't. A disk at home, one address away from your phone over a direct and encrypted connection, is faster, cheaper, and yours. None of this needs new technology: public keys, QUIC, hole punching and a spare machine at home have been around for years; they were just never put in order for *you*. Once every machine you own is one address away, half of what we call "the cloud" stops looking like a necessity and starts looking like a joke — a computer you rent, when you already have one. This is not a crusade against anyone. It's a different way to network, one that hands the advantage to the side of the table that usually doesn't have it, and I think a better one. *Because of T1, T2, T3.*
 
-🛡️ **G7 · Secure and private by default.** The strongest cryptography, the least metadata, every limit written down; every connection mutually authenticated, every network a mesh of any size with no central point to fail, leak or be switched off. That's worth having anywhere — a home lab, an office, a team spread over three continents, a tactical network in the field. *Because of T8.*
+🛡️ **G7 · Secure and private by default.** The strongest cryptography, the least metadata, every limit written down; every connection mutually authenticated, nothing contacted that the configuration doesn't name, every network its owner's with no central point to fail, leak or be switched off. That's worth having anywhere — a home lab, an office, a team spread over three continents, a tactical network in the field. *Because of T8.*
 
 ---
 
@@ -78,7 +80,7 @@
 |---|---|---|
 | Philosophy | this README, and the constitution's tenets T1–T8 | — |
 | Goals | the constitution's goals G1–G7 | the tenets each one names |
-| Principles | the constitution's principles I–XIII, and its hard rules | the tenets and goals each one names, with its reasoning |
+| Principles | the constitution's principles I–XIV, and its hard rules | the tenets and goals each one names, with its reasoning |
 | Specifications | `specs/`, one domain each | the principles |
 | Code | `crates/`, `scripts/`, `tests/` | the specifications, requirement by requirement |
 
@@ -96,13 +98,17 @@
 
 🪪 **Your address is your key.** A machine's identity is an Ed25519 key, and its names carry the key's own leading bits, derived exactly the way Yggdrasil derives its addresses: a 120-bit identifier, an IPv6 address — the Unique Local prefix `fd00::/8` by default, or any octet you choose —, a /64 subnet for whatever lives behind it, and a UUID. No registry hands addresses out, and nobody takes yours without your key: faking one means making a key that matches it in 113 bits or more, and every connection checks the address against the key the handshake proved, and every packet's source against its sender.
 
-📜 **You decide who's in.** Each network has a root key, made by you with any tool you like — lynx never makes keys or signs anything for you. A machine presents a chain of Ed25519 keys, each signed by the one above it, up to your root; lynx checks every link, and then hands it to *your* admission policy. The default one is a whitelist of groups and a blacklist that can throw out a machine, or a whole branch of them, while it's connected. Want a different scheme? Plug it in: `lynx-core` is a meta-protocol, and the VPN is just one way to compose it.
+📜 **You decide who's in.** Each network has a root key, made by you with any tool you like — lynx never makes keys or signs anything for you. A machine presents a chain of links up to your root, each a small signed statement in standard COSE form: this key, valid until then, holding these roles and groups, allowed to grant this much below it. Only a key you made an issuer can sign members, and nothing it grants goes beyond what it holds — so a member can't mint members, by construction. lynx checks every link, then hands the machine to *your* admission policy.
 
-🛰️ **Direct first, no server required.** Machines talk to each other directly over UDP. A machine can publish where it is in the public Mainline distributed table, under a record its own key signs, so another can find it knowing nothing but its key; it asks its router to open a port, too. Relays are coming, and they'll carry ciphertext and nothing else: a relay never reads what passes through it.
+🚦 **Nothing gets in unless you say so.** The default policy is a handful of rules that only allow: `allow in from` your root, `allow out to` it, `allow control from` it — and with no rule, nothing connects. Revocation comes first and always wins: a revocation list your network's list key signs throws out a machine, or a whole branch, while it's connected. Rules speak of identities and addresses, never ports; inside the tunnel an address *is* a proven key, so your host firewall does ports better than lynx ever could. Want a different scheme? Plug it in: `lynx-core` is a meta-protocol, and the VPN is just one way to compose it.
 
-🔍 **An address finds its machine.** No address can hold a whole key, so lynx finds the rest the way Yggdrasil does: each machine keeps a few links to others in its network, the links grow into a tree rooted at the lowest key, and every tree link carries a filter of the subnets behind it. A lookup follows only the links whose filter matches; the machine it names answers with its locators under its own signature; the one that asked checks the key against the address — and dials it directly. The links carry lookups and nothing else. Your traffic never takes the scenic route.
+🛰️ **Direct first, and nothing unwritten.** Machines talk to each other directly over UDP. lynx contacts nothing your configuration doesn't name — no router port mapping, no local-network broadcast, no relay, no telemetry — until you turn it on. And there's no public table to turn on: your machines tell where they are to your network, and to no one else. Where no direct path opens, traffic goes through *your* relays: any member with a public address can run the relay built into lynx, and its rules say whom it serves. The first packet goes through the relay at once while the direct path is punched beside it; a relay carries ciphertext and nothing else. n0's public relays are never a default, and never needed.
 
-🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every lynx connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a global mesh looks like. lynx adds what neither has on its own: networks that belong to whoever holds their root.
+🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `lynx-core` judges every record and never depends on how it travels; `lynx-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregor](https://github.com/vonmusl/egregor), lynx's siblings, on connections lynx admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
+
+> 🚧 The rules, the new chain format, the members' records, relays and the VPN itself are specified and being built; today's code still has the whitelist, 128-byte links, a Yggdrasil-style lookup tree, and the Mainline table, which is on its way out. `mise run spec-status` lists exactly what's left.
+
+🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every lynx connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a network with no center looks like. lynx adds what neither has on its own: networks that belong to whoever holds their root, with access control by chains and rules and no coordination server anywhere.
 
 ---
 
@@ -110,8 +116,8 @@
 
 | Crate | What it is |
 |---|---|
-| `lynx-core` | The library: identity, chains of keys, admission as a pluggable policy with the whitelist and the blacklist as its default, the transport on iroh, and the lookup among machines |
-| `lynx-vpn` | The VPN, built as the binary `lynx`: the tunnel device, routing between addresses and peers, and the command line |
+| `lynx-core` | The library: identity, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records, and relays |
+| `lynx-vpn` | The VPN, built as the binary `lynx`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregor |
 
 ---
 
@@ -127,7 +133,7 @@
 
 ## 🚧 Status
 
-🌱 lynx is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, the transport on iroh, and the lookup among machines. The VPN itself — the tunnel device and the `lynx` command — comes next, after a round of metadata privacy and self-hosted relays. Don't run your life on it yet. Do keep an eye on it.
+🌱 lynx is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, the transport on iroh, and a lookup among machines. A design review then reshaped what comes next, and it is all written down in `specs/`: nothing contacted unless configured, chains with roles and expiry, allow-only rules, members' records in place of the lookup tree, the owner's own relays, and the VPN itself — the `lynx` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
 
 ---
 

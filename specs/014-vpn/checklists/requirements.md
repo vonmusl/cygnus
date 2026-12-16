@@ -1,0 +1,45 @@
+# Specification Quality Checklist: VPN
+
+**Purpose**: Validate specification completeness and quality before proceeding to planning
+**Feature**: [spec.md](../spec.md)
+
+## Content Quality
+
+- [x] No implementation details (languages, frameworks, APIs) — beyond the declared exceptions below
+- [x] Focused on user value and business needs
+- [x] Written for non-technical stakeholders, as far as a transfer layer allows
+- [x] All mandatory sections completed
+
+## Requirement Completeness
+
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
+- [x] Success criteria are measurable
+- [x] Success criteria are technology-agnostic (no implementation details)
+- [x] All acceptance scenarios are defined
+- [x] Edge cases are identified
+- [x] Scope is clearly bounded
+- [x] Dependencies and assumptions identified
+
+## Feature Readiness
+
+- [x] All functional requirements have clear acceptance criteria
+- [x] User scenarios cover primary flows
+- [x] Feature meets measurable outcomes defined in Success Criteria
+- [x] No implementation details leak into specification
+
+## Declared exceptions — where technology is named, and why
+
+The constitution lets a specification name technology only where the name is the rule. This list is
+meant to shrink.
+
+- The command `lynx`, its subcommands and the grammar (FR-001 to FR-010, the tables *Commands* and *Grammar*): the words a person types
+- PKCS #8, DER and PEM (FR-004): the key files openssl writes and lynx reads
+- The tunnel device, IPv6, ICMPv6 Packet Too Big and Destination Unreachable, TCP's maximum segment size, QUIC datagrams, UDP (FR-014 to FR-018, FR-022): the packets that cross the host's boundary and the answers the standards fix
+- Multicast DNS (FR-024, the grammar's `mdns`): the protocol of finding peers on the local network
+- merkv and egregor (FR-026, FR-027, SC-006, SC-007): the replicated store and the overlay whose protocols cross the boundary between members
+- The MTU of 1 280 bytes and the limits (FR-014, the table *Limits*): IPv6's minimum link MTU and the bounds of the tunnel
+
+## Notes
+
+- Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`

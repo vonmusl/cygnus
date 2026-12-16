@@ -9,12 +9,14 @@ structures that lynx declares. This domain says what those structures hold, how 
 and how lynx reads them from TOML text — the format it suggests for configuration kept in files —
 without ever opening a file itself.
 
-**In scope**: the configuration structures — endpoint options, credentials, whitelist, blacklist —;
-their validation; the TOML reader; secrets inside configuration.
+**In scope**: the configuration structures — endpoint options, credentials, access rules, whitelist,
+blacklist —; their defaults, which contact nothing unasked; their validation; the TOML reader; secrets
+inside configuration.
 
 **Out of scope**: where configuration is kept, whether it is encrypted at rest, and how it reaches the
-application — the application's decisions (constitution, Principle I); what each option does
-(`specs/001-keys-and-identity` to `specs/004-transport`).
+application — the application's decisions (constitution, Principle I), and the files and grammar
+`lynx-vpn` reads (`specs/014-vpn`); what each option does (`specs/001-keys-and-identity` to
+`specs/013-relays`).
 
 ## Normative References
 
@@ -65,14 +67,16 @@ in code.
 
 ### Edge Cases
 
-- The identity key is given as PEM text inside the configuration, keys and links as hexadecimal text; lynx never reads a path.
+- The identity key is given as PEM text inside the configuration, keys as hexadecimal text and the
+  chain as its text armour; lynx never reads a path.
+- A configuration with no access rule is valid, and admits no one.
 - A configuration that cannot be read is refused whole: no part of it is used and nothing is guessed.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — lynx's or the application's own — and the group number of lynx's own hybrid, whether to publish in and look up the public table, whether to ask the router for a port mapping, the prefix octet of addresses), the lookup's options (whether the node takes part in the lookup among nodes, the peers it links to — each a key, with the locators to dial it at when known —, the cap of its links, the deadline of a lookup), the credentials (the identity key and its chain), the whitelist and the blacklist — that an application can build in code and hand to lynx.
+- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — lynx's or the application's own — and the group number of lynx's own hybrid, the network the endpoint asks to be admitted to — its root key —, which ways of being found it uses — its members' records, the peers it names, the local network —, whether to ask the router for a port mapping, the relays it is found at and those it may reach others through (`specs/013-relays`), the prefix octet of addresses), whether the endpoint serves the members' protocol (`specs/007-lookup`), the credentials (the identity key and its chain), the access rules, the whitelist and the blacklist — that an application can build in code and hand to lynx.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
@@ -80,11 +84,11 @@ in code.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
-- **FR-003** `[implemented]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM, for the servers the backend's standard lists less AES-128-GCM, the post-quantum key exchange first, the hybrid's group number 0xFE31, the public table and the port mapping both on, the prefix octet `fd`, the lookup on with no peer named, at most 32 links and a 5 s deadline —, documented with the option and overridable by the application; and require only what has no safe default: the identity key, its chain and the whitelist.
+- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM, for the servers the backend's standard lists less AES-128-GCM, the post-quantum key exchange first, the hybrid's group number 0xFE31, the prefix octet `fd` —, documented with the option and overridable by the application; leave off by default everything that contacts another host unasked — the local network, the port mapping, the members' protocol, every relay (`specs/004-transport`, FR-035) —; take the revocations and the access rules as the default admission policy, with no rule given, so that nothing is admitted until a rule allows it; and require only what has no safe default: the identity key and its chain.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/tls/mod.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
-- **FR-004** `[implemented]` — The system MUST parse TOML text the application gives into the configuration structures, with the identity key as PEM text and keys and links as hexadecimal text inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
+- **FR-004** `[pending]` — The system MUST parse TOML text the application gives into the configuration structures, with the identity key as PEM text, keys as hexadecimal text and the chain as its text armour (`specs/002-chains`) inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
   - **Standard**: [RFC-7468] §2 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
@@ -99,8 +103,11 @@ in code.
 
 ### Key Entities
 
-- **Configuration**: the endpoint's options, the credentials, the whitelist and the blacklist.
-- **Options**: the endpoint's address, protocol, versions, limits, deadlines and intervals, the prefix octet of addresses, and the lookup's peers, cap of links and deadline.
+- **Configuration**: the endpoint's options, the credentials, the access rules, the whitelist and the
+  blacklist.
+- **Options**: the endpoint's address, protocol, versions, limits, deadlines and intervals, the
+  network it asks for, how it is found, its relays, the prefix octet of addresses, and whether it
+  serves the members' protocol.
 
 ## Success Criteria *(mandatory)*
 
