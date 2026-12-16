@@ -61,10 +61,7 @@
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
 | `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
 | `RFC-6762` | RFC 6762 — *Multicast DNS* | 2013 | Finding the peers of a network on the local network, when the configuration turns it on | free (IETF) | `RFC-6762.txt` |
-| `BEP-0005` | BitTorrent Enhancement Proposal 5 — *DHT Protocol* | 2008 | The Mainline distributed table a node publishes its addresses in and looks a peer's up | free (online: bittorrent.org) | `BEP-0005.html` |
-| `BEP-0044` | BitTorrent Enhancement Proposal 44 — *Storing arbitrary data in the DHT* | 2014 | The signed, mutable records the table holds under a public key | free (online: bittorrent.org) | `BEP-0044.html` |
 | `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.5.0, 2026 | The transport lynx is built on: every connection, dialing by key, the direct path first | free (online: docs.iroh.computer) | — |
-| `LIT-PKARR` | Pkarr — *Public-Key Addressable Resource Records*, project specification | site, read on 2026-11-30 | The record of a node's addresses, signed by its key, published in the table | free (online: pkarr.org) | — |
 
 ---
 
@@ -122,3 +119,14 @@
 |---|---|---|---|---|---|
 | `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that carries a key's own leading bits, found back to the whole key by a lookup among nodes, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
 | `LIT-IRONWOOD` | ironwood — the routing library under Yggdrasil: `network/router.go`, `network/bloomfilter.go`, `network/pathfinder.go` (MPL-2.0; read for the design, not copied) | commit `0712ecc`, 2026-10-23 | The lookup among nodes: a tree rooted at the lowest key, a filter per link of what lies behind it, and a lookup that follows only the links whose filter holds what it seeks | free (online: github.com/Arceliar/ironwood) | — |
+
+---
+
+## 🧩 The family
+
+🧩 **lynx has two siblings**, free software under the same philosophy: merkv, a replicated key-value store, and egregor, an overlay. `lynx-core` depends on neither; `lynx-vpn` builds its members' table on both. They are cited for what `lynx-vpn` takes from them.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `LIT-MERKV` | merkv — *Mesh Embedded Replicated Key-Value*, the family's replicated store: specification and constitution (github.com/vonmusl/merkv) | master, 2026 | The store `lynx-vpn` keeps each network's records and revocation lists in, replicated among its members by exchanging only what differs | free (online: github.com/vonmusl/merkv) | — |
+| `LIT-EGREGOR` | egregor — the family's overlay: specification and constitution (github.com/vonmusl/egregor) | master, 2026 | The overlay `lynx-vpn` carries the replicated records over, on admitted connections, checking each message before it relays it | free (online: github.com/vonmusl/egregor) | — |

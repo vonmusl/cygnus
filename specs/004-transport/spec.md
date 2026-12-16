@@ -14,17 +14,17 @@ application plugs in, which admits or refuses; only then does the application se
 which carries messages on streams and packets as datagrams until silence, a close or a revocation ends
 it. An endpoint contacts nothing its configuration does not name. A node can be found with no server
 at all — by the records its network's members share (`specs/007-lookup`) —, and, where the
-configuration turns them on, in a public distributed table under a record its own key signs, or on the
-local network.
+configuration turns it on, on the local network. It tells where it is to its own network and to no one
+else: it publishes nothing in a public table, and looks no one up in one.
 
-**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or,
-when the configuration turns them on, looked up in the public table, through the network's bootstrap
-record, or on the local network —; asking the local router to open a port, when turned on; contacting
-nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an instance may
-choose, and the interfaces of an application's own; credentials; admission right after the handshake,
-the network named inside it, and the interface of an admission policy; the protocol name and its
-version; streams, messages and datagrams; limits and deadlines; keep-alive; the randomness of the
-handshake; how a connection ends; what the application sees of a connection.
+**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, held in
+its network's table (`specs/007-lookup`), or, when the configuration turns it on, found on the local
+network — and publishing them in no public table; asking the local router to open a port, when turned
+on; contacting nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an
+instance may choose, and the interfaces of an application's own; credentials; admission right after
+the handshake, the network named inside it, and the interface of an admission policy; the protocol
+name and its version; streams, messages and datagrams; limits and deadlines; keep-alive; the
+randomness of the handshake; how a connection ends; what the application sees of a connection.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
 revocations and the access rules (`specs/003-membership`); the options' form
@@ -48,9 +48,6 @@ which only a relay does.
 | `SNTRUP-SSH` | The model of the sntrup761 + X25519 hybrid |
 | `RFC-7748` | X25519 |
 | `RFC-8032` | Ed25519 |
-| `BEP-0005` | The Mainline distributed table |
-| `BEP-0044` | Signed, mutable records in the table |
-| `LIT-PKARR` | Records of addresses published under a public key |
 | `RFC-6887` | Asking the local router for a port mapping |
 | `RFC-6762` | Finding peers on the local network |
 | `RFC-8085` | Keep-alive pacing for NAT bindings |
@@ -122,27 +119,28 @@ whole messages arrive and datagrams arrive or be lost whole.
 
 ---
 
-### User Story 4 - Found through the public table, when asked to (Priority: P2)
+### User Story 4 - Found only inside its network (Priority: P2)
 
-An operator turns the public distributed table on: the node publishes its addresses there, and another
-node that knows only its key looks them up and dials it; a member that knows only its network's root
-key finds the network's anchors in the record the owner signed.
+A node tells where it is to the members of its network and to no one else: it publishes its addresses
+in no public table, and looks no one up in one. A peer known only by its key is dialed at what its
+network's table holds, and a key the table does not hold fails at once.
 
-**Why this priority**: a network that needs one operator's server stops when that server does; lynx
-must connect without any, and the table is the one public place a node can start from.
+**Why this priority**: a public table tells anyone who looks that a key exists, where, and when; a
+private network has nothing to tell strangers.
 
-**Independent Test**: on a table of nodes run on loopback, start two endpoints with the table turned
-on; one dials the other by key alone; the connection opens.
+**Independent Test**: in a container whose every outgoing packet is recorded, start an endpoint and
+dial a key its network's table does not hold, with no locator; see the dial fail at once, naming the
+key, and no packet leave; put the key's record in the table, dial again, and see the connection open at
+the locators the record holds.
 
 **Acceptance Scenarios**:
 
-1. **Given** a node publishing in the table, **When** another dials its key with no address, **Then**
-   the connection opens at the address the table gave
-2. **Given** a record that another key signed, **When** it is looked up, **Then** it is ignored
-3. **Given** the table not turned on — the default —, **When** the node runs, **Then** it publishes
-   nothing and looks up nothing
-4. **Given** a bootstrap record the root's key signed, **When** a member that knows only the root key
-   starts with the table turned on, **Then** it dials the anchors the record lists
+1. **Given** any configuration, **When** the node runs, **Then** it publishes where it is nowhere but in
+   its own record, to its own network
+2. **Given** a key its network's table does not hold and no locator, **When** it is dialed, **Then** the
+   dial fails at once, naming the key, and no packet leaves
+3. **Given** a key whose record the table holds, **When** it is dialed by the key alone, **Then** the
+   connection opens at the locators the record holds
 
 ---
 
@@ -189,7 +187,6 @@ timeout and see the connection end as silent.
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
   was sending.
-- A record in the table that is older than one already seen for the same key is ignored.
 
 ## Requirements *(mandatory)*
 
@@ -255,7 +252,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`, `crates/lynx-core/src/transport/tests.rs`
-- **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library, of the table or of a network socket, no packet, token, record or route.
+- **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library or of a network socket, no packet, token, record or route.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
   - **Test**: `tests/contracts/wrapped-libraries.sh`
@@ -267,14 +264,10 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/error.rs`, `crates/lynx-core/src/transport/admit.rs`
   - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-025** `[pending]` — The system MUST, only when the instance turns the public table on — it is off by default —, publish the node's own IP addresses and ports in the Mainline distributed table, in a record its identity key signs, renewing it while the endpoint runs and whenever its addresses change; look up there the addresses of a peer dialed by key alone; and ignore a record whose signature does not verify, that another key signed, or that is older than one already seen. What a lookup finds is a hint: the handshake still proves the key.
-  - **Standard**: [BEP-0005] · [BEP-0044] · [LIT-PKARR] (clause not verified)
-  - **Code**: `crates/lynx-core/src/transport/table.rs`, `crates/lynx-core/src/transport/endpoint.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
-- **FR-026** `[implemented]` — The system MUST publish, in its record, its IP addresses and ports and nothing else — no chain, group, peer or name —; and publish nothing and look up nothing when the instance disables the table.
-  - **Standard**: —
-  - **Code**: `crates/lynx-core/src/transport/table.rs`
-  - **Test**: `crates/lynx-core/src/transport/tests.rs`
+- **FR-025** `[pending]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives, at those its network's table holds (`specs/007-lookup`, FR-010), or at those found on the local network when the instance turns that on (FR-036); and the dial fails at once, naming the key, when none of them has any.
+  - **Standard**: [NIST-800-53] CM-7 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 - **FR-027** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing otherwise.
   - **Standard**: [RFC-6887] (clause not verified)
   - **Code**: `crates/lynx-core/src/transport/endpoint.rs`
@@ -307,16 +300,12 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
   - **Code**: `crates/lynx-core/src/tls/mod.rs`, `crates/lynx-core/src/transport/endpoint.rs`, `patches/iroh-1.5.0/0003-ca-crypto-provider.patch`
   - **Test**: `crates/lynx-core/src/tls/tests.rs`
-- **FR-035** `[pending]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no public table, no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
+- **FR-035** `[pending]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-036** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, announce the node on the local network and find there the peers of its network, by multicast DNS, offering what it finds to the dial as a hint the handshake still proves; and announce and ask nothing otherwise.
   - **Standard**: [RFC-6762] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-037** `[pending]` — The system MUST, only when the instance turns the public table on, look up under the network's root key the bootstrap record — a list of the network's anchor nodes, each a key and its locators, signed with the root's key by the network's owner, externally and offline —; take it only when it verifies under the root key and is newer than the one held; offer its anchors to the dial and to the members' links as peers to reach first; and publish again, unchanged, the record it holds, so that a member that knows only the root key finds its network's first members.
-  - **Standard**: [BEP-0044] (clause not verified)
   - **Code**: —
   - **Test**: —
 
@@ -325,9 +314,6 @@ timeout and see the connection end as silent.
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
 - **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
   lynx address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
-- **Record**: a node's locators, signed by its key, published in the public table when turned on.
-- **Bootstrap record**: the network's anchor nodes, signed by its root's key offline, published in the
-  public table under that key.
 - **Network**: what a peer asks to be admitted to, named by the network's root key.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
@@ -347,8 +333,8 @@ timeout and see the connection end as silent.
 
 - **SC-001**: Two endpoints on loopback open a connection, proven and admitted, in under 100 ms on a
   small host.
-- **SC-002**: A node known only by its key, on a table run on loopback, is dialed and connected within
-  30 s of being published.
+- **SC-002**: A key its network's table does not hold, dialed with no locator, fails in under one
+  millisecond, with no packet sent.
 - **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
   silent peer are each handled as this specification says in 100% of the tests.
 
@@ -426,11 +412,11 @@ timeout and see the connection end as silent.
   `specs/003-membership`.
 - Without a relay of the network's own (`specs/013-relays`), a connection needs one end reachable: a
   public address, a port the router mapped, or the same local network.
-- What the public table and the local network are told is public: a node that turns them on tells
-  anyone who looks its key and its locators.
+- What the local network is told is public: a node that turns multicast DNS on tells anyone on that
+  network its key and its locators.
 
 ## Related Documentation
 
 - [`docs/tls.md`](../../docs/tls.md) — the TLS profile and the hybrid key exchange
-- [`docs/transport.md`](../../docs/transport.md) — the endpoint, admission, connections, streams, datagrams, the public table and keep-alive
+- [`docs/transport.md`](../../docs/transport.md) — the endpoint, admission, connections, streams, datagrams and keep-alive
 - [`docs/admission.md`](../../docs/admission.md) — the admission policy: the candidate, refusals and their codes, the stack and the function policy

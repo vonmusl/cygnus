@@ -37,6 +37,7 @@ meant to shrink.
 - PKCS #8, DER and PEM (FR-004): the key files openssl writes and lynx reads
 - The tunnel device, IPv6, ICMPv6 Packet Too Big and Destination Unreachable, TCP's maximum segment size, QUIC datagrams, UDP (FR-014 to FR-018, FR-022): the packets that cross the host's boundary and the answers the standards fix
 - Multicast DNS (FR-024, the grammar's `mdns`): the protocol of finding peers on the local network
+- merkv and egregor (FR-026, FR-027, SC-006, SC-007): the replicated store and the overlay whose protocols cross the boundary between members
 - The MTU of 1 280 bytes and the limits (FR-014, the table *Limits*): IPv6's minimum link MTU and the bounds of the tunnel
 
 ## Notes

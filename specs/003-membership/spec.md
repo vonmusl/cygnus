@@ -139,7 +139,7 @@ and a peer of no group refused.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-008** `[pending]` — The system MUST judge a candidate only by the rules of the direction its use and side name, as the table *Directions* says — `control` for a link that carries the network's records and revocation lists, on either side; `in` for the application's connection on the accepting side; `out` for the application's connection on the dialing side —; and offer the direction `relay` to the judgement of which announced relays the node accepts (`specs/013-relays`). A rule of one direction never allows another.
+- **FR-008** `[pending]` — The system MUST judge a candidate only by the rules of the direction its use and side name, as the table *Directions* says — `control` for a connection of the members' protocol, which carries the network's records and revocation lists, on either side; `in` for the application's connection on the accepting side; `out` for the application's connection on the dialing side —; and offer the direction `relay` to the judgement of which announced relays the node accepts (`specs/013-relays`). A rule of one direction never allows another.
   - **Standard**: [NIST-800-53] AC-4 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -172,7 +172,7 @@ and a peer of no group refused.
 
 | Direction | What it allows | The connection it judges |
 |---|---|---|
-| `control` | The peer may hold a link with the node, carrying the network's records and revocation lists | A link of `specs/007-lookup`, on either side |
+| `control` | The peer may hold a connection of the members' protocol with the node, carrying the network's records and revocation lists | A connection of the members' protocol (`specs/007-lookup`), on either side |
 | `in` | The peer may open a tunnel to the node | The application's connection, on the accepting side |
 | `out` | The node may open a tunnel to the peer | The application's connection, on the dialing side |
 | `relay` | The node accepts to go through a relay the network announces | No connection: the relay client's choice (`specs/013-relays`) |
@@ -239,7 +239,7 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 
 - The application sources the whitelist, the blacklist and the rules, and secures how it does so;
   lynx enforces what it is given.
-- A network's revocation lists reach its members over their links (`specs/007-lookup`) or from the
+- A network's revocation lists reach its members through the replication (`specs/007-lookup`) or from the
   application; lynx checks each one, wherever it came from.
 - Allowing a peer opens every port of the node to it; filtering by port is the host firewall's, over
   the addresses lynx has proven.

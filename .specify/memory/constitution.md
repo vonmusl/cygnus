@@ -98,11 +98,15 @@ nothing else.
 - **lynx generates no key pair and signs no link for an identity.** It validates a presented chain
   of keys against an authority, under the format it predefines. Roots, anchors, leaves, their keys and
   the links that sign them are made **externally** (Principle V).
-- **Members tell each other where they are, and carry no traffic.** The links a node keeps to other
-  members of its network carry the records each member signs about itself and the network's
-  revocation lists, and nothing else. A packet between two nodes always travels on a connection
-  between them, direct or through a relay the configuration names; no node carries traffic between
-  two others but such a relay, and the relay carries only their end-to-end cipher (Principle III).
+- **Members tell each other where they are, and carry no traffic.** What members share — the records
+  each signs about itself and the network's revocation lists — travels among them by a replication the
+  application plugs in, over connections admission accepted, and nothing else travels with it.
+  `lynx-core` judges every record and list before it is kept or passed on, and holds the table its
+  lookups read; it keeps no links, replicates nothing of its own, and depends on no overlay and no
+  replicated store. `lynx-vpn` plugs in merkv over egregor ([LIT-MERKV], [LIT-EGREGOR]). A packet
+  between two nodes always travels on a connection between them, direct or through a relay the
+  configuration names; no node carries traffic between two others but such a relay, and the relay
+  carries only their end-to-end cipher (Principle III).
 - **Mechanisms in the library, policies plugged in.** `lynx-core` is a meta-protocol, not a closed
   program: it holds the mechanisms — proving a key, checking a chain's links, carrying bytes, finding
   a node — and takes each policy as an interface the application implements, or as a default lynx
@@ -369,12 +373,12 @@ packets go through the relay at once, and move to the direct path when it opens.
 it can lead to a connection, never stand in for the proof the handshake gives.
 
 - **Nothing unwritten connects.** lynx opens no socket, dials no address and accepts no connection
-  the configuration does not name — peers, relays, the public distributed table, discovery on the
-  local network and the router's port mapping alike: each stays off until the configuration turns it
-  on. lynx sends no telemetry and asks no one for updates.
-- **No central server is needed.** A node is found by the records its network's members share, with
-  no server at all, and — where the configuration asks — through a public distributed table, under a
-  record its own key or its network's owner signed.
+  the configuration does not name — peers, relays, discovery on the local network and the router's
+  port mapping alike: each stays off until the configuration turns it on. lynx sends no telemetry and
+  asks no one for updates.
+- **No central server, and no public table.** A node is found by the records its network's members
+  share, with no server at all. It tells where it is to its own network and to no one else: it
+  publishes nothing in a public table, and looks no one up in one.
 - **Relays are the owner's.** Rendezvous and relaying are roles a member takes: any member with a
   public address runs the relay server built into lynx, and the network's owner declares it. A
   network is meant to run on its owner's own relays; no server of a third party — the transport's
@@ -486,8 +490,8 @@ chain grants, a whole key — and, for routed traffic, IP routes; with no rule, 
 - **Keys are named whole.** A rule names a key by all its bits, never by a prefix that grinding keys
   could match; a rule that allows any root or anyone says so in words, and the tooling warns of it.
 - **Directions say who opens.** A rule says who may open a tunnel to a node, to whom the node may open
-  one, who may hold the links that carry the network's records, and which announced relays the node
-  accepts; once a tunnel is open, its packets flow both ways.
+  one, who may hold the connections that carry the network's records, and which announced relays the
+  node accepts; once a tunnel is open, its packets flow both ways.
 - **Rules stop at layer 3.** They speak of identities and IP addresses, never of protocols or ports:
   inside a lynx interface a source address is an authenticated identity, so ports are the host
   firewall's to filter, over addresses lynx has proven.
@@ -561,8 +565,9 @@ They admit no exception, and every plan is checked against each one.
     named volume. Every image pulled from a registry names its registry and a version.
 23. **Every build is incremental, in a container as on the host.** A build with nothing changed ends in
     seconds, and a change rebuilds only what depends on it.
-24. **Nothing unwritten connects** (Principle VIII). No default contacts a peer, a relay, the public
-    table, the local network or the router; each is reached only when the configuration names it.
+24. **Nothing unwritten connects** (Principle VIII). No default contacts a peer, a relay, the local
+    network or the router; each is reached only when the configuration names it. There is no public
+    table.
 25. **Rules only allow** (Principle XIV). There is no deny rule, and with no rule nothing connects.
 
 ## Development Workflow
@@ -672,4 +677,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 6.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-08
+**Version**: 6.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16

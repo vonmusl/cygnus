@@ -183,7 +183,7 @@ These are the constitution's hard rules, with the detail an author needs.
 - **Every connection is mutual TLS 1.3 over QUIC**, with raw public keys, its peer admitted by a chain validated against the authorities the application gives, with no session resumption, no early data and no server name in the clear.
 - **A crate that falls short is patched in the open** (Principle XI): a patch file under `patches/<name>-<version>/`, applied to the crates.io release whose checksum is recorded there, by `scripts/patched.sh`, written as an Accepted Deviation. Never a git dependency, never a fork.
 - **A security issue is fixed on the branch in hand**, never left `[pending]` and never moved to a later branch; only the maintainer says one waits.
-- **Nothing unwritten connects** (Principle VIII, hard rule 24): no default contacts a peer, a relay, the public table, the local network or the router. The relays a network uses are its owner's; no public relay of the transport's operator is ever a default, an example or a suggestion.
+- **Nothing unwritten connects** (Principle VIII, hard rule 24): no default contacts a peer, a relay, the local network or the router, and there is no public table. The relays a network uses are its owner's; no public relay of the transport's operator is ever a default, an example or a suggestion.
 - **Rules only allow** (Principle XIV, hard rule 25): access is granted by rules that name identities whole; with no rule, nothing connects; revocation is judged first and always wins.
 - **Tests use throwaway keys and roots in containers with no route out.**
 

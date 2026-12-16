@@ -11,8 +11,10 @@ the connection between the two ends. An identity — a key file — may belong t
 network may hold several local identities. Every packet that leaves a tunnel is checked against its
 sender's proven address and the routes declared behind it; a packet to an address no rule lets the
 node reach is answered at once. The configuration is one block grammar, whether it is kept in one file
-or in many, and the tools check it, show it, format it and explain its verdicts. A network can live on
-a local network alone, with no relay and no Internet.
+or in many, and the tools check it, show it, format it and explain its verdicts. Each network's members'
+records and revocation lists are replicated among its members with merkv over egregor, on connections
+`lynx-core` admitted, and every one kept is handed to `lynx-core`'s table. A network can live on a
+local network alone, with no relay and no Internet.
 
 **In scope**: the configuration files — their grammar, includes, named objects and collections, the
 levels relays and rules are given at, the relay server's block —; key files; the command line —
@@ -20,9 +22,11 @@ levels relays and rules are given at, the relay server's block —; key files; t
 an endpoint per member; prefix octets per network; the tunnel device; forwarding by exact match;
 routes behind a peer; checking every packet's source; the packet size, the answer to a packet too big
 and to one refused; the first packets of a tunnel; connections kept warm; names; batching; events; the
-local-network profile.
+local-network profile; replicating each network's records and revocation lists, and the overlay that
+carries them.
 
 **Out of scope**: the mechanisms of `lynx-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
+merkv's and egregor's own mechanisms, each specified in its own repository;
 filtering by port or protocol, which is the host firewall's; private keys sealed under a passphrase;
 other operating systems than Linux.
 
@@ -37,6 +41,8 @@ other operating systems than Linux.
 | `RFC-5958` | The PKCS #8 key files an identity is read from |
 | `RFC-7468` | The PEM text of those files |
 | `NIST-800-53` | Least functionality, audit records of refusals, input validation, error handling |
+| `LIT-MERKV` | The store each network's records and revocation lists are kept and replicated in |
+| `LIT-EGREGOR` | The overlay that carries the replication among a network's members |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -121,7 +127,7 @@ see the same reason.
 
 ### User Story 5 - A network on the local network alone (Priority: P2)
 
-A network lives on one local network: no relay, no public table, members found by multicast DNS or
+A network lives on one local network: no relay, members found by multicast DNS or
 named statically, every endpoint bound to an address of that network. It works with the Internet
 unplugged.
 
@@ -253,6 +259,14 @@ relays and local discovery; see the two members connect, and no packet leave the
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: —
   - **Test**: —
+- **FR-026** `[pending]` — The system MUST replicate each network's members' records and its revocation list among the network's members — every member coming to hold every record, a member that joins getting the whole table from its first connection, each new record or list reaching every member at once — as merkv collections carried by egregor through its lynx adapter, on connections of the members' protocol alone (`specs/007-lookup`, FR-001), so that no connection outside `lynx-core`'s admission carries a record; have `lynx-core` judge every record and list (`specs/007-lookup`, FR-015) before merkv keeps it or egregor passes it on; and hand every one kept to `lynx-core`'s table.
+  - **Standard**: [LIT-MERKV] · [LIT-EGREGOR] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-027** `[pending]` — The system MUST give each network's overlay the peers the configuration names for that network as the members it links to first, each by its key with the locators to dial it at when known, and at most 32 overlay links unless the configuration gives another cap; and run no overlay for a network that does not turn on the members' protocol.
+  - **Standard**: [NIST-800-53] CM-7 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Commands
 
@@ -294,7 +308,7 @@ selector      = "root:" hex64 | "key:" hex64 | "authority:" hex64 "depth" digit 
 set           = "{" sel { "," sel } "}" ;
 
 network-prop  = "root" sel | "prefix" octet | "home-relays" names | "dial-relays" names
-              | "exclude-relays" names | "discovery" { "static" | "members" | "mdns" | "dht" }
+              | "exclude-relays" names | "discovery" { "static" | "members" | "mdns" }
               | "portmap" ( "on" | "off" ) | "refused" ( "answer" | "drop" ) ;
 member-prop   = "identity" path | "chain" path | "listen" sockaddr | "home-relays" names
               | "dial-relays" names | "exclude-relays" names | "inherit-rules" ( "yes" | "no" ) ;
@@ -326,6 +340,8 @@ network's members are found, and those it does not name stay off (`specs/004-tra
 - **Relay**: a relay the configuration declares, by its URL and its key or the Web PKI.
 - **Relay server**: the relay a host runs, its identity, its rules and its limits.
 - **Definition**: a name for a selector or a set of them.
+- **Replicated table**: a network's members' records and its revocation list, kept as merkv
+  collections and carried among its members by egregor.
 
 ## Success Criteria *(mandatory)*
 
@@ -341,6 +357,10 @@ network's members are found, and those it does not name stay off (`specs/004-tra
   leaves.
 - **SC-005**: A bulk transfer through a tunnel on loopback reaches at least half of what the same host
   carries over the same connection without the tunnel.
+- **SC-006**: In a line of eight members on loopback, a member's new record is held by the member at the
+  other end in under one second.
+- **SC-007**: A member that joins a network of 1 000 records on loopback holds them all within five
+  seconds of its first connection of the members' protocol opening.
 
 ## Assumptions
 
@@ -351,6 +371,8 @@ network's members are found, and those it does not name stay off (`specs/004-tra
   never makes one.
 - The configuration holds no private key, so it can be kept in version control; the key files it names
   cannot.
+- merkv and egregor are used as published crates, and behave as their repositories specify; `lynx-core`
+  depends on neither, so the replication is `lynx-vpn`'s alone.
 
 ## Related Documentation
 

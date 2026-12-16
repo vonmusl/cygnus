@@ -76,7 +76,7 @@ in code.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — lynx's or the application's own — and the group number of lynx's own hybrid, the network the endpoint asks to be admitted to — its root key —, which ways of being found it uses — its members' records, the peers it names, the public table and the bootstrap record, the local network —, whether to ask the router for a port mapping, the relays it is found at and those it may reach others through (`specs/013-relays`), the prefix octet of addresses), the members' links' options (whether the node keeps them, the peers it links to — each a key, with the locators to dial it at when known —, the cap of its links), the credentials (the identity key and its chain), the access rules, the whitelist and the blacklist — that an application can build in code and hand to lynx.
+- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — lynx's or the application's own — and the group number of lynx's own hybrid, the network the endpoint asks to be admitted to — its root key —, which ways of being found it uses — its members' records, the peers it names, the local network —, whether to ask the router for a port mapping, the relays it is found at and those it may reach others through (`specs/013-relays`), the prefix octet of addresses), whether the endpoint serves the members' protocol (`specs/007-lookup`), the credentials (the identity key and its chain), the access rules, the whitelist and the blacklist — that an application can build in code and hand to lynx.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
@@ -84,7 +84,7 @@ in code.
   - **Standard**: [ETSI-303-645] §5.13-1 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/config/toml.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
-- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM, for the servers the backend's standard lists less AES-128-GCM, the post-quantum key exchange first, the hybrid's group number 0xFE31, the prefix octet `fd`, at most 32 links —, documented with the option and overridable by the application; leave off by default everything that contacts another host unasked — the public table, the bootstrap record, the local network, the port mapping, the members' links, every relay (`specs/004-transport`, FR-035) —; take the revocations and the access rules as the default admission policy, with no rule given, so that nothing is admitted until a rule allows it; and require only what has no safe default: the identity key and its chain.
+- **FR-003** `[pending]` — The system MUST give every option a good, recommended default wherever one exists — limits, deadlines, intervals, versions, the application protocol, for the peers X25519MLKEM768 then X25519 and ChaCha20-Poly1305 then AES-256-GCM, for the servers the backend's standard lists less AES-128-GCM, the post-quantum key exchange first, the hybrid's group number 0xFE31, the prefix octet `fd` —, documented with the option and overridable by the application; leave off by default everything that contacts another host unasked — the local network, the port mapping, the members' protocol, every relay (`specs/004-transport`, FR-035) —; take the revocations and the access rules as the default admission policy, with no rule given, so that nothing is admitted until a rule allows it; and require only what has no safe default: the identity key and its chain.
   - **Standard**: —
   - **Code**: `crates/lynx-core/src/config/mod.rs`, `crates/lynx-core/src/tls/mod.rs`
   - **Test**: `crates/lynx-core/src/config/tests.rs`
@@ -106,8 +106,8 @@ in code.
 - **Configuration**: the endpoint's options, the credentials, the access rules, the whitelist and the
   blacklist.
 - **Options**: the endpoint's address, protocol, versions, limits, deadlines and intervals, the
-  network it asks for, how it is found, its relays, the prefix octet of addresses, and the members'
-  links' peers and cap.
+  network it asks for, how it is found, its relays, the prefix octet of addresses, and whether it
+  serves the members' protocol.
 
 ## Success Criteria *(mandatory)*
 
