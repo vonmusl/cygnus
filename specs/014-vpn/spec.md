@@ -12,7 +12,7 @@ network may hold several local identities. Every packet that leaves a tunnel is 
 sender's proven address and the routes declared behind it; a packet to an address no rule lets the
 node reach is answered at once. The configuration is one block grammar, whether it is kept in one file
 or in many, and the tools check it, show it, format it and explain its verdicts. Each network's members'
-records and revocation lists are replicated among its members with merkv over egregor, on connections
+records and revocation lists are replicated among its members with merkv over egregora, on connections
 `cygnus-core` admitted, and every one kept is handed to `cygnus-core`'s table. A network can live on a
 local network alone, with no relay and no Internet.
 
@@ -26,7 +26,7 @@ local-network profile; replicating each network's records and revocation lists, 
 carries them.
 
 **Out of scope**: the mechanisms of `cygnus-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
-merkv's and egregor's own mechanisms, each specified in its own repository;
+merkv's and egregora's own mechanisms, each specified in its own repository;
 filtering by port or protocol, which is the host firewall's; private keys sealed under a passphrase;
 other operating systems than Linux.
 
@@ -42,7 +42,7 @@ other operating systems than Linux.
 | `RFC-7468` | The PEM text of those files |
 | `NIST-800-53` | Least functionality, audit records of refusals, input validation, error handling |
 | `LIT-MERKV` | The store each network's records and revocation lists are kept and replicated in |
-| `LIT-EGREGOR` | The overlay that carries the replication among a network's members |
+| `LIT-EGREGORA` | The overlay that carries the replication among a network's members |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -127,8 +127,8 @@ see the same reason.
 
 ### User Story 5 - A network on the local network alone (Priority: P2)
 
-A network lives on one local network: no relay, members found by multicast DNS or
-named statically, every endpoint bound to an address of that network. It works with the Internet
+A network lives on one local network: no relay, members found by egregora's sealed beacon — when the
+configuration turns it on; it is off by default — or named statically, every endpoint bound to an address of that network. It works with the Internet
 unplugged.
 
 **Why this priority**: some networks must never leave the premises they serve.
@@ -251,7 +251,7 @@ relays and local discovery; see the two members connect, and no packet leave the
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-024** `[pending]` — The system MUST run a network that names no relay and finds its members only on the local network or by the peers it names, its endpoints bound to an address of that local network, sending no packet outside that network's addresses.
+- **FR-024** `[pending]` — The system MUST run a network that names no relay and finds its members only on the local network — by egregora's sealed beacon, which the configuration turns on and which is off by default — or by the peers it names, its endpoints bound to an address of that local network, sending no packet outside that network's addresses.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -259,8 +259,8 @@ relays and local discovery; see the two members connect, and no packet leave the
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-026** `[pending]` — The system MUST replicate each network's members' records and its revocation list among the network's members — every member coming to hold every record, a member that joins getting the whole table from its first connection, each new record or list reaching every member at once — as merkv collections carried by egregor through its cygnus adapter, on connections of the members' protocol alone (`specs/007-lookup`, FR-001), so that no connection outside `cygnus-core`'s admission carries a record; have `cygnus-core` judge every record and list (`specs/007-lookup`, FR-015) before merkv keeps it or egregor passes it on; hand every one kept to `cygnus-core`'s table; and take out of the collection, on the event that ends it, each record `cygnus-core` drops (`specs/007-lookup`, FR-018) — never for its age —, every member ending it on the same revocation or rule, and refusing it if it comes back.
-  - **Standard**: [LIT-MERKV] · [LIT-EGREGOR] (clause not verified)
+- **FR-026** `[pending]` — The system MUST replicate each network's members' records and its revocation list among the network's members — every member coming to hold every record, a member that joins getting the whole table from its first connection, each new record or list reaching every member at once — as merkv collections carried by egregora through its cygnus adapter, on connections of the members' protocol alone (`specs/007-lookup`, FR-001), so that no connection outside `cygnus-core`'s admission carries a record; have `cygnus-core` judge every record and list (`specs/007-lookup`, FR-015) before merkv keeps it or egregora passes it on; hand every one kept to `cygnus-core`'s table; and take out of the collection, on the event that ends it, each record `cygnus-core` drops (`specs/007-lookup`, FR-018) — never for its age —, every member ending it on the same revocation or rule, and refusing it if it comes back.
+  - **Standard**: [LIT-MERKV] · [LIT-EGREGORA] (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-027** `[pending]` — The system MUST give each network's overlay the peers the configuration names for that network as the members it links to first, each by its key with the locators to dial it at when known, and at most 32 overlay links unless the configuration gives another cap; and run no overlay for a network that does not turn on the members' protocol.
@@ -308,7 +308,7 @@ selector      = "root:" hex64 | "key:" hex64 | "authority:" hex64 "depth" digit 
 set           = "{" sel { "," sel } "}" ;
 
 network-prop  = "root" sel | "prefix" octet | "home-relays" names | "dial-relays" names
-              | "exclude-relays" names | "discovery" { "static" | "members" | "mdns" }
+              | "exclude-relays" names | "discovery" { "static" | "members" | "beacon" }
               | "portmap" ( "on" | "off" ) | "refused" ( "answer" | "drop" ) ;
 member-prop   = "identity" path | "chain" path | "listen" sockaddr | "home-relays" names
               | "dial-relays" names | "exclude-relays" names | "inherit-rules" ( "yes" | "no" ) ;
@@ -341,7 +341,7 @@ network's members are found, and those it does not name stay off (`specs/004-tra
 - **Relay server**: the relay a host runs, its identity, its rules and its limits.
 - **Definition**: a name for a selector or a set of them.
 - **Replicated table**: a network's members' records and its revocation list, kept as merkv
-  collections and carried among its members by egregor.
+  collections and carried among its members by egregora.
 
 ## Success Criteria *(mandatory)*
 
@@ -371,7 +371,7 @@ network's members are found, and those it does not name stay off (`specs/004-tra
   never makes one.
 - The configuration holds no private key, so it can be kept in version control; the key files it names
   cannot.
-- merkv and egregor are used as published crates, and behave as their repositories specify; `cygnus-core`
+- merkv and egregora are used as published crates, and behave as their repositories specify; `cygnus-core`
   depends on neither, so the replication is `cygnus-vpn`'s alone.
 
 ## Related Documentation

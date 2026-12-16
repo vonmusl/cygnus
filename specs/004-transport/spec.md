@@ -13,13 +13,14 @@ hand each other, with the network each asks to be admitted to, to the **admissio
 application plugs in, which admits or refuses; only then does the application see the connection,
 which carries messages on streams and packets as datagrams until silence, a close or a revocation ends
 it. An endpoint contacts nothing its configuration does not name. A node can be found with no server
-at all — by the records its network's members share (`specs/007-lookup`) —, and, where the
-configuration turns it on, on the local network. It tells where it is to its own network and to no one
-else: it publishes nothing in a public table, and looks no one up in one.
+at all — by the records its network's members share (`specs/007-lookup`), or at the locators the
+application gives, however it found them. It tells where it is to its own network and to no one else:
+it publishes nothing in a public table, looks no one up in one, and announces nothing on the local
+network.
 
-**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, held in
-its network's table (`specs/007-lookup`), or, when the configuration turns it on, found on the local
-network — and publishing them in no public table; asking the local router to open a port, when turned
+**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or held
+in its network's table (`specs/007-lookup`) — and publishing them in no public table and on no local
+network; asking the local router to open a port, when turned
 on; contacting nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an
 instance may choose, and the interfaces of an application's own; credentials; admission right after
 the handshake, the network named inside it, and the interface of an admission policy; the protocol
@@ -28,7 +29,9 @@ randomness of the handshake; how a connection ends; what the application sees of
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
 revocations and the access rules (`specs/003-membership`); the options' form
-(`specs/005-configuration`); finding a node's key from its address (`specs/007-lookup`); relays and
+(`specs/005-configuration`); finding a node's key from its address (`specs/007-lookup`); finding peers
+on the local network, which the application does above cygnus and hands to the dial as locators —
+`cygnus-vpn` with egregora's sealed beacon (`specs/014-vpn`); relays and
 the NAT traversal they coordinate (`specs/013-relays`); carrying traffic between two other nodes,
 which only a relay does.
 
@@ -49,7 +52,6 @@ which only a relay does.
 | `RFC-7748` | X25519 |
 | `RFC-8032` | Ed25519 |
 | `RFC-6887` | Asking the local router for a port mapping |
-| `RFC-6762` | Finding peers on the local network |
 | `RFC-8085` | Keep-alive pacing for NAT bindings |
 | `LIT-IROH` | The peer-to-peer transport and its protocol |
 | `NIST-800-53` | Denial-of-service protection, input validation, error handling |
@@ -192,7 +194,7 @@ timeout and see the connection end as silent.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those a lookup finds, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
+- **FR-001** `[implemented]` — The system MUST offer an endpoint bound to one UDP address and port — an unspecified address meaning every IPv6 and IPv4 address of the host —, from which the application dials a peer by its public key, at the IP addresses and ports it gives — always both, never an address alone, since every node may listen on a port of its own — or at those FR-025 names, and accepts whoever dials; says the IP addresses and ports it listens on; and closes.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
@@ -264,7 +266,7 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-025** `[pending]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives, at those its network's table holds (`specs/007-lookup`, FR-010), or at those found on the local network when the instance turns that on (FR-036); and the dial fails at once, naming the key, when none of them has any.
+- **FR-025** `[pending]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives — however the application found them, the local network included — or at those its network's table holds (`specs/007-lookup`, FR-010); and the dial fails at once, naming the key, when neither has any.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -304,8 +306,8 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-036** `[pending]` — The system MUST, only when the instance turns it on — it is off by default —, announce the node on the local network and find there the peers of its network, by multicast DNS, offering what it finds to the dial as a hint the handshake still proves; and announce and ask nothing otherwise.
-  - **Standard**: [RFC-6762] (clause not verified)
+- **FR-036** `[pending]` — The system MUST announce nothing on the local network and listen there for no announcement — no multicast and no broadcast of its own, but the router's discovery when the port mapping is turned on (FR-027) —: a peer the application finds on the local network reaches the endpoint as a locator of the dial (FR-025), its key still proven by the handshake (maintainer, 2026-12-16).
+  - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: —
   - **Test**: —
 
@@ -412,8 +414,9 @@ timeout and see the connection end as silent.
   `specs/003-membership`.
 - Without a relay of the network's own (`specs/013-relays`), a connection needs one end reachable: a
   public address, a port the router mapped, or the same local network.
-- What the local network is told is public: a node that turns multicast DNS on tells anyone on that
-  network its key and its locators.
+- The endpoint tells the local network nothing. An application that finds peers there decides what it
+  announces; `cygnus-vpn`'s way, egregora's beacon, is signed and encrypted under the network's key,
+  and off by default (`specs/014-vpn`).
 
 ## Related Documentation
 

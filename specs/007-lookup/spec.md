@@ -17,7 +17,7 @@ depends on no replication; it gives the replication what only it can give: conne
 **members' protocol**, each admitted as every connection is; the node's own record, each time it signs
 one; and the judgement of every record and list, before the replication keeps it or passes it on. It
 takes from the replication what it brought, judges it, and keeps the table its lookups read.
-`cygnus-vpn` plugs in merkv over egregor (`specs/014-vpn`).
+`cygnus-vpn` plugs in merkv over egregora (`specs/014-vpn`).
 
 What members share is records and revocation lists, and nothing else. Traffic between two members
 always goes on a connection between them: the direct path first, a relay of the network's when no
@@ -36,7 +36,7 @@ the errors.
 connection are judged by, and the bytes of a revocation list (`specs/003-membership`); the connection,
 its handshake and admission (`specs/004-transport`); the options' form (`specs/005-configuration`);
 relays, and the choice among them (`specs/013-relays`); the replication itself — how records travel
-between members, which `cygnus-vpn` does with merkv over egregor —, carrying packets, and routing them to
+between members, which `cygnus-vpn` does with merkv over egregora —, carrying packets, and routing them to
 the key a lookup found (`specs/014-vpn`).
 
 ## Normative References
@@ -47,7 +47,6 @@ the key a lookup found (`specs/014-vpn`).
 | `LIT-IROH` | The transport the members' protocol and the dial run on |
 | `RFC-8032` | The Ed25519 signature of a record |
 | `RFC-7301` | The protocol name and version every connection of the members' protocol names in its handshake |
-| `BLAKE3` | The hash of the filters the code keeps until the table replaces them (AD-01) |
 | `NIST-800-53` | Bounds on what a peer can make a node do, input validation, error handling |
 
 ## User Scenarios & Testing *(mandatory)*
@@ -99,7 +98,7 @@ alone; the connection opens at the locators its record gave.
 
 ### User Story 3 - Records spread with no server (Priority: P1)
 
-The application plugs in a replication — `cygnus-vpn` plugs in merkv over egregor (`specs/014-vpn`) —,
+The application plugs in a replication — `cygnus-vpn` plugs in merkv over egregora (`specs/014-vpn`) —,
 and the node gives it the members' protocol: connections admission accepted for the direction
 `control`. With no server and no coordinator, every member comes to hold every record of its network.
 A record changes only when something happens — the member signs a newer one, its key is revoked —,
@@ -282,7 +281,7 @@ whatever the configuration says.
 
 - **Members' protocol**: the protocol name under which admitted connections carry the replication.
 - **Replication**: what the application plugs in to carry records and revocation lists between members
-  — merkv over egregor in `cygnus-vpn` (`specs/014-vpn`).
+  — merkv over egregora in `cygnus-vpn` (`specs/014-vpn`).
 - **Record**: what a member signs about itself — its locators, its home relays, its distances to relays
   and its chain — under a sequence that grows.
 - **Table**: every record a member holds of its network, at most the bound.
@@ -304,16 +303,7 @@ whatever the configuration says.
 
 ## Accepted Deviations
 
-### AD-01 — BLAKE3 from an implementation without a public audit
-
-- **Standard**: [BLAKE3] §2 (clause not verified)
-- **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: places a subnet's entry in the filters of the lookup tree the code keeps until the membership table replaces it (FR-009), with the reference implementation of BLAKE3, which has no public third-party security audit
-- **Concept**: the reference implementation, by the function's designers, is accepted until an audited one exists or the filters leave
-- **Reason**: BLAKE3 is the hash of the constitution's closed list, no audited implementation of it is known, and the maintainer chose it for the filters
-- **Goal**: filter positions both ends compute alike, spread evenly whatever the keys
-- **How it reaches the goal**: the implementation is the designers' own, tested against the official vectors, and pinned to the version the transport already uses
-- **Safeguard**: a filter only steers where a lookup goes; it never admits a peer, verifies a signature or protects a secret, so a flaw in the hash can at most send a lookup down a needless link or miss a node, and the answer is still checked against its key; the hash is used in one module, and it leaves cygnus's own code with the filters
+None.
 
 ## Assumptions
 

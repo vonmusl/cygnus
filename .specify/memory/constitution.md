@@ -103,7 +103,7 @@ nothing else.
   application plugs in, over connections admission accepted, and nothing else travels with it.
   `cygnus-core` judges every record and list before it is kept or passed on, and holds the table its
   lookups read; it keeps no links, replicates nothing of its own, and depends on no overlay and no
-  replicated store. `cygnus-vpn` plugs in merkv over egregor ([LIT-MERKV], [LIT-EGREGOR]). A packet
+  replicated store. `cygnus-vpn` plugs in merkv over egregora ([LIT-MERKV], [LIT-EGREGORA]). A packet
   between two nodes always travels on a connection between them, direct or through a relay the
   configuration names; no node carries traffic between two others but such a relay, and the relay
   carries only their end-to-end cipher (Principle III).

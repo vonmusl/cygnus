@@ -112,7 +112,7 @@
 
 🛰️ **Direct first, and nothing unwritten.** Machines talk to each other directly over UDP. cygnus contacts nothing your configuration doesn't name — no router port mapping, no local-network broadcast, no relay, no telemetry — until you turn it on. And there's no public table to turn on: your machines tell where they are to your network, and to no one else. Where no direct path opens, traffic goes through *your* relays: any member with a public address can run the relay built into cygnus, and its rules say whom it serves. The first packet goes through the relay at once while the direct path is punched beside it; a relay carries ciphertext and nothing else. n0's public relays are never a default, and never needed.
 
-🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `cygnus-core` judges every record and never depends on how it travels; `cygnus-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregor](https://github.com/vonmusl/egregor), cygnus's siblings, on connections cygnus admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
+🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `cygnus-core` judges every record and never depends on how it travels; `cygnus-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregora](https://github.com/vonmusl/egregora), cygnus's siblings, on connections cygnus admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
 
 > 🚧 The rules, the new chain format, the members' records, relays and the VPN itself are specified and being built; today's code still has the whitelist, 128-byte links, a Yggdrasil-style lookup tree, and the Mainline table, which is on its way out. `mise run spec-status` lists exactly what's left.
 
@@ -125,7 +125,7 @@
 | Crate | What it is |
 |---|---|
 | `cygnus-core` | The library: identity, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records, and relays |
-| `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregor |
+| `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregora |
 
 ---
 

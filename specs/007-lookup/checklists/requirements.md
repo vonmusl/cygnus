@@ -34,10 +34,9 @@ The constitution lets a specification name technology only where the name is the
 meant to shrink.
 
 - The protocol name `cygnus-members` with its version (FR-002): the word on the wire, named in the handshake of every connection of the members' protocol
-- merkv and egregor (Purpose and Scope, User Story 3, Key Entities): the replication `cygnus-vpn` plugs in, named so the reader knows what fills the interface; no requirement of this domain depends on them
+- merkv and egregora (Purpose and Scope, User Story 3, Key Entities): the replication `cygnus-vpn` plugs in, named so the reader knows what fills the interface; no requirement of this domain depends on them
 - Ed25519 and the context `cygnus-record-v2` (FR-011, the table *The record*): the record's signature, the primitive of the constitution's closed list under a context of its own
 - The record's fields and the limits (the tables *The record* and *Limits*): interoperability and security parameters every member must share
-- BLAKE3 (AD-01): the primitive of the filters the code keeps until the table replaces them
 
 ## Notes
 
