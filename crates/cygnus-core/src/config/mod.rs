@@ -121,6 +121,12 @@ pub enum Error {
         /// The bound or the reason.
         reason: &'static str,
     },
+    /// The chain of `[identity]` cannot be read (spec 002, FR-011; spec 005, FR-004).
+    #[error("validating the configuration failed: identity.chain: {why}")]
+    Chain {
+        /// Why.
+        why: crate::chain::Error,
+    },
     /// TOML text could not be read.
     #[error("reading the configuration failed at {path} (line {line}): {reason}")]
     Toml {

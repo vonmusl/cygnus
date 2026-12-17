@@ -166,6 +166,15 @@ impl IdentityKey {
     pub(crate) fn seed(&self) -> Zeroizing<[u8; KEY]> {
         Zeroizing::new(self.signing.to_bytes())
     }
+
+    /// The key's Ed25519 signature over `message` — for the tests alone, which show that another
+    /// implementation signs a link's bytes exactly as openssl does (spec 002, User Story 2). cygnus
+    /// itself signs no link: this is never built into the library.
+    #[cfg(test)]
+    pub(crate) fn sign(&self, message: &[u8]) -> [u8; 64] {
+        use ed25519_dalek::Signer;
+        self.signing.sign(message).to_bytes()
+    }
 }
 
 impl fmt::Debug for IdentityKey {

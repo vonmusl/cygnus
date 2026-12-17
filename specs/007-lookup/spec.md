@@ -194,7 +194,7 @@ record changes and when a connection of the members' protocol opens.
 - A member whose replication has brought nothing knows only itself and the peers it holds connections
   to.
 - The member sought is the node itself: the answer is its own record.
-- A record whose chain expires, or whose key or link becomes revoked, is dropped when that happens.
+- A record whose key, or a link of whose chain, becomes revoked is dropped when that happens.
 
 ## Requirements *(mandatory)*
 

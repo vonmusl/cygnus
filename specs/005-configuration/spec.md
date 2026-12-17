@@ -88,7 +88,7 @@ in code.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/config/mod.rs`, `crates/cygnus-core/src/tls/mod.rs`
   - **Test**: `crates/cygnus-core/src/config/tests.rs`
-- **FR-004** `[pending]` — The system MUST parse TOML text the application gives into the configuration structures, with the identity key as PEM text, keys as hexadecimal text and the chain as its text armour (`specs/002-chains`) inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
+- **FR-004** `[implemented]` — The system MUST parse TOML text the application gives into the configuration structures, with the identity key as PEM text, keys as hexadecimal text and the chain as its text armour (`specs/002-chains`) inside it; refuse an unknown key, a value of the wrong type and malformed text, naming the key's path and its line; and open no file, read no environment variable and resolve no path.
   - **Standard**: [RFC-7468] §2 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/config/toml.rs`
   - **Test**: `crates/cygnus-core/src/config/tests.rs`

@@ -37,8 +37,9 @@ impl fmt::Display for At {
     }
 }
 
-/// Why an admission message is not one (contracts/wire.md).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+/// Why an admission message is not one: the byte of an admission, the chain's length in two bytes,
+/// big-endian, then the chain's bytes (spec 002, the bytes of a link; spec 004, FR-004).
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Garbled {
     /// The message does not begin with the byte of an admission.
     #[error("it begins with the byte {byte:#04x}, which is not an admission's")]
@@ -46,36 +47,29 @@ pub enum Garbled {
         /// The byte read.
         byte: u8,
     },
-    /// A count of links outside what a chain holds.
-    #[error("it names {count} links, and a chain holds from 0 to 4")]
-    Count {
-        /// The count read.
-        count: u8,
+    /// The message announces a chain longer than a chain may be.
+    #[error("it announces a chain of {length} bytes, over the limit of {limit}")]
+    TooLong {
+        /// The length announced.
+        length: usize,
+        /// The most a chain may be.
+        limit: usize,
     },
     /// The message ended before it was whole, or went on after it.
     #[error("it is not one whole admission message")]
     Cut,
-    /// The message is longer than the ceiling.
-    #[error("it is longer than the ceiling of {limit} bytes")]
-    TooLong {
-        /// The ceiling.
-        limit: usize,
+    /// Its chain cannot be read (spec 002, FR-011).
+    #[error("its chain cannot be read: {why}")]
+    Chain {
+        /// Why.
+        why: crate::chain::Error,
     },
-    /// A link of it cannot be read.
-    #[error("its link {place} cannot be read")]
-    Link {
-        /// Its place in the chain, the leaf being 0.
-        place: usize,
-    },
-    /// A link of its chain does not verify under the key above it names (spec 002, FR-010).
-    #[error("its link {place} does not verify under the key above it")]
+    /// A link of its chain does not verify under the issuer it names (spec 002, FR-010).
+    #[error("its link {place} does not verify under the issuer it names")]
     Unsound {
         /// Its place in the chain, the leaf being 0.
         place: usize,
     },
-    /// Its links do not follow on, each one's key above the next one's key.
-    #[error("its links do not follow on")]
-    Unlinked,
 }
 
 /// Why this end refused the other, or the other refused this one: what an application counts refusals

@@ -256,8 +256,8 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
   and the links that sign each key with its parent's are made **externally**, by whatever tool the
   operator chooses — so that their origin does not depend on cygnus's code being right — and kept by
   the operator. A chain is a sequence of links, each a statement the key above signs about the key
-  below it — the key, the time it is valid, the roles and groups it holds, and what it may grant in
-  turn —, in the one format cygnus predefines from public standards (spec 002); every key and every
+  below it — the key, the roles and groups it holds, and what it may grant in turn —, in the one
+  format cygnus predefines from public standards (spec 002); every key and every
   signature in it is Ed25519, as the transport's identities are. cygnus never generates a root, an
   anchor, a leaf or the key of an identity, and never signs a link; it only validates a chain under its
   predefined format. This repository's own tooling and tests make them with openssl; an implementor is
@@ -267,11 +267,13 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
   trust store of the operating system is ever consulted.
 - **Delegation is bounded by the chain itself.** Below a root, authority is delegated through
   anchors, one per use. Only a key whose own link grants it the issuer role signs a link below it,
-  and nothing a key grants — time, roles, groups, depth — exceeds what it holds, so that a member
+  and nothing a key grants — roles, groups, depth — exceeds what it holds, so that a member
   cannot mint members. Which authorities a node trusts, and for what, is its admission policy's to say
   (Principles VI and XIV).
-- **A link expires.** Every link states the time it is valid from and until; outside that time it
-  grants nothing. Ending a key's or a link's trust before then is a revocation's job.
+- **Trust ends by revocation, never by age.** A link states no time: it grants what it states until a
+  revocation names its key or the link itself (Principle XIII). A time of validity would have to
+  outlast every connection and every renewal — a year or more —, which protects little, and would make
+  every node depend on a clock it may not have.
 - **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
   the node and nothing else; the key that signs a network's revocation lists signs those and nothing
   else.
@@ -280,8 +282,8 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
   application keeps it; cygnus states this, and never pretends to protect what it does not hold.
 
 **Why:** a root made outside cygnus is not weakened by a bug in cygnus. One key per purpose limits the
-damage of a leak to one purpose. A chain that states its own limits — who may issue, how deep, until
-when — keeps a member from issuing beyond them by construction, not by the operator's discipline: the
+damage of a leak to one purpose. A chain that states its own limits — who may issue, and how deep —
+keeps a member from issuing beyond them by construction, not by the operator's discipline: the
 mistake X.509's missing issuer constraints let happen is not possible here.
 
 **From the philosophy** — T2, T3, T8; G3: the root is made with the owner's own tool and held by the
@@ -680,4 +682,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 7.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
+**Version**: 8.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
