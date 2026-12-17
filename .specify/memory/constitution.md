@@ -56,8 +56,11 @@ What cygnus sets out to do, each because of the tenets it names.
 - **G4 — Found by address alone.** Any member of a network found from its address, by what its
   members tell each other, signed, with no server to ask — up to the size its owner runs, every bound
   written down. *From T1, T5, T6.*
-- **G5 — A foundation, not a product.** A library of mechanisms with pluggable policies, free
-  software, on which anyone builds what they need; the VPN is one composition of it. *From T4, T7.*
+- **G5 — A foundation, not a product.** The building block of efficient distributed systems of every
+  kind and at every level of computing — peer-to-peer data exchange, VPNs, complex meshes of IoT
+  devices —, from a server down to a microcontroller: a library of mechanisms with pluggable policies,
+  free software, on which anyone builds what they need; the VPN is one composition of it. *From T4,
+  T7.*
 - **G6 — The middleman retired.** The everyday needs that today go through a company's computers —
   reaching one's own machines, keeping one's own files — met by one's own machines, directly.
   *From T1, T2, T3.*
@@ -70,14 +73,14 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 
 | Tenet | Goals | Principles |
 |---|---|---|
-| T1 Your computers are yours to reach | G1, G2, G4, G6 | III, VII, VIII |
+| T1 Your computers are yours to reach | G1, G2, G4, G6 | III, VII, VIII, XV |
 | T2 No trusted third party | G2, G3, G6 | III, V, VI, VIII, XIV |
 | T3 The network belongs to its owner | G3, G6 | I, V, VIII, XIV |
 | T4 Free as in freedom | G5 | I, III, IX |
-| T5 No center, no hierarchy | G1, G4 | VII, VIII |
+| T5 No center, no hierarchy | G1, G4 | VII, VIII, XV |
 | T6 Every machine its own address | G1, G4 | VII |
-| T7 Direct and simple | G2, G5 | I, III, VIII, IX, XI, XIII |
-| T8 Secure without compromise, and honest | G2, G3, G7 | II, III, IV, V, VI, VIII, X, XI, XII, XIV |
+| T7 Direct and simple | G2, G5 | I, III, VIII, IX, XI, XIII, XV, XVI |
+| T8 Secure without compromise, and honest | G2, G3, G7 | II, III, IV, V, VI, VIII, X, XI, XII, XIV, XV, XVI |
 
 ## Core Principles
 
@@ -133,8 +136,8 @@ Facing an ambiguity, the most restrictive default applies. A value that could no
 becomes a default value. A peer that does not prove who it is exchanges no byte of application data.
 A configuration that does not validate is refused whole, saying what is wrong; it is never completed
 with a guess, and a reload that does not validate leaves the configuration in force untouched. A chain
-that cannot be checked in full — a link outside its time, a clock that cannot be read, an issuer that
-may not issue — grants nothing.
+that cannot be checked in full — a link that does not verify, an issuer that may not issue — grants
+nothing.
 
 **Why:** the silent error is the most expensive one. A value invented in one place becomes a wrong
 decision in another.
@@ -250,7 +253,7 @@ nobody's scrutiny yet. Saying so, component by component, is the honest substitu
 **From the philosophy** — T8; G7: honesty about what is not protected — an implementation nobody
 else has reviewed is named, with its safeguard and its way out, rather than passed off as sound.
 
-### V. Independent Authorities, One Key per Purpose
+### V. Independent Authorities, Bounded Delegation
 
 - **Chains are made externally.** A network's root, the anchors and leaves beneath it, their keys
   and the links that sign each key with its parent's are made **externally**, by whatever tool the
@@ -274,22 +277,28 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
   revocation names its key or the link itself (Principle XIII). A time of validity would have to
   outlast every connection and every renewal — a year or more —, which protects little, and would make
   every node depend on a clock it may not have.
-- **One key per purpose.** A key serves one purpose only ([NIST-800-57] §5.2): a node's key proves
-  the node and nothing else; the key that signs a network's revocation lists signs those and nothing
-  else.
+- **Roles are the owner's to combine.** A link grants its key one role or several — member, relay,
+  issuer, lists —, and the owner decides which. One key per purpose ([NIST-800-57] §5.2) — a node's
+  key proving the node, a list key signing lists — is the practice cygnus's tooling and documentation
+  recommend, never a limit cygnus imposes. Each format a key signs is signed under a type of its own —
+  a link, a revocation list, a record —, so a signature made for one never passes as another, whatever
+  roles the key holds.
 - **Keys in memory are wiped.** Every secret cygnus holds is zeroed in memory when it ceases to exist.
 - **What cygnus cannot protect is said.** A key the application hands cygnus is exactly as safe as the
   application keeps it; cygnus states this, and never pretends to protect what it does not hold.
 
-**Why:** a root made outside cygnus is not weakened by a bug in cygnus. One key per purpose limits the
-damage of a leak to one purpose. A chain that states its own limits — who may issue, and how deep —
-keeps a member from issuing beyond them by construction, not by the operator's discipline: the
-mistake X.509's missing issuer constraints let happen is not possible here.
+**Why:** a root made outside cygnus is not weakened by a bug in cygnus. A key kept to one purpose, where
+the owner can, limits the damage of a leak to that purpose; a type for every format keeps a key of
+several roles from having one role's signature taken for another's. A chain that states its own
+limits — who may issue, and how deep — keeps a member from issuing beyond them by construction, not by
+the operator's discipline: the mistake X.509's missing issuer constraints let happen is not possible
+here.
 
 **From the philosophy** — T2, T3, T8; G3: the root is made with the owner's own tool and held by the
 owner alone, so no one — not even cygnus — stands between owners and their networks (T2), and whom to
-trust is theirs to say (T3, G3); one key per purpose, and delegation bounded by the chain, keep a leak
-or a careless issuer from becoming a loss of everything (T8).
+trust is theirs to say (T3, G3); keys kept to their purpose, signatures kept to their type, and
+delegation bounded by the chain, keep a leak or a careless issuer from becoming a loss of everything
+(T8).
 
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
@@ -509,6 +518,68 @@ was written to keep out.
 judged by mathematics — a chain to a root, a whole key — and not by anyone's database (T2); and what is
 not written stays shut, the strictest default security asks (T8, G7).
 
+### XV. Ready for a Microcontroller
+
+cygnus is written to run, one day, wherever a network's members are — down to a microcontroller such
+as an ESP32 — **with no loss of features and no loss of security**: the whole stack — cygnus, the
+overlay egregora and the store merkv ([LIT-EGREGORA], [LIT-MERKV]) — usable by an application that has
+no operating system's standard library. It stands beside Principle XIII: what runs on such a device
+reacts to events, and spends nothing while nothing happens.
+
+- **`std` is a feature, on by default.** Turned off, what is left builds on `core` and `alloc` alone;
+  until that day, every crate is written for it.
+- **Pure logic is pure.** Identity, chains and their encoding, the rules, the revocations, the
+  records — every format and every judgement — use `core` and `alloc` alone: no lock, no file, no
+  socket, no clock and no thread of their own. What needs an operating system — the transport, the
+  executor, locks, time — stays at the edge, in modules of its own.
+- **Every bound written, every size known.** What a node keeps and what it reads is bounded in the
+  specification, so the memory a deployment needs is counted before it runs.
+- **Nothing traded for size.** A build for a microcontroller offers what the others offer, with the
+  same cryptography and the same checks; what cannot run there yet is said, never quietly left out.
+- **Tuned both ways.** Where speed and footprint pull apart — a cache, an index, a table kept in
+  memory, a buffer —, cygnus offers both: a tuning for speed and fast in-memory access on a host with
+  room, and one for a device short of memory or of processor; the same features and the same security
+  under either, the choice the application's — a feature when it is made at build time, an option when
+  at run time (Principle XVI).
+- **The transport stays iroh's until every core feature runs on it.** Then cygnus becomes its own
+  implementation of iroh's protocol — leaner, stricter, with fewer dependencies, and still speaking to
+  iroh's relays; until then iroh stays wrapped as Principle IX says, so that the change stays inside one
+  module.
+
+**Why:** a network is only as owned as the smallest device in it: a sensor that cannot join on the
+terms a server joins on either joins on weaker ones, or through a gateway that speaks for it.
+
+**From the philosophy** — T1, T5, T7, T8; G1, G5, G7: every machine its own address and its own reach,
+the smallest included (T1, G1); no gateway standing between a device and its network (T5); the same
+protection on every device (T8, G7); and a foundation that fits wherever someone builds on it (G5),
+which only small, pure parts allow (T7).
+
+### XVI. Zero-Cost Abstractions
+
+cygnus highly favours **zero-cost abstractions**, across the whole system: an abstraction costs nothing
+at run time beyond the code it stands for. It stands beside Principles XIII and XV.
+
+- **Static first.** Where a choice is made when the program is built — an implementation, a backend, a
+  feature —, it is a generic or a feature the compiler resolves, not a lookup at run time.
+- **Dynamic only where the choice comes at run time.** What an application plugs in while it runs — an
+  admission policy, a key exchange or a cipher suite of its own — may be a trait object: asked once per
+  connection or per change where it can be, and on the hot path only where the layer under it already
+  dispatches the same way.
+- **The hot path adds nothing.** On every path a packet or a message takes, an abstraction adds no
+  allocation, no copy, no lock and no indirection that hand-written code would not have; a type that
+  only names a value — an identifier, an address, a group — is that value.
+- **Measured, not assumed.** Where a cost is in doubt, it is measured on the slowest host cygnus is
+  tested on, and the measure is written beside the decision; an abstraction that costs at run time
+  where none could is justified in the plan that adds it.
+
+**Why:** a library pays for its abstractions in every program built on it, on every packet; and on a
+microcontroller (Principle XV), what an abstraction costs is what the device has no more of.
+
+**From the philosophy** — T7, T8; G2, G5, G7: simple at run time as in the source (T7); the strongest
+protection affordable on the smallest device, because nothing else spends what it needs (T8, G7); a
+direct path as fast as a straight line (G2); and a foundation anyone builds on without paying for its
+abstractions (G5).
+
 ## Hard Rules
 
 They admit no exception, and every plan is checked against each one.
@@ -574,6 +645,8 @@ They admit no exception, and every plan is checked against each one.
     network or the router; each is reached only when the configuration names it. There is no public
     table.
 25. **Rules only allow** (Principle XIV). There is no deny rule, and with no rule nothing connects.
+26. **Pure logic on `core` and `alloc`** (Principle XV). Formats, rules and judgements hold no lock,
+    open no file or socket, read no clock and start no thread of their own; `std` stays at the edge.
 
 ## Development Workflow
 
@@ -682,4 +755,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 8.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-16
+**Version**: 9.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-17

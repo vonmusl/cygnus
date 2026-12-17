@@ -171,6 +171,8 @@ These are the constitution's hard rules, with the detail an author needs.
 - **Every function has a `///` comment stating its intent**, how it relates to its neighbours, and the reason for a choice that is not obvious. A comment that describes behaviour that no longer exists is fixed in the same change.
 - **Blocking code never runs on the async executor.**
 - **Events, not polling** (Principle XIII): a change is published when it happens; a timer exists only where no event does.
+- **Written for a microcontroller** (Principle XV, hard rule 26): formats, rules and judgements use `core` and `alloc` alone — no lock, file, socket, clock or thread of their own —, and `std` stays at the edge, in the transport and in the live state of a policy. Pure modules name `core::` and `alloc::` paths, and clippy's `std_instead_of_core` and `std_instead_of_alloc` hold them to it. Every size a node keeps or reads is bounded. Where speed and footprint pull apart, both tunings are offered, with the same features and the same security.
+- **Zero-cost abstractions** (Principle XVI): a choice made at build time is a generic or a feature; a trait object only for what the application plugs in at run time, asked per connection or per change rather than per packet wherever it can be.
 - **Tests**: a module's unit tests live in it (`#[cfg(test)]`); suites that need sockets live in the crate's `tests/` and run in the test container; structural checks are POSIX `sh` contracts in `tests/contracts/`, ShellCheck-clean. **No Python** but Spec Kit's.
 
 ### Security — what every change keeps true
