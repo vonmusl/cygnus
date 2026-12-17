@@ -162,7 +162,8 @@ packets go to that peer alone.
 
 1. **Given** an endpoint with only its credentials, **When** it runs, **Then** no packet leaves it
 2. **Given** the same endpoint, **When** the application dials a peer at a given address, **Then** the
-   only packets that leave go to that address
+   only packets that leave go to that peer alone — the address given, and those the peer proves it is
+   reached at
 
 ---
 

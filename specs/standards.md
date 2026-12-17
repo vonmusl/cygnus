@@ -76,7 +76,7 @@
 | `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and its `urn:uuid:` form | free (IETF) | `RFC-9562.txt` |
 | `RFC-9052` | RFC 9052 — *CBOR Object Signing and Encryption (COSE): Structures and Process* | 2022 | The envelope of a chain's link and of a revocation list: the COSE_Sign1 message, its headers and the bytes its signature covers | free (IETF) | `RFC-9052.txt` |
 | `RFC-9053` | RFC 9053 — *CBOR Object Signing and Encryption (COSE): Initial Algorithms* | 2022 | EdDSA with Ed25519 in COSE, and the key type and curve of an Ed25519 COSE key | free (IETF) | `RFC-9053.txt` |
-| `RFC-8392` | RFC 8392 — *CBOR Web Token (CWT)* | 2018 | The claims of a link and of a revocation list: a link's identifier, a list's time of making | free (IETF) | `RFC-8392.txt` |
+| `RFC-8392` | RFC 8392 — *CBOR Web Token (CWT)* | 2018 | The claims of a link and of a revocation list: a link's identifier, the private claims named by text | free (IETF) | `RFC-8392.txt` |
 | `RFC-8747` | RFC 8747 — *Proof-of-Possession Key Semantics for CBOR Web Tokens (CWTs)* | 2020 | The claim that binds a link to its subject's key | free (IETF) | `RFC-8747.txt` |
 | `RFC-8949` | RFC 8949 — *Concise Binary Object Representation (CBOR)* | 2020 | The encoding of links, chains and revocation lists, in its deterministic form | free (IETF) | `RFC-8949.txt` |
 | `RFC-9596` | RFC 9596 — *CBOR Object Signing and Encryption (COSE) "typ" (type) Header Parameter* | 2024 | The type that names a cygnus link or revocation list in its protected header, so that a signature made for anything else never passes as one | free (IETF) | `RFC-9596.txt` |
@@ -92,7 +92,8 @@
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `RFC-4193` | RFC 4193 — *Unique Local IPv6 Unicast Addresses* | 2005 | The fd00::/8 range a node's address and subnet live in by default | free (IETF) | `RFC-4193.txt` |
-| `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address, and the ranges already assigned a meaning that a configured prefix may not take | free (IETF) | `RFC-4291.txt` |
+| `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address and of a prefix, and the ranges already assigned a meaning that a configured prefix may not take | free (IETF) | `RFC-4291.txt` |
+| `RFC-4632` | RFC 4632 — *Classless Inter-domain Routing (CIDR): The Internet Address Assignment and Aggregation Plan* | 2006 | The text form of an IPv4 network, an address and a prefix length, in an access rule's `underlay` | free (IETF) | `RFC-4632.txt` |
 | `RFC-8200` | RFC 8200 — *Internet Protocol, Version 6 (IPv6) Specification* | 2017 | The packet the tunnel carries: its header, source and destination, and the minimum link MTU | free (IETF) | `RFC-8200.txt` |
 | `RFC-4443` | RFC 4443 — *Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification* | 2006 | What the tunnel answers a packet too big for the path, or sent where no rule lets it go | free (IETF) | `RFC-4443.txt` |
 

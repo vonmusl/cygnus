@@ -33,6 +33,8 @@ the host's firewall.
 | `RFC-9052` | The COSE_Sign1 envelope of a revocation list |
 | `RFC-8949` | The CBOR encoding of a revocation list |
 | `RFC-8032` | The Ed25519 signature of a revocation list |
+| `RFC-4291` | The text of an IPv6 network in `underlay` |
+| `RFC-4632` | The text of an IPv4 network in `underlay` |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -76,7 +78,8 @@ the anchor's link; see both connections closed as revoked, and a new dial refuse
    path, **Then** that connection is closed at once and reported as revoked
 2. **Given** a revocation list whose signature does not verify, or that a key without the role `lists`
    signed, **When** it is handed to the node, **Then** nothing changes
-3. **Given** a revocation list older than the one held, **When** it arrives, **Then** it is ignored
+3. **Given** a revocation list whose order is not greater than that of the list its signer signed
+   before, **When** it arrives, **Then** it is refused and nothing changes
 
 ---
 
@@ -106,6 +109,13 @@ and a peer of no group refused.
   widely, and the tooling that writes rules warns of it (`specs/014-vpn`).
 - A revoked key that is on no open connection's path changes nothing until such a peer dials.
 - A connection allowed only over a direct path is judged again when its path moves to a relay.
+- A path cygnus cannot place matches neither `via` nor `underlay`: a rule with a qualifier fails
+  closed.
+- A root's or an authority's own key holds no link and so no role: only `key:` and `anyone` match it.
+- A list key whose key or link is revoked — by the application or by another list — signs lists that
+  count for nothing until it is no longer revoked; two list keys that revoke each other both count for
+  nothing.
+- A candidate that asks for a network other than the node's is refused with code 1.
 
 ## Requirements *(mandatory)*
 
@@ -115,10 +125,10 @@ and a peer of no group refused.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`
   - **Test**: `crates/cygnus-core/src/lists/tests.rs`
-- **FR-002** `[implemented]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and refuse a proven peer whose path holds one of them — its own key, or the key of an authority that actually signed on its path, found by signature and not by the order presented —, so that blocking an authority refuses everything it issued and blocking a group's authority refuses the whole group.
+- **FR-002** `[pending]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and link identifiers (`specs/002-chains`) and refuse a proven peer whose path holds one of them — its own key, the key of an authority that actually signed on its path, found by signature and not by the order presented, or the identifier of a link on it —, so that blocking an authority or its link refuses everything it issued and blocking a group's authority refuses the whole group.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/lists/mod.rs`
-  - **Test**: `crates/cygnus-core/src/lists/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+  - **Code**: —
+  - **Test**: —
 - **FR-003** `[implemented]` — The system MUST accept a whitelist and a blacklist changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer admitted, giving the application the typed reason, and tell the application of every peer whose group changed.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`, `crates/cygnus-core/src/transport/mod.rs`
@@ -135,7 +145,7 @@ and a peer of no group refused.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`
   - **Test**: `crates/cygnus-core/src/lists/tests.rs`
-- **FR-007** `[pending]` — The system MUST offer access rules as an admission policy: each rule allows, for one direction (FR-008), the candidates its selector matches (FR-009), under its qualifiers when it has any (FR-011); a candidate is admitted when any rule allows it, into the first group its leaf's link grants, or into none when it grants none; and refused with code 1 when no rule does. No rule denies, the order of the rules never changes a verdict, the rules given from any number of places are judged as one union, and with no rule no one is admitted.
+- **FR-007** `[pending]` — The system MUST offer access rules as an admission policy: each rule allows, for one direction (FR-008), the candidates its selector matches (FR-009), under its qualifiers when it has any (FR-011); a candidate is admitted when any rule allows it, into the first group its leaf's link grants as its chain validates to the network's root (`specs/002-chains`), or into none when it grants none or does not validate to it; and refused with code 1 when no rule does. No rule denies, the order of the rules never changes a verdict, the rules given from any number of places are judged as one union, and with no rule no one is admitted.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -143,15 +153,15 @@ and a peer of no group refused.
   - **Standard**: [NIST-800-53] AC-4 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-009** `[pending]` — The system MUST match candidates by the selectors of the table *Selectors*, each naming a key by all its 32 bytes and never by a prefix, and match a set of selectors when any one of them matches.
+- **FR-009** `[pending]` — The system MUST match candidates by the selectors of the table *Selectors*, each naming a key by all its 32 bytes and never by a prefix, and match a set of selectors when any one of them matches; match a chain selector — `root:`, `authority:`, `group:`, `any-root` — only when the leaf's link, on the path validated, grants the role the rule's direction calls for — `member` for `control`, `in` and `out`, `relay` for `relay` —, whatever other roles it grants, a key holding one role or several.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-010** `[pending]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list* — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`) and whose leaf's link grants the role `lists`; refuse a list for another network, one that does not verify, or one whose sequence is not newer than the list held; add its keys and link identifiers to the revocations, the newer list replacing the older whole; and judge every open connection again at once, as FR-012 says.
+- **FR-010** `[pending]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list*, bounded before any signature is checked — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`), whose leaf's link grants the role `lists`, and whose path holds no revoked key or link; refuse a list for another network, one that does not verify, one whose order is not greater than that of the list its signer signed before, or one from a seventeenth signer; hold the newest list of each signer, at most 16 per network, a newer list replacing its signer's older one whole; take as revoked the keys and link identifiers of the application's blacklist and of every list held whose signer's path holds no key or link the blacklist or any list held revokes; and judge every open connection again at once, as FR-012 says.
   - **Standard**: [RFC-9052] §4.4 · [RFC-8032] §5.1.7 · [NIST-800-53] AC-2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-011** `[pending]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, and judge a connection again when its path or its outer address changes.
+- **FR-011** `[pending]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, every qualifier a rule gives holding, any one network of its `underlay`; match neither on a path it cannot place; and judge a connection again when its path or its outer address changes, as the transport reports it.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -163,7 +173,7 @@ and a peer of no group refused.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-014** `[pending]` — The system MUST offer the revocations and the access rules together as its default admission policy: refuse with code 2 a candidate whose proven path holds a revoked key — its own, or one that signed on its path — or a revoked link identifier, before any rule is read; then judge it by the rules, as FR-007 says; and revoke the peer of an open connection as FR-012 says.
+- **FR-014** `[pending]` — The system MUST offer the revocations and the access rules together as its default admission policy, for one network: refuse with code 2 a candidate whose proven path holds a revoked key — its own, or one that signed on its path — or a revoked link identifier, before any rule is read; refuse with code 1 a candidate that asks for another network; then judge it by the rules, as FR-007 says; and revoke the peer of an open connection as FR-012 says.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -184,12 +194,15 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 
 | Selector | Matches a candidate when |
 |---|---|
-| `root:K` | Its chain validates to `K`, within what every issuer on the path may grant (`specs/002-chains`) |
-| `authority:K depth n` | Its chain reaches `K` within `n` links |
-| `group:G` | Its leaf's link grants the group `G`, from an issuer allowed to grant it |
-| `key:K` | Its proven key is `K` |
-| `any-root` | Its chain validates to any root a network of the node declares |
+| `root:K` | Its chain validates to `K`, within what every issuer on the path may grant (`specs/002-chains`), and its leaf holds the direction's role |
+| `authority:K depth n` | Its chain validates to `K` within `n` links, `n` from 1 to 4, and its leaf holds the direction's role |
+| `group:G` | Its chain validates to the network's root, its leaf holds the direction's role, and its leaf's link grants the group `G` |
+| `key:K` | Its proven key is `K`, whatever roles it holds |
+| `any-root` | Its chain validates to any root a network of the node declares, the network's own included, and its leaf holds the direction's role |
 | `anyone` | Any proven key, with a chain or without one |
+
+The direction's role is `member` for `control`, `in` and `out`, and `relay` for `relay`. A root's or an
+authority's own key holds no link, so no role: only `key:` and `anyone` match it.
 
 ### Qualifiers
 
@@ -197,7 +210,7 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 |---|---|
 | `via direct` | The connection's path is direct now |
 | `via relay` | The connection's path goes through a relay now |
-| `underlay C` | The peer's outer IP address lies in the network `C` |
+| `underlay C, …` | The peer's outer IP address, on a direct path, lies in one of the networks `C` — an address and a prefix length, no bit set past the length ([RFC-4291] §2.3, [RFC-4632] §3.1) |
 
 ### The bytes of a revocation list
 
@@ -205,20 +218,22 @@ inside a tunnel the node opened, the host's firewall drops what is new on the in
 |---|---|
 | List | a COSE_Sign1 message as a link's (`specs/002-chains`), its protected header's type the text `cygnus-revocations-v1` |
 | Network | the claim `cy-network`: the network's root key, 32 bytes |
-| Sequence | the claim `cy-sequence`: an unsigned integer that only grows; a newer list replaces the older whole |
-| Made | the claim `6`: the time the list was made, in seconds since 1970 in UTC |
-| Revoked keys | the claim `cy-keys`: a list of Ed25519 public keys, 32 bytes each |
-| Revoked links | the claim `cy-links`: a list of link identifiers, 16 bytes each |
-| Signer's chain | the claim `cy-chain`: the chain of the key that signs the list, to the network's root, its leaf's link granting the role `lists` |
-| Bounds | at most 1 024 entries in all; at most 40 KiB |
+| Order | the claim `cy-order`: two unsigned integers; a list is newer than another of its signer when its first is greater, or its first is equal and its second greater. cygnus gives them no meaning: an epoch and a count, a time and a count, as the signer's tooling chooses |
+| Revoked keys | the claim `cy-keys`: a list of Ed25519 public keys, 32 bytes each; left out when empty |
+| Revoked links | the claim `cy-links`: a list of link identifiers, 16 bytes each; left out when empty |
+| Signer's chain | the claim `cy-chain`: the bytes of the chain of the key that signs the list (`specs/002-chains`), to the network's root, its leaf's link granting the role `lists` |
+| Refused | any other claim; an entry twice; a key cygnus refuses (`specs/001-keys-and-identity`) |
+| Bounds | at most 1 024 entries in all; at most 40 KiB; at most 16 signers held per network |
 
 ### Key Entities
 
 - **Group**: an authority's public key, a depth and a name; what the whitelist admits a peer as.
 - **Whitelist**: the ordered groups; a peer takes the first it fits.
-- **Blacklist**: the keys and link identifiers revoked, from the application and from revocation lists.
-- **Revocation list**: a network's signed list of revoked keys and links, with a sequence that grows.
-- **Access rule**: a direction, a selector and optional qualifiers; it only allows.
+- **Blacklist**: the keys and link identifiers the application revokes.
+- **Revocation list**: a network's signed list of revoked keys and links, with an order its signer
+  states; the newest of each signer is held.
+- **Revocations**: the blacklist and the entries of every list held whose signer is not itself revoked.
+- **Access rule**: a direction, one or more selectors and optional qualifiers; it only allows.
 - **Selector**: what a rule matches in a candidate's proven chain or key.
 - **Qualifier**: a condition on a connection's path or its peer's outer address.
 
