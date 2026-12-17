@@ -14,9 +14,13 @@
 //! ([`config`]), its key and its chain, made externally, and the generator every random byte comes from
 //! ([`random`]).
 
+extern crate alloc;
+
+pub mod access;
 pub mod admission;
 pub mod chain;
 pub mod config;
+mod cose;
 pub mod identity;
 pub mod lists;
 pub mod random;

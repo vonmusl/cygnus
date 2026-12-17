@@ -3,19 +3,21 @@
 //! Two plain lists, given by the application. The **whitelist** is a list of groups, each an
 //! authority's public key, a depth and a name: depth 0 admits the authority's own key, 1 also the keys
 //! it signed, 2 also the keys those signed, and so on. A peer is admitted into the first group its
-//! chain fits, for the key its handshake proved (`crate::chain`). The
-//! **blacklist** is a list of Ed25519 public keys: a peer whose path holds one — its own key, or the key
-//! of an authority that really signed on its path — is refused, so blocking an authority shuts out
-//! everything it issued, and blocking a group's authority shuts out the group.
+//! chain fits, for the key its handshake proved (`crate::chain`). The **blacklist** is a list of Ed25519
+//! public keys and link identifiers: a peer whose path holds one — its own key, the key of an authority
+//! that really signed on its path, or a link on it — is refused, so blocking an authority or its link
+//! shuts out everything it issued, and blocking a group's authority shuts out the group.
 //!
 //! cygnus neither checks, signs nor orders the lists (FR-004): where they come from, and how securely,
 //! is the application's. Both change while connections are open ([`Lists::set_white`],
 //! [`Lists::set_black`]): every open connection is judged again at once; the one no longer admitted is
 //! ended with its reason, the one whose group changed is told its new group (FR-003).
 //!
-//! Together the two lists are cygnus's default admission policy (FR-006; `crate::admission`): they judge
-//! every candidate alike, whatever its connection is for, refusing with [`NO_GROUP`] a chain that fits
-//! no group and with [`BLOCKED`] a peer whose path holds a blocked key.
+//! Together the two lists are an admission policy of their own (FR-006; `crate::admission`), beside
+//! the default, the revocations and the access rules (`crate::access`): they judge every candidate
+//! alike, whatever its connection is for, refusing with [`NO_GROUP`] a chain that fits no group and with
+//! [`BLOCKED`] a peer whose path holds a blocked key or link. The blacklist is also the application's
+//! part of the default policy's revocations.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -23,13 +25,13 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, Weak};
 
 pub use crate::admission::GroupName;
 use crate::admission::{self, Admission, Candidate, Hold, OnVerdict, Verdict};
-use crate::chain::Chain;
+use crate::chain::{Chain, LinkId, ValidatedPath};
 use crate::identity::PublicKey;
 
 /// The code the lists refuse a chain that fits no group with (FR-006).
 pub const NO_GROUP: u16 = 1;
 
-/// The code the lists refuse a peer whose path holds a blocked key with (FR-006).
+/// The code the lists refuse a peer whose path holds a blocked key or link with (FR-006).
 pub const BLOCKED: u16 = 2;
 
 /// One group of a whitelist: an authority, the depth below it a chain may reach it from, and its name.
@@ -50,8 +52,8 @@ impl Group {
     }
 
     /// The group's name.
-    pub fn name(&self) -> GroupName {
-        self.name
+    pub fn name(&self) -> &GroupName {
+        &self.name
     }
 
     /// The group's depth.
@@ -85,17 +87,19 @@ impl Whitelist {
     }
 }
 
-/// The keys an endpoint refuses, wherever they sit on a peer's path.
+/// The keys and links an endpoint refuses, wherever they sit on a peer's path (FR-002).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Blacklist {
     /// The blocked keys.
     keys: BTreeSet<PublicKey>,
+    /// The blocked links, by their identifiers.
+    links: BTreeSet<LinkId>,
 }
 
 impl Blacklist {
-    /// The blacklist of `keys`.
-    pub fn new(keys: impl IntoIterator<Item = PublicKey>) -> Blacklist {
-        Blacklist { keys: keys.into_iter().collect() }
+    /// The blacklist of `keys` and `links`.
+    pub fn new(keys: impl IntoIterator<Item = PublicKey>, links: impl IntoIterator<Item = LinkId>) -> Blacklist {
+        Blacklist { keys: keys.into_iter().collect(), links: links.into_iter().collect() }
     }
 
     /// Whether `key` is blocked.
@@ -103,19 +107,34 @@ impl Blacklist {
         self.keys.contains(key)
     }
 
-    /// How many keys are blocked.
-    pub fn len(&self) -> usize {
-        self.keys.len()
+    /// Whether the link `link` is blocked.
+    pub fn contains_link(&self, link: &LinkId) -> bool {
+        self.links.contains(link)
     }
 
-    /// Whether no key is blocked.
+    /// The blocked keys, in order.
+    pub fn keys(&self) -> impl Iterator<Item = &PublicKey> {
+        self.keys.iter()
+    }
+
+    /// The blocked links, in order.
+    pub fn links(&self) -> impl Iterator<Item = &LinkId> {
+        self.links.iter()
+    }
+
+    /// How many keys and links are blocked.
+    pub fn len(&self) -> usize {
+        self.keys.len() + self.links.len()
+    }
+
+    /// Whether nothing is blocked.
     pub fn is_empty(&self) -> bool {
-        self.keys.is_empty()
+        self.keys.is_empty() && self.links.is_empty()
     }
 }
 
 /// Why the lists do not admit a peer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, thiserror::Error)]
+#[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum Refused {
     /// Its chain fits no group of the whitelist.
     #[error("its chain fits no group of the whitelist")]
@@ -131,6 +150,17 @@ pub enum Refused {
         /// The blocked key.
         key: PublicKey,
     },
+    /// A link of its path is on the blacklist: `above` links above its own — 0 for its own link —, on
+    /// the path that fit `group`.
+    #[error("the link {link}, {above} link(s) above its own on its path in {group}, is on the blacklist")]
+    BlockedLink {
+        /// The group its chain fit.
+        group: GroupName,
+        /// How far above the peer's own link the blocked link is.
+        above: u8,
+        /// The blocked link.
+        link: LinkId,
+    },
 }
 
 /// The two lists at one moment.
@@ -143,23 +173,27 @@ struct State {
 }
 
 impl State {
-    /// The first group `chain` fits for `leaf`, and the keys of its path there, the peer's own first;
-    /// or [`Refused::NoGroup`].
-    fn fits(&self, leaf: &PublicKey, chain: &Chain) -> Result<(GroupName, Vec<PublicKey>), Refused> {
+    /// The first group `chain` fits for `leaf`, and the path there; or [`Refused::NoGroup`].
+    fn fits(&self, leaf: &PublicKey, chain: &Chain) -> Result<(GroupName, ValidatedPath), Refused> {
         self.white
             .groups
             .iter()
-            .find_map(|group| chain.validate(leaf, &group.authority, group.depth).ok().map(|path| (group.name, path.keys().to_vec())))
+            .find_map(|group| chain.validate(leaf, &group.authority, group.depth).ok().map(|path| (group.name.clone(), path)))
             .ok_or(Refused::NoGroup)
     }
 
-    /// The group `chain` admits `leaf` in — it fits one, and no key of its path there is blocked.
+    /// The group `chain` admits `leaf` in — it fits one, and no key or link of its path there is
+    /// blocked.
     fn admit(&self, leaf: &PublicKey, chain: &Chain) -> Result<GroupName, Refused> {
-        let (group, keys) = self.fits(leaf, chain)?;
-        match keys.iter().enumerate().find(|(_, key)| self.black.contains(key)) {
-            Some((above, key)) => Err(Refused::Blocked { group, above: u8::try_from(above).unwrap_or(u8::MAX), key: *key }),
-            None => Ok(group),
+        let (group, path) = self.fits(leaf, chain)?;
+        let above = |place: usize| u8::try_from(place).unwrap_or(u8::MAX);
+        if let Some((place, key)) = path.keys().iter().enumerate().find(|(_, key)| self.black.contains(key)) {
+            return Err(Refused::Blocked { group, above: above(place), key: *key });
         }
+        if let Some((place, link)) = path.links().iter().enumerate().find(|(_, link)| self.black.contains_link(link)) {
+            return Err(Refused::BlockedLink { group, above: above(place), link: *link });
+        }
+        Ok(group)
     }
 }
 
@@ -168,7 +202,7 @@ impl State {
 fn refusal(refused: &Refused) -> admission::Refused {
     let code = match refused {
         Refused::NoGroup => NO_GROUP,
-        Refused::Blocked { .. } => BLOCKED,
+        Refused::Blocked { .. } | Refused::BlockedLink { .. } => BLOCKED,
     };
     admission::Refused::new(code, refused.to_string())
 }
@@ -190,7 +224,7 @@ impl Watch {
     /// Judges the connection again under `state`, and tells it when that changed anything.
     fn judge(&self, state: &State) {
         let mut group = self.group.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(was) = *group else {
+        let Some(was) = group.as_ref() else {
             return;
         };
         match state.admit(&self.leaf, &self.chain) {
@@ -198,9 +232,9 @@ impl Watch {
                 *group = None;
                 (self.on)(Verdict::Revoked(refusal(&refused)));
             }
-            Ok(now) if now != was => {
-                *group = Some(now);
-                (self.on)(Verdict::Regrouped(now));
+            Ok(now) if now != *was => {
+                *group = Some(now.clone());
+                (self.on)(Verdict::Regrouped(Some(now)));
             }
             Ok(_) => {}
         }
@@ -290,7 +324,7 @@ impl Lists {
     fn watch(&self, leaf: PublicKey, chain: Chain, on: OnVerdict) -> Result<(Arc<Watch>, GroupName), Refused> {
         let mut watches = self.0.watches.lock().unwrap_or_else(PoisonError::into_inner);
         let group = self.state().admit(&leaf, &chain)?;
-        let watch = Arc::new(Watch { leaf, chain, group: Mutex::new(Some(group)), on });
+        let watch = Arc::new(Watch { leaf, chain, group: Mutex::new(Some(group.clone())), on });
         watches.retain(|watch| watch.strong_count() > 0);
         watches.push(Arc::downgrade(&watch));
         Ok((watch, group))
@@ -301,9 +335,9 @@ impl Admission for Lists {
     /// The lists as the default admission policy (FR-006): the candidate judged as FR-001 and FR-002
     /// say, whatever its connection is for, and watched at every change of the lists while the hold is
     /// kept (FR-003).
-    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(GroupName, Hold), admission::Refused> {
+    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(Option<GroupName>, Hold), admission::Refused> {
         let (watch, group) = self.watch(candidate.key(), candidate.chain().clone(), on).map_err(|refused| refusal(&refused))?;
-        Ok((group, Hold::new(watch)))
+        Ok((Some(group), Hold::new(watch)))
     }
 }
 

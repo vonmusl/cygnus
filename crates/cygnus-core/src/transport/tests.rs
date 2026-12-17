@@ -9,8 +9,11 @@ use std::time::Duration;
 use super::*;
 use crate::chain::tests::{chain, key};
 use crate::config::Options;
+use crate::access::tests::list;
+use crate::access::{Access, Direction, Rule, NO_RULE, REVOKED};
+use crate::admission::tests::group;
 use crate::admission::{Admission, Judge, Refused, Stack, NO_POLICY};
-use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist, BLOCKED, NO_GROUP};
+use crate::lists::{Blacklist, Group, Lists, Whitelist, BLOCKED, NO_GROUP};
 use crate::random::SharedRandom;
 use crate::tls::tests::{counting, credentials, identity, ByHandChaCha, ByHandX25519};
 use crate::tls::{CipherSuite, KeyExchange, Profile};
@@ -20,9 +23,9 @@ fn options() -> Options {
     Options { listen: "127.0.0.1:0".parse().unwrap(), ..Options::default() }
 }
 
-/// The lists of the tests: the nodes under the root, to depth 2, as group 0.
+/// The lists of the tests: the nodes under the root, to depth 2, as the group `regular`.
 fn lists() -> Lists {
-    Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(0))]), Blacklist::default())
+    Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, group("regular"))]), Blacklist::default())
 }
 
 /// The endpoint of the throwaway node `name`, with `options`, admitting by `policy`.
@@ -63,7 +66,7 @@ async fn two_endpoints_connect_both_ways() {
     assert_eq!(from_a.peer().id(), key("node-a").id());
     assert_eq!(from_a.peer().address(), key("node-a").id().address(yggdrasil));
     assert_eq!(from_a.peer().subnet(), key("node-a").id().subnet().network(yggdrasil));
-    assert_eq!(from_a.peer().group(), GroupName(0));
+    assert_eq!(from_a.peer().group(), Some(&group("regular")));
     assert_eq!(from_a.peer().chain(), &chain("node-a"));
     let (to_a, _) = connect(&b, &a, "node-a").await;
     assert_eq!(to_a.peer().public_key(), key("node-a"));
@@ -117,11 +120,11 @@ async fn a_chain_for_another_key_is_refused() {
 /// accepting end keeps the reason, the dialing end learns the code; an empty stack admits no one.
 #[tokio::test(flavor = "multi_thread")]
 async fn policies_refuse_with_their_codes() {
-    let blocking = Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, GroupName(0))]), Blacklist::new([key("anchor")]));
+    let blocking = Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, group("regular"))]), Blacklist::new([key("anchor")], []));
     let b = endpoint_with("node-b", options(), Arc::new(blocking)).await;
     let a = endpoint("node-a").await;
     assert_eq!(a.dial(key("node-b"), &at(&b)).await.unwrap_err().refusal(), Some(Refusal::Policy(BLOCKED)));
-    let not_a = Judge::new(|candidate: &crate::admission::Candidate| if candidate.key() == key("node-a") { Err(Refused::new(42, "node-a is not wanted here")) } else { Ok(GroupName(0)) });
+    let not_a = Judge::new(|candidate: &crate::admission::Candidate| if candidate.key() == key("node-a") { Err(Refused::new(42, "node-a is not wanted here")) } else { Ok(Some(group("regular"))) });
     let stacked = Stack::new(vec![Arc::new(lists()), Arc::new(not_a)]);
     let c = endpoint_with("node-c", options(), Arc::new(stacked)).await;
     let mut events = c.events();
@@ -229,7 +232,7 @@ async fn connections_end_as_they_should() {
     let b = endpoint_with("node-b", options(), Arc::new(lists_b.clone())).await;
     let a = endpoint("node-a").await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
-    lists_b.set_black(Blacklist::new([key("node-a")]));
+    lists_b.set_black(Blacklist::new([key("node-a")], []));
     assert!(matches!(from_a.closed().await, Ended::Revoked { .. }));
     let _ = to_b.closed().await;
     lists_b.set_black(Blacklist::default());
@@ -432,4 +435,94 @@ async fn a_key_with_no_locator_fails_at_once() {
     }
     assert!(fastest < Duration::from_millis(1), "{fastest:?}");
     assert_eq!(a.places_used(), 0);
+}
+
+/// The default policy of the tests for the test set's root: one rule of each `(direction, selector)`.
+fn access(rules: &[(Direction, &str)]) -> Access {
+    let rules = rules.iter().map(|(direction, selector)| Rule::new(*direction, vec![selector.parse().expect("a selector")], None, Vec::new()).expect("a rule")).collect();
+    Access::new(key("root"), Vec::new(), rules, Blacklist::default())
+}
+
+/// Spec 003 US1's three rules: the members of the root hold the network's links, open tunnels to the
+/// node and are dialed by it.
+fn three_rules() -> Access {
+    let root = format!("root:{}", key("root"));
+    access(&[(Direction::Control, &root), (Direction::In, &root), (Direction::Out, &root)])
+}
+
+/// Spec 003 US1, FR-007, FR-014; 004 FR-004, FR-009: under three rules, members of the root connect,
+/// each knowing the other's network and group; a stranger asking for another network is refused with
+/// code 1; a node with no rule for outgoing tunnels refuses the member it dials itself, with code 1;
+/// with no rule at all, no one connects.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_private_network_in_three_rules() {
+    let b = endpoint_with("node-b", options(), Arc::new(three_rules())).await;
+    let a = endpoint_with("node-a", options(), Arc::new(three_rules())).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    assert_eq!((from_a.peer().network(), to_b.peer().network()), (key("root"), key("root")));
+    assert_eq!((from_a.peer().group(), to_b.peer().group()), (Some(&group("staff")), Some(&group("lab"))));
+    let stranger = endpoint_with("stranger", options(), Arc::new(access(&[(Direction::Out, "anyone")]))).await;
+    assert_eq!(stranger.dial(key("node-b"), &at(&b)).await.unwrap_err().refusal(), Some(Refusal::Policy(NO_RULE)));
+    let root = format!("root:{}", key("root"));
+    let no_out = endpoint_with("node-c", options(), Arc::new(access(&[(Direction::In, &root)]))).await;
+    let error = no_out.dial(key("node-b"), &at(&b)).await.unwrap_err();
+    assert!(matches!(&error, Error::Barred { refused, .. } if refused.code() == NO_RULE), "{error}");
+    let nobody = endpoint_with("direct", options(), Arc::new(access(&[]))).await;
+    assert_eq!(a.dial(key("direct"), &at(&nobody)).await.unwrap_err().refusal(), Some(Refusal::Policy(NO_RULE)));
+}
+
+/// 64 connections to `accepting`, the node `name`: 32 from each of `first` and `second`.
+async fn sixty_four(first: &Endpoint, second: &Endpoint, accepting: &Endpoint, name: &str) -> Vec<(Connection, Connection)> {
+    let mut connections = Vec::with_capacity(64);
+    for _ in 0..32 {
+        connections.push(connect(first, accepting, name).await);
+        connections.push(connect(second, accepting, name).await);
+    }
+    assert_eq!(accepting.places_used(), 64);
+    connections
+}
+
+/// How long after `start` every accepted connection of `connections` has ended as revoked with `code`:
+/// they end side by side, so waiting for each in turn ends with the last.
+async fn all_revoked(connections: &[(Connection, Connection)], code: u16, start: std::time::Instant) -> Duration {
+    for (_, accepted) in connections {
+        let ended = accepted.closed().await;
+        assert!(matches!(&ended, Ended::Revoked { refused } if refused.code() == code), "{ended:?}");
+    }
+    start.elapsed()
+}
+
+/// Spec 003 US2, FR-010, FR-012, SC-001: a revocation list naming an anchor's link closes, in under a
+/// second, every one of 64 open connections from the two nodes it issued, as revoked; a new dial is
+/// refused with code 2.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_closes_connections_at_once() {
+    let policy = three_rules();
+    let node = endpoint_with("direct", options(), Arc::new(policy.clone())).await;
+    let a = endpoint_with("node-a", options(), Arc::new(three_rules())).await;
+    let b = endpoint_with("node-b", options(), Arc::new(three_rules())).await;
+    let connections = sixty_four(&a, &b, &node, "direct").await;
+    let start = std::time::Instant::now();
+    policy.take_list(&list("revoke-anchor")).expect("the list is taken");
+    let elapsed = all_revoked(&connections, REVOKED, start).await;
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+    // The places of the closed connections free as their handles go.
+    drop(connections);
+    let error = a.dial(key("direct"), &at(&node)).await.unwrap_err();
+    assert_eq!(error.refusal(), Some(Refusal::Policy(REVOKED)), "{error}");
+}
+
+/// Spec 003 FR-012, SC-004: a change of rules closes, in under a second, every one of 64 open
+/// connections it no longer allows, as refused by no rule.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_rules_closes_connections_at_once() {
+    let policy = three_rules();
+    let node = endpoint_with("direct", options(), Arc::new(policy.clone())).await;
+    let a = endpoint_with("node-a", options(), Arc::new(three_rules())).await;
+    let b = endpoint_with("node-b", options(), Arc::new(three_rules())).await;
+    let connections = sixty_four(&a, &b, &node, "direct").await;
+    let start = std::time::Instant::now();
+    policy.set_rules(Vec::new());
+    let elapsed = all_revoked(&connections, NO_RULE, start).await;
+    assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
 }

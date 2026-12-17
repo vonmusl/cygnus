@@ -2,8 +2,10 @@
 //!
 //! cygnus persists nothing and reads no configuration on its own: the application hands it filled-in
 //! structures. [`Options`] are the endpoint's — every one with a good, recommended default, documented
-//! where it is declared (FR-003) —; [`Config`] adds what has no safe default: the identity's key and
-//! chain, and the whitelist. A configuration is validated whole before any of it is used (FR-002).
+//! where it is declared (FR-003) —; [`Config`] adds what has no safe default, the identity's key and
+//! chain, and the admission: the revocations and the access rules, cygnus's default policy, which
+//! admit no one until a rule allows (`crate::access`), and the whitelist, a policy of its own, empty
+//! unless given (`crate::lists`). A configuration is validated whole before any of it is used (FR-002).
 //! With the `toml` feature, [`Config::from_toml`] reads the same structures from TOML text the
 //! application hands it, without opening any file (FR-004).
 
@@ -13,8 +15,9 @@ mod toml;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
-use crate::identity::Prefix;
-use crate::lists::Lists;
+use crate::access::Access;
+use crate::identity::{Prefix, PublicKey};
+use crate::lists::Whitelist;
 use crate::tls::{CipherSuite, Credentials, Profile};
 
 /// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
@@ -84,6 +87,10 @@ pub struct Options {
     /// default (spec 001, FR-012). Another octet separates networks, or — `02` — gives Yggdrasil's own
     /// addresses; one whose range already has a meaning cannot be built.
     pub prefix: Prefix,
+    /// The network the endpoint asks to be admitted to, by its root's key (spec 004, FR-004); by
+    /// default none, which asks for the root the endpoint's chain ends at — the issuer of its last link,
+    /// or its own key when it has no link.
+    pub network: Option<PublicKey>,
 }
 
 impl Default for Options {
@@ -104,6 +111,7 @@ impl Default for Options {
             idle: Duration::from_secs(30),
             port_mapping: false,
             prefix: Prefix::DEFAULT,
+            network: None,
         }
     }
 }
@@ -126,6 +134,15 @@ pub enum Error {
     Chain {
         /// Why.
         why: crate::chain::Error,
+    },
+    /// A rule, a selector or a network of `[access]` cannot be read (spec 003).
+    #[error("validating the configuration failed: {path}: {source}")]
+    Access {
+        /// Where.
+        path: &'static str,
+        /// Why.
+        #[source]
+        source: crate::access::Error,
     },
     /// TOML text could not be read.
     #[error("reading the configuration failed at {path} (line {line}): {reason}")]
@@ -216,19 +233,33 @@ impl Options {
         if self.idle <= HEARTBEAT {
             return invalid("endpoint.timing.idle", format!("{:?}", self.idle), "longer than the transport's heartbeat of 5 s");
         }
+        if let Some(reason) = self.network.as_ref().and_then(PublicKey::refusal) {
+            return invalid("endpoint.network", self.network.map(|key| key.to_string()).unwrap_or_default(), reason);
+        }
         self.profile_validate(PEERS_PATHS, &self.peers)
     }
 }
 
-/// A whole configuration: the endpoint's options, the identity's credentials and the lists.
+/// A whole configuration: the endpoint's options, the identity's credentials and the admission.
 #[derive(Clone, Debug)]
 pub struct Config {
     /// The endpoint's options.
     pub options: Options,
     /// The identity's chain and key.
     pub credentials: Credentials,
-    /// The whitelist and the blacklist.
-    pub lists: Lists,
+    /// The default admission policy: the revocations and the access rules, for the endpoint's network
+    /// (FR-003).
+    pub access: Access,
+    /// The whitelist, for an application that plugs the lists in (`crate::lists`); empty unless given.
+    pub whitelist: Whitelist,
+}
+
+impl Config {
+    /// The network the endpoint asks for: `options.network`, or the root the chain ends at, or the
+    /// endpoint's own key when it has no chain.
+    pub fn network(options: &Options, credentials: &Credentials) -> PublicKey {
+        options.network.or_else(|| credentials.chain().root()).unwrap_or_else(|| credentials.public_key())
+    }
 }
 
 #[cfg(test)]

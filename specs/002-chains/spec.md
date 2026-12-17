@@ -133,7 +133,7 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/identity/key.rs`
 - **FR-002** `[implemented]` — The system MUST validate a chain — its links, leaf first, each link's issuer the subject of the link after it — against an authority key it is given: refuse a chain whose links do not follow on so; verify each link's signature with Ed25519, strictly, under its issuer's key, over the bytes the table *The bytes of a link* gives, from the leaf up to the link whose issuer is the authority; apply to every link on that path the rules of FR-012 and FR-013; and give, when it passes, the path — every key from the leaf to the authority, each with its link's identifier — and the roles and groups the leaf's link grants. The links after that one are not read.
   - **Standard**: [RFC-8032] §5.1.7 · [RFC-9052] §4.4 · [RFC-5280] §6.1 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/chain/cbor.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/cose/mod.rs`, `crates/cygnus-core/src/cose/cbor.rs`
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`
 - **FR-003** `[implemented]` — The system MUST validate a chain against an authority within a depth when it is given one — 0 the authority's own key, the chain then empty or its leaf's key the authority's; 1 a key the authority signed; 2 a key signed by one of those; and so on — and refuse a chain that reaches the authority only deeper than that.
   - **Standard**: —
@@ -165,8 +165,8 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/transport/admit.rs`
 - **FR-011** `[implemented]` — The system MUST read a link as the COSE_Sign1 message of the table *The bytes of a link*, its payload the claims of the table *The claims of a link*, and a chain as a CBOR array of up to four links, leaf first — none for a node whose own key is an authority —, or as that array's text armour; decode each whole, within the bounds of those tables, in CBOR's deterministic encoding; read the algorithm from the protected header alone; and refuse bytes or text that do not form exactly that — another algorithm, another type, a protected header with anything more, a claim the table does not name, a value of the wrong type or size, a key whose first 128 bits are all zero, a link whose issuer is its own subject, an encoding that is not the deterministic one — naming the link, the place and the reason.
   - **Standard**: [RFC-9052] §4.2 · [RFC-9053] §2.2 · [RFC-8392] §3 · [RFC-8747] §3 · [RFC-8949] §4.2 · [RFC-9596] §2 · [RFC-4648] §4 · [RFC-7468] §3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/chain/cbor.rs`, `crates/cygnus-core/src/chain/armour.rs`
-  - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/chain/cbor.rs`, `crates/cygnus-core/src/chain/armour.rs`
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/cose/mod.rs`, `crates/cygnus-core/src/cose/cbor.rs`, `crates/cygnus-core/src/chain/armour.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/cose/cbor.rs`, `crates/cygnus-core/src/chain/armour.rs`
 - **FR-012** `[implemented]` — The system MUST refuse a link signed by a key that may not issue: every key above the leaf on the validated path — but the authority, which is trusted as an issuer by being given — must hold the role `issuer` in its own link; and the links below an issuer on the path must number no more than the depth its link grants.
   - **Standard**: [RFC-5280] §4.2.1.9 (clause not verified)
   - **Code**: `crates/cygnus-core/src/chain/mod.rs`

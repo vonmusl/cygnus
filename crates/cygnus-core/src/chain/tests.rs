@@ -3,8 +3,9 @@
 //! good chains, and one broken variant per rule of the specification, each signed as cygnus signs
 //! unless its signature is what is broken.
 
+use core::time::Duration;
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use super::*;
 use crate::identity::{hex_bytes, IdentityKey};

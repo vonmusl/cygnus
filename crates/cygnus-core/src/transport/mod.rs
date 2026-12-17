@@ -13,7 +13,9 @@
 //! announces nothing on the local network.
 //!
 //! The endpoint publishes what happens as [`Event`]s, and follows the policy's later verdicts on every open
-//! connection: the one no longer admitted is closed as revoked.
+//! connection: the one no longer admitted is closed as revoked. It tells the policy, too, every move of
+//! a connection's path, as the transport publishes it, so a rule that asks for a path is judged again
+//! (spec 003, FR-011).
 
 mod admit;
 mod endpoint;
@@ -24,11 +26,12 @@ mod tests;
 
 use std::net::{Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use iroh::TransportAddr;
-use iroh::endpoint::{Connection as Quic, ConnectionError, VarInt};
+use iroh::endpoint::{Connection as Quic, ConnectionError, PathEvent, PathEventStream, VarInt};
 use tokio::sync::{broadcast, watch};
 
 pub use crate::tls::{Credentials, Side};
@@ -36,9 +39,9 @@ pub use endpoint::Endpoint;
 pub use error::{At, Error, Garbled, Op, Refusal};
 pub use stream::{Receiver, Sender, Stream};
 
+use crate::admission::{GroupName, Hold, Path, Refused, Verdict};
 use crate::chain::Chain;
 use crate::identity::{NodeId, Prefix, PublicKey};
-use crate::admission::{GroupName, Hold, Refused, Verdict};
 
 /// The code a connection is closed with when the application's handles are all gone without closing
 /// it: a normal end.
@@ -60,16 +63,19 @@ pub struct Peer {
     key: PublicKey,
     /// The chain it presented, its own link first.
     chain: Chain,
-    /// The group the policy admitted it in when it opened.
-    group: GroupName,
+    /// The network it was admitted to: its root's key.
+    network: PublicKey,
+    /// The group the policy admitted it in when it opened, if any.
+    group: Option<GroupName>,
     /// The octet the endpoint names addresses and subnets under.
     prefix: Prefix,
 }
 
 impl Peer {
-    /// The peer that proved `key` and presented `chain`, admitted in `group`, named under `prefix`.
-    pub(crate) fn new(key: PublicKey, chain: Chain, group: GroupName, prefix: Prefix) -> Peer {
-        Peer { key, chain, group, prefix }
+    /// The peer that proved `key` and presented `chain`, admitted to `network` in `group`, named under
+    /// `prefix`.
+    pub(crate) fn new(key: PublicKey, chain: Chain, network: PublicKey, group: Option<GroupName>, prefix: Prefix) -> Peer {
+        Peer { key, chain, network, group, prefix }
     }
 
     /// The chain it presented, its own link first; empty when its key is an authority.
@@ -97,10 +103,15 @@ impl Peer {
         self.key.id().subnet().network(self.prefix)
     }
 
-    /// The group the policy admitted it in when the connection opened ([`Connection::groups`] follows
-    /// later changes).
-    pub fn group(&self) -> GroupName {
-        self.group
+    /// The network it was admitted to: the root key it asked for (FR-009).
+    pub fn network(&self) -> PublicKey {
+        self.network
+    }
+
+    /// The group the policy admitted it in when the connection opened, if any ([`Connection::groups`]
+    /// follows later changes).
+    pub fn group(&self) -> Option<&GroupName> {
+        self.group.as_ref()
     }
 }
 
@@ -142,12 +153,12 @@ pub enum Event {
         /// How it ended.
         ended: Ended,
     },
-    /// The admission policy moved a connected peer to another group.
+    /// The admission policy moved a connected peer to another group, or out of every group.
     GroupChanged {
         /// The peer.
         id: NodeId,
-        /// Its new group.
-        group: GroupName,
+        /// Its new group, if any.
+        group: Option<GroupName>,
     },
     /// A dial from this address was refused, before its handshake, because the endpoint was full.
     Refused {
@@ -179,8 +190,7 @@ impl Events {
         }
     }
 
-    /// The subscription as a stream of events (feature `stream`).
-    #[cfg(feature = "stream")]
+    /// The subscription as a stream of events.
     pub fn into_stream(self) -> impl futures_util::Stream<Item = Event> + Send {
         futures_util::stream::unfold(self, |mut events| async move { events.next().await.map(|event| (event, events)) })
     }
@@ -190,7 +200,7 @@ impl Events {
 /// no longer admits it — why, the connection then closed with the endpoint's code for a revocation.
 pub(crate) struct Judged {
     /// The group, followed.
-    group: watch::Sender<GroupName>,
+    group: watch::Sender<Option<GroupName>>,
     /// Why the policy revoked it, when it did.
     revoked: Mutex<Option<Refused>>,
     /// The connection.
@@ -200,8 +210,8 @@ pub(crate) struct Judged {
 }
 
 impl Judged {
-    /// What `quic`, whose peer the policy admitted in `group`, is told.
-    pub(crate) fn new(group: GroupName, quic: Quic) -> Judged {
+    /// What `quic`, whose peer the policy admitted in `group`, if any, is told.
+    pub(crate) fn new(group: Option<GroupName>, quic: Quic) -> Judged {
         Judged { group: watch::Sender::new(group), revoked: Mutex::new(None), quic, events: Mutex::new(None) }
     }
 
@@ -210,7 +220,7 @@ impl Judged {
     pub(crate) fn hear(&self, verdict: Verdict) {
         match verdict {
             Verdict::Regrouped(group) => {
-                self.group.send_replace(group);
+                self.group.send_replace(group.clone());
                 if let Some((events, id)) = self.events.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
                     let _ = events.send(Event::GroupChanged { id: *id, group });
                 }
@@ -237,19 +247,19 @@ impl Judged {
 }
 
 /// The group a connection's peer is in, followed as the policy changes it.
-pub struct Groups(watch::Receiver<GroupName>);
+pub struct Groups(watch::Receiver<Option<GroupName>>);
 
 impl Groups {
-    /// The group the peer is in now.
-    pub fn now(&self) -> GroupName {
-        *self.0.borrow()
+    /// The group the peer is in now, if any.
+    pub fn now(&self) -> Option<GroupName> {
+        self.0.borrow().clone()
     }
 
-    /// Waits until the policy moves the peer to another group, and says which; once the connection has
-    /// gone, waits for ever.
-    pub async fn changed(&mut self) -> GroupName {
+    /// Waits until the policy moves the peer to another group, or out of every group, and says which;
+    /// once the connection has gone, waits for ever.
+    pub async fn changed(&mut self) -> Option<GroupName> {
         match self.0.changed().await {
-            Ok(()) => *self.0.borrow_and_update(),
+            Ok(()) => self.0.borrow_and_update().clone(),
             Err(_) => std::future::pending().await,
         }
     }
@@ -392,8 +402,8 @@ struct Live {
     opening: Duration,
     /// The connection's place on the endpoint.
     _place: Place,
-    /// What the policy keeps while it follows the connection.
-    _hold: Hold,
+    /// What the policy keeps while it follows the connection, told every move of its path.
+    hold: Hold,
 }
 
 impl Drop for Live {
@@ -419,20 +429,46 @@ impl std::fmt::Debug for Connection {
     }
 }
 
+/// The path `quic` uses now (spec 003, FR-011): direct, at the peer's IP address and port in their
+/// plain form; through a relay; or one cygnus cannot place — a custom transport, or no path selected.
+fn path_of(quic: &Quic) -> Path {
+    let selected = quic.paths().iter().find(|path| path.is_selected()).map(|path| path.remote_addr().clone());
+    match selected {
+        Some(TransportAddr::Ip(remote)) => Path::Direct(SocketAddr::new(remote.ip().to_canonical(), remote.port())),
+        Some(TransportAddr::Relay(_)) => Path::Relayed,
+        _ => Path::Unknown,
+    }
+}
+
 /// The IP address and port of the path `quic` uses now, in its plain form, when that path is a direct
 /// one.
 fn selected(quic: &Quic) -> Option<SocketAddr> {
-    quic.paths().iter().filter(|path| path.is_selected()).find_map(|path| match path.remote_addr() {
-        TransportAddr::Ip(remote) => Some(SocketAddr::new(remote.ip().to_canonical(), remote.port())),
-        _ => None,
-    })
+    match path_of(quic) {
+        Path::Direct(remote) => Some(remote),
+        Path::Relayed | Path::Unknown => None,
+    }
+}
+
+/// Tells the policy's hold of the connection `live` every move of its path, from the transport's
+/// `events`, until the connection ends — which ends the events — or its handles are all gone. A
+/// change of the selected path is a move; so are missed events, after which the path is read anew.
+async fn follow(live: Weak<Live>, mut events: PathEventStream) {
+    while let Some(event) = events.next().await {
+        if !matches!(event, PathEvent::Selected { .. } | PathEvent::Lagged { .. }) {
+            continue;
+        }
+        let Some(live) = live.upgrade() else {
+            return;
+        };
+        live.hold.moved(&path_of(&live.link.quic));
+    }
 }
 
 impl Connection {
     /// The connection `opened` as `at`, holding `place`.
     fn new(opened: admit::Opened, at: At, message: usize, opening: Duration, place: Place) -> Connection {
         let link = Arc::new(Link { quic: opened.quic, at, closing: Mutex::new(None), judged: opened.judged });
-        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, _hold: opened.hold };
+        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, hold: opened.hold };
         Connection { live: Arc::new(live) }
     }
 

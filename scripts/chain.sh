@@ -9,9 +9,11 @@
 # A link is a COSE_Sign1 message (RFC 9052): a protected header naming EdDSA and the type
 # cygnus-link-v2, an empty unprotected header, the claims as the payload — the link's identifier, the
 # subject's key, the issuer's key, the roles and groups the subject holds and, for an issuer, its depth
-# and what it may grant —, and the issuer's Ed25519 signature over COSE's signature structure. The
-# script writes the CBOR itself, in its deterministic form, as hexadecimal text that printf turns into
-# bytes; openssl signs. No file that exists is ever overwritten.
+# and what it may grant —, and the issuer's Ed25519 signature over COSE's signature structure. A
+# revocation list is one too (specs/003-membership), of the type cygnus-revocations-v1: the network's
+# root key, the order its signer gives it, the keys and links it revokes, and the signer's chain, signed
+# by a key that holds the role lists. The script writes the CBOR itself, in its deterministic form, as
+# hexadecimal text that printf turns into bytes; openssl signs. No file that exists is ever overwritten.
 #
 #   sh scripts/chain.sh root    <out>                     a root: <out>.key.pem, <out>.pub.pem, <out>.pub
 #   sh scripts/chain.sh issue   <issuer> <out> [options]  a new key for <out>, signed by <issuer>: the
@@ -21,6 +23,14 @@
 #                                                         by <issuer>: <out>.link, <out>.chain
 #   sh scripts/chain.sh inspect <file>                    a key's (.key.pem, .pub.pem) or a link's (.link)
 #                                                         keys and identifier, in hexadecimal
+#   sh scripts/chain.sh revoke  <signer> <network.pub> <epoch> <count> <out> [--keys k,…] [--links l,…]
+#                                                         a revocation list signed by <signer> — its key
+#                                                         and its chain — for the network whose root key
+#                                                         <network.pub> holds, of the order <epoch>,
+#                                                         <count>, revoking the keys (64 hexadecimal
+#                                                         digits each) and links (their identifiers, 32)
+#                                                         named: <out>.revocations, its bytes in
+#                                                         hexadecimal
 #   sh scripts/chain.sh testset <dir>                     the throwaway keys and chains the tests read
 #
 #   options: --roles r,…        the roles the key holds, of member, relay, issuer, lists (member)
@@ -32,8 +42,10 @@
 # <issuer> and <out> are paths without extension. <out>.pub is the key as 64 hexadecimal digits —
 # what a whitelist's authority and a blacklist hold —; <out>.link is the link's bytes in hexadecimal;
 # <out>.chain is what a node presents: the text armour of its link, then the issuer's chain's links,
-# leaf first. An empty option (--roles '') leaves its claim out. The script checks no rule of
-# validation: a chain it makes may be one cygnus refuses.
+# leaf first. An empty option (--roles '') leaves its claim out. A list's order is two numbers of 0 to
+# 2^63 - 1, compared first by first: cygnus keeps a signer's list only when its order is greater than
+# the one it holds. The script checks no rule of validation: a chain or a list it makes may be one
+# cygnus refuses.
 #
 # Exit status: 0 done; 1 openssl failed; 2 wrong usage or a file that would be overwritten.
 
@@ -82,8 +94,10 @@ cb_head() {
 		printf '%02x%02x' $(($1 * 32 + 24)) "$2"
 	elif [ "$2" -lt 65536 ]; then
 		printf '%02x%04x' $(($1 * 32 + 25)) "$2"
-	else
+	elif [ "$2" -lt 4294967296 ]; then
 		printf '%02x%08x' $(($1 * 32 + 26)) "$2"
+	else
+		printf '%02x%016x' $(($1 * 32 + 27)) "$2"
 	fi
 }
 
@@ -117,13 +131,14 @@ cb_map() {
 	done | LC_ALL=C sort | tr -d ' \n'
 }
 
-# The texts of the comma-separated list $1, as a CBOR array, in the order given.
+# The items of the comma-separated list $2, each written by the function $1 (cb_text, cb_bytes), as a
+# CBOR array, in the order given.
 cb_list() {
 	cl_items=""
 	cl_count=0
-	cl_rest="$1,"
+	cl_rest="$2,"
 	while [ -n "$cl_rest" ]; do
-		cl_items="$cl_items$(cb_text "${cl_rest%%,*}")"
+		cl_items="$cl_items$("$1" "${cl_rest%%,*}")"
 		cl_rest="${cl_rest#*,}"
 		cl_count=$((cl_count + 1))
 	done
@@ -216,11 +231,11 @@ options() {
 # The grants of the options, as a CBOR map: roles, groups, or both.
 grants_of() {
 	if [ -n "$opt_grant_roles" ] && [ -n "$opt_grant_groups" ]; then
-		cb_map "$(cb_text roles)" "$(cb_list "$opt_grant_roles")" "$(cb_text groups)" "$(cb_list "$opt_grant_groups")"
+		cb_map "$(cb_text roles)" "$(cb_list cb_text "$opt_grant_roles")" "$(cb_text groups)" "$(cb_list cb_text "$opt_grant_groups")"
 	elif [ -n "$opt_grant_roles" ]; then
-		cb_map "$(cb_text roles)" "$(cb_list "$opt_grant_roles")"
+		cb_map "$(cb_text roles)" "$(cb_list cb_text "$opt_grant_roles")"
 	else
-		cb_map "$(cb_text groups)" "$(cb_list "$opt_grant_groups")"
+		cb_map "$(cb_text groups)" "$(cb_list cb_text "$opt_grant_groups")"
 	fi
 }
 
@@ -229,8 +244,8 @@ grants_of() {
 claims_of() {
 	co_key="$(cb_map "$(cb_uint 1)" "$(cb_uint 1)" "$(cb_neg -1)" "$(cb_uint 6)" "$(cb_neg -2)" "$(cb_bytes "$2")")"
 	set -- "$(cb_uint 7)" "$(cb_bytes "$1")" "$(cb_uint 8)" "$(cb_map "$(cb_uint 1)" "$co_key")" "$(cb_text cy-issuer)" "$(cb_bytes "$3")"
-	[ -z "$opt_roles" ] || set -- "$@" "$(cb_text cy-roles)" "$(cb_list "$opt_roles")"
-	[ -z "$opt_groups" ] || set -- "$@" "$(cb_text cy-groups)" "$(cb_list "$opt_groups")"
+	[ -z "$opt_roles" ] || set -- "$@" "$(cb_text cy-roles)" "$(cb_list cb_text "$opt_roles")"
+	[ -z "$opt_groups" ] || set -- "$@" "$(cb_text cy-groups)" "$(cb_list cb_text "$opt_groups")"
 	[ -z "$opt_depth" ] || set -- "$@" "$(cb_text cy-depth)" "$(cb_uint "$opt_depth")"
 	[ -z "$opt_grant_roles$opt_grant_groups" ] || set -- "$@" "$(cb_text cy-grants)" "$(grants_of)"
 	[ -z "$opt_extra_key" ] || set -- "$@" "$opt_extra_key" "$opt_extra_value"
@@ -290,28 +305,94 @@ make_signed() {
 	write_link "$1" "$3" "$(pub_of_public "$2")"
 }
 
+# Where the payload of the link in the hexadecimal text $1 begins, counted in characters from 1: after
+# the envelope and the protected header, the payload's head, of one length byte or two.
+payload_at() {
+	case "$1" in
+	d28453*a058*) printf '51\n' ;;
+	d28453*a059*) printf '53\n' ;;
+	*) return 1 ;;
+	esac
+}
+
+# The identifier of the link in the file $1, in hexadecimal: the payload's first claim.
+id_of() {
+	io_text="$(cat "$1")"
+	io_start="$(payload_at "$io_text")" || die "$1 is not a link this script writes" 2
+	printf '%s' "$io_text" | cut -c$((io_start + 6))-$((io_start + 37))
+}
+
 inspect() {
 	[ -r "$1" ] || die "cannot read $1" 2
 	case "$1" in
 	*.key.pem) printf 'Ed25519 public key: %s\n' "$(pub_of_private "$1")" ;;
 	*.pub.pem) printf 'Ed25519 public key: %s\n' "$(pub_of_public "$1")" ;;
 	*.link)
-		# The places of a link this script writes: after the envelope and the protected header, the
-		# payload's head; in the payload, the identifier, then the confirmation's key; the issuer's key
-		# last, before the signature.
+		# In the payload, the identifier, then the confirmation's key; the issuer's key last, before
+		# the signature.
 		text="$(cat "$1")"
-		case "$text" in
-		d28453*a058*) start=51 ;;
-		d28453*a059*) start=53 ;;
-		*) die "$1 is not a link this script writes" 2 ;;
-		esac
+		start="$(payload_at "$text")" || die "$1 is not a link this script writes" 2
 		end=$((${#text} - 132))
-		printf 'identifier: %s\n' "$(printf '%s' "$text" | cut -c$((start + 6))-$((start + 37)))"
+		printf 'identifier: %s\n' "$(id_of "$1")"
 		printf 'subject:    %s\n' "$(printf '%s' "$text" | cut -c$((start + 60))-$((start + 123)))"
 		printf 'issuer:     %s\n' "$(printf '%s' "$text" | cut -c$((end - 63))-$((end)))"
 		;;
 	*) die "inspect reads a .key.pem, a .pub.pem or a .link" 2 ;;
 	esac
+}
+
+# The bytes of the chain of the signer $1, in hexadecimal: its .chain's, or the empty chain's when it
+# has none.
+chain_bytes() {
+	if [ -r "$1.chain" ]; then
+		sed '/^-----/d' "$1.chain" | openssl base64 -d | hex
+	else
+		printf '80\n'
+	fi
+}
+
+# The claims of a revocation list, as a CBOR map in hexadecimal: the network's root key $1, the order
+# $2, $3 and the signer's chain $4, all in hexadecimal or numbers, and the keys and links the options
+# of revoke name, each claim left out when it names none.
+revocation_claims() {
+	set -- "$(cb_text cy-network)" "$(cb_bytes "$1")" "$(cb_text cy-order)" "82$(cb_uint "$2")$(cb_uint "$3")" "$(cb_text cy-chain)" "$(cb_bytes "$4")"
+	[ -z "$rv_keys" ] || set -- "$@" "$(cb_text cy-keys)" "$(cb_list cb_bytes "$rv_keys")"
+	[ -z "$rv_links" ] || set -- "$@" "$(cb_text cy-links)" "$(cb_list cb_bytes "$rv_links")"
+	cb_map "$@"
+}
+
+# The options of revoke, read from the arguments.
+revoke_options() {
+	rv_keys=""
+	rv_links=""
+	while [ $# -gt 0 ]; do
+		[ $# -ge 2 ] || usage
+		case "$1" in
+		--keys) rv_keys="$2" ;;
+		--links) rv_links="$2" ;;
+		*) usage ;;
+		esac
+		shift 2
+	done
+}
+
+# The revocation list of the signer $1 for the network whose root key the file $2 holds, of the order
+# $3, $4, at <out> $5.revocations, revoking what the options after them name.
+revocations() {
+	rl_signer="$1" rl_network="$2" rl_epoch="$3" rl_count="$4" rl_out="$5"
+	shift 5
+	revoke_options "$@"
+	[ -r "$rl_signer.key.pem" ] || die "the signer's key $rl_signer.key.pem must exist" 2
+	[ -r "$rl_network" ] || die "cannot read the network's root key $rl_network" 2
+	for rl_number in "$rl_epoch" "$rl_count"; do
+		case "$rl_number" in
+		'' | *[!0-9]*) die "an order is two numbers, 0 to 2^63 - 1" 2 ;;
+		esac
+	done
+	fresh "$rl_out.revocations"
+	rl_payload="$(revocation_claims "$(cat "$rl_network")" "$rl_epoch" "$rl_count" "$(chain_bytes "$rl_signer")")"
+	rl_protected="$(protected_of -8 cygnus-revocations-v1)"
+	link_of "$rl_signer.key.pem" "$rl_protected" a0 "$rl_payload" "$(structure_of "$rl_protected" "$rl_payload")" >"$rl_out.revocations"
 }
 
 # A link issued with the options given after the issuer $1 and <out> $2.
@@ -420,6 +501,57 @@ testset() {
 	armour 2 "$ts_else$(links_of "$dir/anchor.chain")" >"$dir/meant-for-else.chain"
 	# FR-004: links that do not follow on — node-a's link above anchor2's.
 	armour 2 "$(cat "$dir/node-a.link")$(links_of "$dir/anchor2.chain")" >"$dir/broken.chain"
+	revocation_set "$dir"
+}
+
+# The keys of each role and the revocation lists the native suites read (spec 003, FR-009, FR-010),
+# under the test set's root, in the folder $1.
+revocation_set() {
+	rs_dir="$1"
+	rs_net="$rs_dir/root.pub"
+	# A key of each role: a relay, a member and relay — direct is a member.
+	issued "$rs_dir/root" "$rs_dir/relay" --roles relay
+	issued "$rs_dir/root" "$rs_dir/member-relay" --roles member,relay
+	# Signers: two under the root, one under an issuer that grants the role lists.
+	issued "$rs_dir/root" "$rs_dir/lists-1" --roles lists
+	issued "$rs_dir/root" "$rs_dir/lists-2" --roles lists
+	issued "$rs_dir/root" "$rs_dir/lists-anchor" --roles issuer --depth 1 --grant-roles lists
+	issued "$rs_dir/lists-anchor" "$rs_dir/lists-3" --roles lists
+	# Good lists: a link, a key, an older order, none at all, a second signer, a signer under an issuer.
+	revocations "$rs_dir/lists-1" "$rs_net" 1 1 "$rs_dir/revoke-anchor" --links "$(id_of "$rs_dir/anchor.link")"
+	revocations "$rs_dir/lists-1" "$rs_net" 1 2 "$rs_dir/revoke-node-b" --keys "$(cat "$rs_dir/node-b.pub")"
+	revocations "$rs_dir/lists-1" "$rs_net" 0 9 "$rs_dir/revoke-older" --keys "$(cat "$rs_dir/node-c.pub")"
+	revocations "$rs_dir/lists-1" "$rs_net" 2 0 "$rs_dir/revoke-nothing"
+	revocations "$rs_dir/lists-2" "$rs_net" 7 1 "$rs_dir/revoke-node-c" --keys "$(cat "$rs_dir/node-c.pub")" --links "$(id_of "$rs_dir/deep-sub.link")"
+	revocations "$rs_dir/lists-3" "$rs_net" 1 1 "$rs_dir/revoke-direct" --keys "$(cat "$rs_dir/direct.pub")"
+	# Lists that revoke a signer: the issuer of lists-3; lists-2 and lists-1, each by the other.
+	revocations "$rs_dir/lists-1" "$rs_net" 3 0 "$rs_dir/revoke-lists-anchor" --links "$(id_of "$rs_dir/lists-anchor.link")"
+	revocations "$rs_dir/lists-1" "$rs_net" 4 0 "$rs_dir/revoke-lists-2" --keys "$(cat "$rs_dir/lists-2.pub")"
+	revocations "$rs_dir/lists-2" "$rs_net" 8 0 "$rs_dir/revoke-lists-1" --keys "$(cat "$rs_dir/lists-1.pub")"
+	# Refused: for another network; by a member; by the root, which has no chain; by the lists key of
+	# another network; a signature over the bare claims.
+	rs_victim="$(cat "$rs_dir/node-a.pub")"
+	revocations "$rs_dir/lists-1" "$rs_dir/other-root.pub" 1 1 "$rs_dir/revoke-elsewhere" --keys "$rs_victim"
+	revocations "$rs_dir/node-a" "$rs_net" 1 1 "$rs_dir/revoke-by-member" --keys "$rs_victim"
+	revocations "$rs_dir/root" "$rs_net" 1 1 "$rs_dir/revoke-by-root" --keys "$rs_victim"
+	revocations "$rs_dir/admin" "$rs_net" 1 1 "$rs_dir/revoke-by-stranger" --keys "$rs_victim"
+	rv_keys="$rs_victim" rv_links=""
+	rs_claims="$(revocation_claims "$(cat "$rs_net")" 1 1 "$(chain_bytes "$rs_dir/lists-1")")"
+	rs_protected="$(protected_of -8 cygnus-revocations-v1)"
+	fresh "$rs_dir/revoke-unsigned.revocations"
+	link_of "$rs_dir/lists-1.key.pem" "$rs_protected" a0 "$rs_claims" "$rs_claims" >"$rs_dir/revoke-unsigned.revocations"
+	# Seventeen signers, one more than a network keeps, each with an empty list; made side by side.
+	rs_jobs=""
+	for rs_n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17; do
+		(
+			issued "$rs_dir/root" "$rs_dir/many-$rs_n" --roles lists
+			revocations "$rs_dir/many-$rs_n" "$rs_net" 1 0 "$rs_dir/many-$rs_n"
+		) >/dev/null &
+		rs_jobs="$rs_jobs $!"
+	done
+	for rs_job in $rs_jobs; do
+		wait "$rs_job" || die "making the seventeen signers failed"
+	done
 }
 
 [ "${1:-}" = "-q" ] && { deps; exit 0; }
@@ -443,6 +575,10 @@ sign)
 	make_signed "$sg_issuer" "$sg_pub" "$sg_out"
 	;;
 inspect) [ $# -eq 1 ] || usage; inspect "$1" ;;
+revoke)
+	[ $# -ge 5 ] || usage
+	revocations "$@"
+	;;
 testset) [ $# -eq 1 ] || usage; testset "$1" ;;
 *) usage ;;
 esac

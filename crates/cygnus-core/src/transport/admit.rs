@@ -5,14 +5,15 @@
 //! key, the dialing end gets exactly the key it dialed or no connection, and the two agree a version of
 //! the application protocol in the ALPN — `name/version`, the dialing end's newest first — or fail.
 //!
-//! **Admitted.** Right after the handshake, before any application data, each end sends its chain on
-//! the connection's first stream, which the dialing end opens: one admission message — the byte `0x01`,
-//! a count of 0 to 4 links and the links, leaf first, 128 bytes each (`crate::chain`) — then the end of
-//! its half. Each end reads the other's, bounded by the message ceiling, checks that every link of the
-//! chain verifies and that its leaf carries the key the handshake proved, and hands the proven key and
-//! the chain to the **admission policy** the application gave (`crate::admission`), which admits the
-//! peer into a group or refuses it; then it sends its **verdict** — the byte `0x02`,
-//! admitted — and ends its half, and waits for the peer's. A refusing end sends no verdict: it closes the
+//! **Admitted.** Right after the handshake, before any application data, each end sends its chain and
+//! the network it asks to be admitted to on the connection's first stream, which the dialing end opens:
+//! one admission message — the byte `0x01`, the network's root key in 32 bytes, the chain's length in
+//! two bytes and the chain (`crate::chain`) —, inside the encryption and never in the ALPN. Each end
+//! reads the other's, bounded by a chain's ceiling, checks that every link of the chain verifies and
+//! that its leaf carries the key the handshake proved, and hands the proven key, the chain, the network,
+//! the use, its own side and the path to the **admission policy** the application gave
+//! (`crate::admission`), which admits the peer, into a group or none, or refuses it; then it sends its
+//! **verdict** — the byte `0x02`, admitted — and ends its half, and waits for the peer's. A refusing end sends no verdict: it closes the
 //! connection with the refusal's code. So neither application learns of a connection until both ends
 //! have admitted each other.
 //!
@@ -22,10 +23,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadError, ReadExactError, RecvStream, SendStream, VarInt, WriteError};
 
-use super::{At, Error, Garbled, Judged, Peer, Refusal, Side};
+use super::{path_of, At, Error, Garbled, Judged, Peer, Refusal, Side};
+use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose};
 use crate::chain::{Chain, MAX_CHAIN_BYTES};
 use crate::identity::{Prefix, PublicKey};
-use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose};
 
 /// The first byte of an admission message.
 const ADMISSION: u8 = 0x01;
@@ -87,17 +88,23 @@ fn version_of(name: &[u8], alpn: &[u8], ours: &[u16]) -> Option<u16> {
     ours.contains(&version).then_some(version)
 }
 
-/// The length of an admission message's head: its kind, and its chain's length in two bytes.
-const HEAD: usize = 3;
+/// The length of a network's root key in an admission message.
+const NETWORK: usize = 32;
 
-/// The admission message of `chain`: the byte of an admission, the chain's length in two bytes,
-/// big-endian, and the chain's bytes — a chain is never more than 4 096 bytes, so two bytes hold its
-/// length.
-pub(crate) fn message(chain: &Chain) -> Vec<u8> {
+/// The length of an admission message's head: its kind, the network's root key, and its chain's length
+/// in two bytes.
+const HEAD: usize = 1 + NETWORK + 2;
+
+/// The admission message asking for the network of root `network` with `chain`: the byte of an
+/// admission, the root's 32 bytes, the chain's length in two bytes, big-endian, and the chain's bytes —
+/// a chain is never more than 4 096 bytes, so two bytes hold its length.
+pub(crate) fn message(network: &PublicKey, chain: &Chain) -> Vec<u8> {
     let bytes = chain.to_bytes();
     let length = u16::try_from(bytes.len()).unwrap_or(u16::MAX).to_be_bytes();
     let mut message = Vec::with_capacity(HEAD + bytes.len());
-    message.extend_from_slice(&[ADMISSION, length[0], length[1]]);
+    message.push(ADMISSION);
+    message.extend_from_slice(&network.to_bytes());
+    message.extend_from_slice(&length);
     message.extend_from_slice(&bytes);
     message
 }
@@ -105,12 +112,15 @@ pub(crate) fn message(chain: &Chain) -> Vec<u8> {
 /// The length of the chain an admission message's head announces, refused when the head is not an
 /// admission's or the length is over a chain's bound.
 fn announced(head: &[u8]) -> Result<usize, Garbled> {
-    let [kind, high, low, ..] = head else {
+    let Some((kind, rest)) = head.split_first() else {
         return Err(Garbled::Cut);
     };
     if *kind != ADMISSION {
         return Err(Garbled::Kind { byte: *kind });
     }
+    let Some([high, low]) = rest.get(NETWORK..NETWORK + 2) else {
+        return Err(Garbled::Cut);
+    };
     let length = usize::from(u16::from_be_bytes([*high, *low]));
     if length > MAX_CHAIN_BYTES {
         return Err(Garbled::TooLong { length, limit: MAX_CHAIN_BYTES });
@@ -118,14 +128,30 @@ fn announced(head: &[u8]) -> Result<usize, Garbled> {
     Ok(length)
 }
 
-/// The chain an admission message holds, read whole and bounded: its head, then exactly the length it
-/// announces, read strictly (spec 002, FR-011).
-fn chain_of(bytes: &[u8]) -> Result<Chain, Garbled> {
+/// What a peer's admission message presents: the network it asks for, by its root's key, and its chain.
+#[derive(Debug, PartialEq, Eq)]
+struct Presented {
+    /// The network's root key.
+    network: PublicKey,
+    /// The chain.
+    chain: Chain,
+}
+
+/// What an admission message presents, read whole and bounded: its head, the root's key one cygnus
+/// accepts (spec 001, FR-013), then exactly the length it announces, read strictly (spec 002, FR-011).
+fn presented(bytes: &[u8]) -> Result<Presented, Garbled> {
     let length = announced(bytes)?;
     if bytes.len() != HEAD + length {
         return Err(Garbled::Cut);
     }
-    Chain::from_bytes(&bytes[HEAD..]).map_err(|why| Garbled::Chain { why })
+    let mut root = [0u8; NETWORK];
+    root.copy_from_slice(&bytes[1..=NETWORK]);
+    let network = PublicKey::from_bytes(root);
+    if let Some(reason) = network.refusal() {
+        return Err(Garbled::Network { reason });
+    }
+    let chain = Chain::from_bytes(&bytes[HEAD..]).map_err(|why| Garbled::Chain { why })?;
+    Ok(Presented { network, chain })
 }
 
 /// Closes `quic` with the code of `refusal`.
@@ -236,12 +262,13 @@ fn unsound(chain: &Chain) -> Option<usize> {
     }
 }
 
-/// The peer that presented `chain`, on `quic` whose handshake proved `proven` and agreed `version`,
-/// admitted (FR-004): every link of its chain verified, its leaf, when it has one, the proven key, and
-/// `admission`'s policy admitting it as a candidate for what the connection is for — the policy then
-/// following it, every later verdict going to `on`. A refused peer has its connection closed with the
-/// refusal's code.
-fn admitted(at: &At, admission: &Admission, quic: &Quic, chain: Chain, proven: PublicKey, version: u16, on: OnVerdict) -> Result<(Peer, Hold), Error> {
+/// The peer that `presented` its chain and network, on `quic` whose handshake proved `proven` and agreed
+/// `version`, admitted (FR-004): every link of its chain verified, its leaf, when it has one, the proven
+/// key, and `admission`'s policy admitting it as a candidate for what the connection is for, from this
+/// end's side, on the path the connection takes — the policy then following it, every later verdict
+/// going to `on`. A refused peer has its connection closed with the refusal's code.
+fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, proven: PublicKey, version: u16, on: OnVerdict) -> Result<(Peer, Hold), Error> {
+    let Presented { network, chain } = presented;
     if let Some(place) = unsound(&chain) {
         close(quic, Refusal::Garbled);
         return Err(Error::Garbled { at: *at, why: Garbled::Unsound { place } });
@@ -253,17 +280,17 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, chain: Chain, proven: P
         return Err(Error::LeafNotProven { at: *at, leaf: leaf.id(), proven: proven.id() });
     }
     let purpose = Purpose::Application { version };
-    let candidate = Candidate::new(proven, chain, purpose);
+    let candidate = Candidate::new(proven, chain, network, purpose, at.side, path_of(quic));
     let (group, hold) = admission.policy.admit(&candidate, on).map_err(|refused| {
         close(quic, Refusal::Policy(refused.code()));
         Error::Barred { at: *at, refused }
     })?;
-    Ok((Peer::new(proven, candidate.chain().clone(), group, admission.prefix), hold))
+    Ok((Peer::new(proven, candidate.chain().clone(), network, group, admission.prefix), hold))
 }
 
-/// The peer that presented `chain` on `quic`, admitted ([`admitted`]) and followed by the policy from now
-/// on, with what the policy says of it since.
-fn watched(at: &At, admission: &Admission, quic: &Quic, chain: Chain, proven: PublicKey, version: u16) -> Result<(Peer, Hold, Arc<Judged>), Error> {
+/// The peer that `presented` its chain and network on `quic`, admitted ([`admitted`]) and followed by
+/// the policy from now on, with what the policy says of it since.
+fn watched(at: &At, admission: &Admission, quic: &Quic, presented: Presented, proven: PublicKey, version: u16) -> Result<(Peer, Hold, Arc<Judged>), Error> {
     let slot: Arc<Mutex<Option<Arc<Judged>>>> = Arc::new(Mutex::new(None));
     let heard = Arc::clone(&slot);
     // A verdict cannot be lost before the judged state is in place: a verdict that comes while admission
@@ -274,8 +301,8 @@ fn watched(at: &At, admission: &Admission, quic: &Quic, chain: Chain, proven: Pu
         }
     });
     let mut placed = slot.lock().unwrap_or_else(PoisonError::into_inner);
-    let (peer, hold) = admitted(at, admission, quic, chain, proven, version, on)?;
-    let judged = Arc::new(Judged::new(peer.group(), quic.clone()));
+    let (peer, hold) = admitted(at, admission, quic, presented, proven, version, on)?;
+    let judged = Arc::new(Judged::new(peer.group().cloned(), quic.clone()));
     *placed = Some(Arc::clone(&judged));
     Ok((peer, hold, judged))
 }
@@ -290,21 +317,29 @@ pub(super) async fn open(at: &mut At, admission: &Admission, quic: Quic) -> Resu
         return Err(Error::Versions { at: *at, ours: admission.versions.clone() });
     };
     let (mut send, mut recv, bytes) = exchange(at, admission, &quic).await?;
-    let chain = chain_of(&bytes).map_err(|why| {
+    let presented = presented(&bytes).map_err(|why| {
         close(&quic, Refusal::Garbled);
         Error::Garbled { at: *at, why }
     })?;
-
-    let (peer, hold, judged) = watched(at, admission, &quic, chain, proven, version)?;
+    let (peer, hold, judged) = watched(at, admission, &quic, presented, proven, version)?;
     verdicts(at, &quic, &mut send, &mut recv).await?;
     Ok(Opened { quic, peer, version, hold, judged })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{alpn, chain_of, message, version_of, Garbled, ADMISSION};
-    use crate::chain::tests::chain;
+    use super::{alpn, message, presented, version_of, Garbled, Presented, ADMISSION, HEAD};
+    use crate::chain::tests::{chain, key};
     use crate::chain::{Chain, MAX_CHAIN_BYTES};
+    use crate::identity::PublicKey;
+
+    /// An admission message's bytes: the kind `kind`, the root `root`, then `rest`.
+    fn bytes(kind: u8, root: &PublicKey, rest: &[u8]) -> Vec<u8> {
+        let mut bytes = vec![kind];
+        bytes.extend_from_slice(&root.to_bytes());
+        bytes.extend_from_slice(rest);
+        bytes
+    }
 
     /// An ALPN names its version, and only one this end speaks counts.
     #[test]
@@ -319,20 +354,26 @@ mod tests {
     /// A message that is not one admission is refused, saying why.
     #[test]
     fn garbled_admissions() {
-        assert_eq!(chain_of(&[]).err(), Some(Garbled::Cut));
-        assert_eq!(chain_of(&[0x02, 0, 1, 0x80]).err(), Some(Garbled::Kind { byte: 0x02 }));
-        assert_eq!(chain_of(&[ADMISSION, 0, 1, 0x80]), Ok(Chain::empty()));
-        assert_eq!(chain_of(&[ADMISSION, 0x10, 0x01]).err(), Some(Garbled::TooLong { length: MAX_CHAIN_BYTES + 1, limit: MAX_CHAIN_BYTES }));
-        assert_eq!(chain_of(&[ADMISSION, 0, 2, 0x80]).err(), Some(Garbled::Cut));
-        assert_eq!(chain_of(&[ADMISSION, 0, 1, 0x80, 0]).err(), Some(Garbled::Cut));
-        assert!(matches!(chain_of(&[ADMISSION, 0, 1, 0x81]), Err(Garbled::Chain { .. })));
+        let root = key("root");
+        assert_eq!(presented(&[]).err(), Some(Garbled::Cut));
+        assert_eq!(presented(&[ADMISSION, 0]).err(), Some(Garbled::Cut));
+        assert_eq!(presented(&bytes(0x02, &root, &[0, 1, 0x80])).err(), Some(Garbled::Kind { byte: 0x02 }));
+        assert_eq!(presented(&bytes(ADMISSION, &root, &[0, 1, 0x80])), Ok(Presented { network: root, chain: Chain::empty() }));
+        assert_eq!(presented(&bytes(ADMISSION, &root, &[0x10, 0x01])).err(), Some(Garbled::TooLong { length: MAX_CHAIN_BYTES + 1, limit: MAX_CHAIN_BYTES }));
+        assert_eq!(presented(&bytes(ADMISSION, &root, &[0, 2, 0x80])).err(), Some(Garbled::Cut));
+        assert_eq!(presented(&bytes(ADMISSION, &root, &[0, 1, 0x80, 0])).err(), Some(Garbled::Cut));
+        assert!(matches!(presented(&bytes(ADMISSION, &root, &[0, 1, 0x81])), Err(Garbled::Chain { .. })));
+        let nobody = PublicKey::from_bytes([0; 32]);
+        assert!(matches!(presented(&bytes(ADMISSION, &nobody, &[0, 1, 0x80])), Err(Garbled::Network { .. })));
     }
 
-    /// The admission message of a chain reads back to the chain (spec 004, FR-004).
+    /// The admission message names the network and carries the chain, both read back (spec 004,
+    /// FR-004).
     #[test]
-    fn an_admission_carries_its_chain() {
-        let node = chain("node-a");
-        assert_eq!(chain_of(&message(&node)), Ok(node));
-        assert_eq!(message(&Chain::empty()), vec![ADMISSION, 0, 1, 0x80]);
+    fn an_admission_carries_its_network_and_chain() {
+        let (root, node) = (key("root"), chain("node-a"));
+        assert_eq!(presented(&message(&root, &node)), Ok(Presented { network: root, chain: node }));
+        let empty = message(&root, &Chain::empty());
+        assert_eq!((empty.len(), empty[0], &empty[1..33], &empty[33..]), (HEAD + 1, ADMISSION, &root.to_bytes()[..], &[0, 1, 0x80][..]));
     }
 }

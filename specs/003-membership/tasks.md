@@ -17,49 +17,49 @@ contracts run at the end.
 
 ## Phase 2: Shared pieces
 
-- [ ] T003 `cose/`: the strict CBOR reader moved from `chain/`, and the COSE_Sign1 envelope of a given
+- [X] T003 `cose/`: the strict CBOR reader moved from `chain/`, and the COSE_Sign1 envelope of a given
   type — headers, payload, signature, the signature structure —; `chain/` reads links through it, its
   errors unchanged; the crate root declares `extern crate alloc` and the pure modules use `core` and
   `alloc` paths under clippy's `std_instead_of_core` and `std_instead_of_alloc`
   (`crates/cygnus-core/src/cose/`, `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/lib.rs`)
-- [ ] T004 `admission`: `GroupName` as text; `Side` moved in, `tls` re-exporting it; `Purpose::Members`;
+- [X] T004 `admission`: `GroupName` as text; `Side` moved in, `tls` re-exporting it; `Purpose::Members`;
   `Path`; the candidate's network, side and path; `Follow` and `Hold::following`; `admit` and
   `Regrouped` with `Option<GroupName>`; `Stack` forwarding moves (`crates/cygnus-core/src/admission/`)
-- [ ] T005 `lists`: link identifiers in the blacklist and refused on the path (FR-002), groups named by
+- [X] T005 `lists`: link identifiers in the blacklist and refused on the path (FR-002), groups named by
   text (`crates/cygnus-core/src/lists/`)
 
 ## Phase 3: Rules (US1)
 
-- [ ] T006 `access/rules.rs`: `Direction`, `Selector`, `Via`, `Prefix`, `Rule` with their text forms and
+- [X] T006 `access/rules.rs`: `Direction`, `Selector`, `Via`, `Prefix`, `Rule` with their text forms and
   refusals; the pure judgement of a candidate's facts — the direction from use and side, the selectors
   with their roles (R3), the qualifiers on the path, the group (FR-007, FR-008, FR-009, FR-011, FR-013)
-- [ ] T007 `access/revocation.rs`: `Order`, `RevocationList::from_bytes` in R6's order, the held lists
+- [X] T007 `access/revocation.rs`: `Order`, `RevocationList::from_bytes` in R6's order, the held lists
   per signer, the revocations in force, the bounds (FR-004, FR-010)
-- [ ] T008 `access/mod.rs`: `Access` — its shared state, every change through one function, the watches
+- [X] T008 `access/mod.rs`: `Access` — its shared state, every change through one function, the watches
   of open connections judged again at once, moves followed; codes 1 and 2; `judge_relay`; the errors
   (FR-012, FR-014)
 
 ## Phase 4: Where admission runs
 
-- [ ] T009 The admission message with the network; `Garbled::Network`; the candidate built with the
+- [X] T009 The admission message with the network; `Garbled::Network`; the candidate built with the
   network, side and path; `Peer::network`, the group as `Option`; the path followed by iroh's path
   events, `futures-util` required and the `stream` feature gone (004 FR-004, FR-009, FR-028; FR-011)
   (`crates/cygnus-core/src/transport/`, `crates/cygnus-core/Cargo.toml`)
-- [ ] T010 [P] `Options::network`; `Config` with `access` and `whitelist`; TOML `[endpoint] network`,
+- [X] T010 [P] `Options::network`; `Config` with `access` and `whitelist`; TOML `[endpoint] network`,
   `[access]`, `[[access.rules]]`, `[blacklist] links`, `[[whitelist]]` optional (005 FR-003)
   (`crates/cygnus-core/src/config/`)
-- [ ] T011 [P] `scripts/chain.sh`: `revoke`, and in the test set keys of each role, two list keys under
+- [X] T011 [P] `scripts/chain.sh`: `revoke`, and in the test set keys of each role, two list keys under
   the root and one under an anchor, and lists good and broken (R11) (`scripts/chain.sh`)
 
 ## Phase 5: Tests (US1, US2, US3)
 
-- [ ] T012 `access/tests.rs`: every direction × selector × role, rules in every order (SC-003); the
+- [X] T012 `access/tests.rs`: every direction × selector × role, rules in every order (SC-003); the
   qualifiers and a moved path; revocation before rules; every refusal of a list, the order per signer,
   17 signers, a signer revoked, mutual revocation; openssl's list against ed25519-dalek's
-- [ ] T013 `transport/tests.rs`: US1's three rules; another network, code 1; a list closes connections,
+- [X] T013 `transport/tests.rs`: US1's three rules; another network, code 1; a list closes connections,
   code 2 (US2); 64 connections closed in under a second on a list and on a change of rules (SC-001,
   SC-004); the network on `Peer`; the lists' tests on text groups (US3)
-- [ ] T014 [P] `config/tests.rs`: the TOML form of every new field; only key and chain admit no one
+- [X] T014 [P] `config/tests.rs`: the TOML form of every new field; only key and chain admit no one
 
 ## Phase 6: Documents and checks
 

@@ -30,7 +30,8 @@ use std::time::Duration;
 use cygnus_core::chain::Chain;
 use cygnus_core::config::Options;
 use cygnus_core::identity::IdentityKey;
-use cygnus_core::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
+use cygnus_core::access::Access;
+use cygnus_core::lists::Blacklist;
 use cygnus_core::random::OsRandom;
 use cygnus_core::tls::Credentials;
 use cygnus_core::transport::{Endpoint, Error};
@@ -131,10 +132,10 @@ async fn an_endpoint_with_only_its_credentials_sends_nothing() {
     let key = IdentityKey::from_seed([7; 32]);
     let public = key.public_key();
     let credentials = Credentials::new(Chain::empty(), key).expect("an authority's credentials");
-    let lists = Lists::new(Whitelist::new(vec![Group::new(public, 1, GroupName(0))]), Blacklist::default());
+    let access = Access::new(public, Vec::new(), Vec::new(), Blacklist::default());
     let before = sent();
     assert!(before.len() >= 10, "the kernel keeps too few of the counters: {before:?}");
-    let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(lists), Arc::new(OsRandom)).await.expect("binding the endpoint");
+    let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(access), Arc::new(OsRandom)).await.expect("binding the endpoint");
     tokio::time::sleep(WATCHED / 2).await;
     let stranger = IdentityKey::from_seed([8; 32]).public_key();
     match endpoint.dial(stranger, &[]).await {

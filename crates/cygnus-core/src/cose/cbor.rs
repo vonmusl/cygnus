@@ -1,18 +1,24 @@
-//! # The CBOR a link and a chain are written in, read strictly (spec 002, FR-011).
+//! # The CBOR links, chains and revocation lists are written in, read strictly (spec 002, FR-011;
+//! spec 003, FR-010).
 //!
-//! A reader of the part of CBOR (RFC 8949) cygnus's links use — unsigned and negative integers, byte
-//! and text strings, arrays, maps and tags — in its core deterministic encoding (§4.2.1), and no other:
-//! every head the shortest that holds its value, every length definite, a map's keys in the bytewise
-//! order of their encodings and none twice, every text UTF-8. Anything else — a floating point, a simple
-//! value, an indefinite length, a reserved head — is refused where it stands, so one value has one form
-//! and a link has one set of bytes. No length read from the input sizes an allocation: a length must fit
-//! in the bytes still there, and an array or a map grows by the items actually read.
+//! A reader of the part of CBOR (RFC 8949) cygnus's signed formats use — unsigned and negative
+//! integers, byte and text strings, arrays, maps and tags — in its core deterministic encoding
+//! (§4.2.1), and no other: every head the shortest that holds its value, every length definite, a map's
+//! keys in the bytewise order of their encodings and none twice, every text UTF-8. Anything else — a
+//! floating point, a simple value, an indefinite length, a reserved head — is refused where it stands,
+//! so one value has one form and a message has one set of bytes. No length read from the input sizes an
+//! allocation: a length must fit in the bytes still there, and an array or a map grows by the items
+//! actually read.
 //!
-//! The writer writes the heads cygnus itself needs: those of the signature structure a link's signature
-//! covers, and of the array a chain's links make.
+//! The writer writes the heads cygnus itself needs: those of the signature structure a signature covers,
+//! and of the array a chain's links make.
 
-/// How deep items may nest: a chain's array, a link's tag and array hold two, the claims a
-/// confirmation, a key and the grants' lists three more — with room to spare.
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+
+/// How deep items may nest: a chain's array, a message's tag and array hold two, a link's claims a
+/// confirmation, a key and the grants' lists three more, a list's claims an order or a list one —
+/// with room to spare.
 const NESTING: usize = 8;
 
 /// The major type of an unsigned integer.
@@ -28,7 +34,7 @@ const BYTES: u8 = 2;
 const TEXT: u8 = 3;
 
 /// The major type of an array.
-pub(super) const ARRAY: u8 = 4;
+pub(crate) const ARRAY: u8 = 4;
 
 /// The major type of a map.
 const MAP: u8 = 5;
@@ -41,7 +47,7 @@ const OTHER: u8 = 7;
 
 /// One item, read.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Value<'a> {
+pub(crate) enum Value<'a> {
     /// An unsigned integer.
     Unsigned(u64),
     /// The negative integer −1 − n, holding n.
@@ -60,7 +66,7 @@ pub(super) enum Value<'a> {
 
 /// Why bytes are not the CBOR cygnus reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Fault {
+pub(crate) enum Fault {
     /// The bytes end inside an item, or a length is more than the bytes left.
     Ended,
     /// A head longer than its value needs.
@@ -85,7 +91,7 @@ pub(super) enum Fault {
 
 impl Fault {
     /// What the fault is, said in the words of an error's message.
-    pub(super) fn reason(self) -> &'static str {
+    pub(crate) fn reason(self) -> &'static str {
         match self {
             Fault::Ended => "it ends inside an item",
             Fault::Long => "a head is longer than its value needs",
@@ -168,7 +174,7 @@ impl<'a> Reader<'a> {
             UNSIGNED => Value::Unsigned(argument),
             NEGATIVE => Value::Negative(argument),
             BYTES => Value::Bytes(self.take(self.length(argument, 1)?)?),
-            TEXT => Value::Text(std::str::from_utf8(self.take(self.length(argument, 1)?)?).map_err(|_| Fault::Utf8)?),
+            TEXT => Value::Text(core::str::from_utf8(self.take(self.length(argument, 1)?)?).map_err(|_| Fault::Utf8)?),
             ARRAY => {
                 let mut items = Vec::new();
                 for _ in 0..self.length(argument, 1)? {
@@ -199,7 +205,7 @@ impl<'a> Reader<'a> {
 }
 
 /// The one item `bytes` hold, whole: nothing missing, nothing after it.
-pub(super) fn read(bytes: &[u8]) -> Result<Value<'_>, Fault> {
+pub(crate) fn read(bytes: &[u8]) -> Result<Value<'_>, Fault> {
     let mut reader = Reader { bytes, at: 0 };
     let value = reader.value(NESTING)?;
     if reader.at != bytes.len() {
@@ -209,7 +215,7 @@ pub(super) fn read(bytes: &[u8]) -> Result<Value<'_>, Fault> {
 }
 
 /// The head of the array `bytes` begin with: its count, and the place its first item starts.
-pub(super) fn array_head(bytes: &[u8]) -> Result<(usize, usize), Fault> {
+pub(crate) fn array_head(bytes: &[u8]) -> Result<(usize, usize), Fault> {
     let mut reader = Reader { bytes, at: 0 };
     let (major, argument) = reader.head()?;
     if major != ARRAY {
@@ -220,7 +226,7 @@ pub(super) fn array_head(bytes: &[u8]) -> Result<(usize, usize), Fault> {
 
 /// The end of the whole item that starts at `start` in `bytes`, read as strictly as [`read`] reads — so
 /// an array's items can be cut out, each as its own bytes.
-pub(super) fn item_end(bytes: &[u8], start: usize) -> Result<usize, Fault> {
+pub(crate) fn item_end(bytes: &[u8], start: usize) -> Result<usize, Fault> {
     let mut reader = Reader { bytes, at: start };
     reader.value(NESTING - 1)?;
     Ok(reader.at)
@@ -249,8 +255,8 @@ fn head_onto(out: &mut Vec<u8>, major: u8, argument: u64) {
 }
 
 /// The head of an item of type `major` and argument `argument`, the shortest that holds it, written
-/// onto `out`: how a chain writes the head of its array of links.
-pub(super) fn write_head(out: &mut Vec<u8>, major: u8, argument: u64) {
+/// onto `out`: how a chain writes the head of its array of links, and the tests their messages.
+pub(crate) fn write_head(out: &mut Vec<u8>, major: u8, argument: u64) {
     head_onto(out, major, argument);
 }
 
@@ -260,11 +266,11 @@ fn write_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
-/// The signature structure a link's signature covers (RFC 9052, §4.4): the array of the text
+/// The signature structure a COSE_Sign1 message's signature covers (RFC 9052, §4.4): the array of the text
 /// `Signature1`, the protected header's bytes, an empty byte string for the external data, and the
 /// payload's bytes — the header and the payload exactly as read, so what is verified is what was
 /// signed.
-pub(super) fn signature_structure(protected: &[u8], payload: &[u8]) -> Vec<u8> {
+pub(crate) fn signature_structure(protected: &[u8], payload: &[u8]) -> Vec<u8> {
     const CONTEXT: &[u8] = b"Signature1";
     let mut out = Vec::with_capacity(protected.len() + payload.len() + 24);
     head_onto(&mut out, ARRAY, 4);

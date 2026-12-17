@@ -87,7 +87,7 @@ pub(super) fn wrap(bytes: &[u8]) -> String {
     text.push_str(BEGIN);
     text.push('\n');
     for line in encoded.as_bytes().chunks(LINE) {
-        text.push_str(std::str::from_utf8(line).unwrap_or_default());
+        text.push_str(core::str::from_utf8(line).unwrap_or_default());
         text.push('\n');
     }
     text.push_str(END);

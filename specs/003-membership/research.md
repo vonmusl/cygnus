@@ -69,8 +69,10 @@ chain's authority is itself — no link — holds no role, so it matches only `k
   stolen list key thus cannot shut the network out for good, and the owner re-issues its entries under
   another key.
 - **One pass, no fixpoint**: the set a signer is checked against is every held list's entries and the
-  application's, whether or not those lists count, so the result does not depend on the order lists
-  arrived in; two signers that revoke each other both count for nothing.
+  application's, whether or not those lists count, so the revocations in force do not depend on the
+  order the held lists arrived in. A list whose signer is revoked when it arrives is refused, so of two
+  signers that revoke each other, the first list taken stands and the other's lists count for nothing;
+  the owner answers a stolen list key with the application's blacklist and a new list key.
 - **The ordering interface** (Q5) comes with the records a node signs (spec 007, the membership-records
   work): this branch only compares orders made by the signer's tooling.
 
