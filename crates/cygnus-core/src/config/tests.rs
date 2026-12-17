@@ -15,7 +15,7 @@ fn chain_armour(name: &str) -> String {
 /// A TOML configuration with `endpoint` as its `[endpoint]` section and `extra` appended.
 fn toml_with(endpoint: &str, extra: &str) -> String {
     format!(
-        "{endpoint}\n[identity]\nkey = '''\n{}'''\nchain = {}\n\n[[whitelist]]\nname = 0\ndepth = 2\nauthority = \"{}\"\n{extra}",
+        "{endpoint}\n[identity]\nkey = '''\n{}'''\nchain = {}\n\n[[whitelist]]\nname = \"staff\"\ndepth = 2\nauthority = \"{}\"\n{extra}",
         text("node-a.key.pem"),
         chain_armour("node-a"),
         key("root")
@@ -80,11 +80,13 @@ fn the_toml_form_gives_the_same_configuration() {
         idle: Duration::from_secs(20),
         port_mapping: true,
         prefix: Prefix::new(0x02).unwrap(),
+        network: None,
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.id(), crate::tls::tests::credentials("node-a").id());
-    assert_eq!(config.lists.whitelist().groups().len(), 1);
-    assert!(config.lists.blacklist().contains(&key("node-b")));
+    assert_eq!(config.whitelist.groups().len(), 1);
+    assert_eq!(config.whitelist.groups()[0].name().as_str(), "staff");
+    assert!(config.access.blacklist().contains(&key("node-b")));
 }
 
 /// FR-003, FR-004: a TOML text with only what has no default takes every recommended default.
@@ -243,4 +245,69 @@ fn the_configuration_never_shows_its_key() {
     let key = text("node-a.key.pem");
     let body: String = key.lines().nth(1).unwrap().chars().take(16).collect();
     assert!(!shown.contains(&body));
+}
+
+/// FR-001, FR-003 (spec 003, FR-007, FR-009, FR-011): `[access]` and `[blacklist]` read into the default
+/// policy — the network the root the chain ends at unless named, the rules in the words of spec 003's
+/// tables, revoked links by their identifiers.
+#[cfg(feature = "toml")]
+#[test]
+fn the_access_section_is_read() {
+    use crate::access::{Direction, Rule, Selector, Via};
+    let anchors = crate::chain::tests::chain("node-a").links()[1].id();
+    let access = format!(
+        "\n[access]\nroots = [\"{other}\"]\n\n[[access.rules]]\ndirection = \"in\"\npeers = [\"root:{root}\", \"group:staff\"]\nvia = \"direct\"\nunderlay = [\"192.0.2.0/24\", \"2001:db8::/32\"]\n\n[[access.rules]]\ndirection = \"control\"\npeers = [\"anyone\"]\n\n[blacklist]\nlinks = [\"{anchors}\"]\n",
+        other = key("other-root"),
+        root = key("root"),
+    );
+    let config = Config::from_toml(&toml_with("", &access)).unwrap();
+    assert_eq!(config.access.network(), key("root"));
+    assert_eq!(config.access.roots(), vec![key("other-root")]);
+    let group = crate::admission::GroupName::new("staff").unwrap();
+    let underlay = vec!["192.0.2.0/24".parse().unwrap(), "2001:db8::/32".parse().unwrap()];
+    let rules = vec![
+        Rule::new(Direction::In, vec![Selector::Root(key("root")), Selector::Group(group)], Some(Via::Direct), underlay).unwrap(),
+        Rule::new(Direction::Control, vec![Selector::Anyone], None, Vec::new()).unwrap(),
+    ];
+    assert_eq!(config.access.rules(), rules);
+    assert!(config.access.blacklist().contains_link(&anchors));
+    let named = Config::from_toml(&toml_with(&format!("[endpoint]\nnetwork = \"{}\"\n", key("other-root")), "")).unwrap();
+    assert_eq!((named.options.network, named.access.network()), (Some(key("other-root")), key("other-root")));
+}
+
+/// FR-003: only the key and the chain are required; with no rule, the default policy admits no one,
+/// and no whitelist is needed.
+#[cfg(feature = "toml")]
+#[test]
+fn only_key_and_chain_are_required_and_admit_no_one() {
+    use crate::admission::{tests::candidate, Admission, Purpose};
+    let minimal = toml_with("", "").replace("\n[[whitelist]]\nname = \"staff\"\ndepth = 2\n", "\n").replace(&format!("authority = \"{}\"\n", key("root")), "");
+    let config = Config::from_toml(&minimal).unwrap();
+    assert!(config.whitelist.groups().is_empty() && config.access.rules().is_empty());
+    let refused = config.access.admit(&candidate("node-b", Purpose::Application { version: 1 }), Box::new(|_| {})).map(|(group, _)| group).unwrap_err();
+    assert_eq!(refused.code(), crate::access::NO_RULE);
+}
+
+/// FR-002 (spec 003): a rule, a selector, a network or a revoked link that does not read is refused at
+/// its path, with the reason underneath.
+#[cfg(feature = "toml")]
+#[test]
+fn a_bad_rule_is_refused_where_it_stands() {
+    for (rule, path) in [
+        ("direction = \"sideways\"\npeers = [\"anyone\"]", "access.rules.direction"),
+        ("direction = \"in\"\npeers = [\"root:00\"]", "access.rules.peers"),
+        ("direction = \"in\"\npeers = [\"anyone\"]\nvia = \"tunnel\"", "access.rules.via"),
+        ("direction = \"in\"\npeers = [\"anyone\"]\nunderlay = [\"192.0.2.1/24\"]", "access.rules.underlay"),
+        ("direction = \"in\"\npeers = []", "access.rules"),
+        ("direction = \"relay\"\npeers = [\"anyone\"]\nvia = \"direct\"", "access.rules"),
+    ] {
+        match Config::from_toml(&toml_with("", &format!("\n[[access.rules]]\n{rule}\n"))) {
+            Err(Error::Access { path: found, .. }) => assert_eq!(found, path, "{rule}"),
+            other => panic!("{rule}: {other:?}"),
+        }
+    }
+    let bad_link = toml_with("", "\n[blacklist]\nlinks = [\"abc\"]\n");
+    assert!(matches!(Config::from_toml(&bad_link), Err(Error::Invalid { path: "blacklist.links", .. })));
+    let bad_network = toml_with("[endpoint]\nnetwork = \"zz\"\n", "");
+    assert!(matches!(Config::from_toml(&bad_network), Err(Error::Invalid { path: "endpoint.network", .. })));
 }

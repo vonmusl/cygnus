@@ -16,13 +16,11 @@ keywords = ["vpn", "p2p", "quic", "post-quantum", "networking"]
 categories = ["network-programming", "cryptography"]
 
 [features]
-default = ["os-random", "toml", "stream", "portmapper"]
+default = ["os-random", "toml", "portmapper"]
 # The operating system's generator as an implementation of the randomness interface (001 FR-001).
 os-random = ["dep:getrandom"]
 # Reading the configuration structures from TOML text (005 FR-004).
 toml = ["dep:toml", "dep:serde"]
-# The endpoint's events as a stream (004 FR-021).
-stream = ["dep:futures-util"]
 # Asking the local router to map the endpoint's port, when the option turns it on (004 FR-027).
 portmapper = ["iroh/portmapper"]
 
@@ -46,7 +44,9 @@ thiserror = "2"
 getrandom = { version = "0.4", optional = true }
 toml = { version = "1", optional = true, default-features = false, features = ["parse", "serde", "std"] }
 serde = { version = "1", optional = true, default-features = false, features = ["derive", "std"] }
-futures-util = { version = "0.3", optional = true, default-features = false, features = ["std"] }
+# The transport's path events are a stream (003 FR-011), and the endpoint's events are offered as one
+# (004 FR-021); iroh depends on it already, so it adds no crate.
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }

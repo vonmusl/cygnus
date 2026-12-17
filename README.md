@@ -26,7 +26,7 @@
 
 🔑 You don't ask a server for permission to reach your own computer. You dial its key, and you're there.
 
-🧱 Under the VPN sits `cygnus-core`, a library that stands on its own: it proves a peer's key, admits it by a chain of keys under whatever policy you plug in, carries bytes and packets, and finds a machine from its address alone. It stores nothing, issues nothing, and trusts nothing it cannot verify. The VPN is just the first thing I'm building with it — yours can be the next.
+🧱 Under the VPN sits `cygnus-core`, a library that stands on its own: it proves a peer's key, admits it by a chain of keys under whatever policy you plug in, carries bytes and packets, and finds a machine from its address alone. It stores nothing, issues nothing, and trusts nothing it cannot verify. It's meant as the foundation of efficient distributed systems of any kind — peer-to-peer data exchange, VPNs, complex IoT meshes —, on anything from a server to a microcontroller. The VPN is just the first thing I'm building with it — yours can be the next.
 
 ---
 
@@ -64,7 +64,7 @@
 
 🔍 **G4 · Found by address alone.** Any member of a network is found from its address, by what its members tell each other, signed, with no server to ask — up to the size its owner runs, every bound written down. *Because of T1, T5, T6.*
 
-🧱 **G5 · A foundation, not a product.** `cygnus-core` is a library of mechanisms with pluggable policies — a meta-protocol, free software, for anyone to build what they need on. The VPN is one composition of it. *Because of T4, T7.*
+🧱 **G5 · A foundation, not a product.** `cygnus-core` is the building block for efficient distributed systems of every kind, at every level of computing — peer-to-peer data exchange, VPNs, complex meshes of IoT devices —, from a server down to a microcontroller: a library of mechanisms with pluggable policies, a meta-protocol, free software, for anyone to build what they need on. The VPN is one composition of it. *Because of T4, T7.*
 
 🖥️ **G6 · The middleman retired.** Take remote desktop: to reach a computer you most likely own — the one under your desk — tools like TeamViewer start every session at their own servers, relay it through them whenever a direct path fails, and keep the whole thing under their license and their terms. A middleman for a conversation between two of your machines, and you pay for the privilege. Or take storage: Google and Apple rent you back your own photos and your own calendar — a monthly fee for a slice of their disks, a year of which costs about what a disk of the same size would — while your private life sits on their computers, under their rules, because we've been told that's the only way to have it everywhere. It isn't. A disk at home, one address away from your phone over a direct and encrypted connection, is faster, cheaper, and yours. None of this needs new technology: public keys, QUIC, hole punching and a spare machine at home have been around for years; they were just never put in order for *you*. Once every machine you own is one address away, half of what we call "the cloud" stops looking like a necessity and starts looking like a joke — a computer you rent, when you already have one. This is not a crusade against anyone. It's a different way to network, one that hands the advantage to the side of the table that usually doesn't have it, and I think a better one. *Because of T1, T2, T3.*
 
@@ -80,7 +80,7 @@
 |---|---|---|
 | Philosophy | this README, and the constitution's tenets T1–T8 | — |
 | Goals | the constitution's goals G1–G7 | the tenets each one names |
-| Principles | the constitution's principles I–XIV, and its hard rules | the tenets and goals each one names, with its reasoning |
+| Principles | the constitution's principles I–XVI, and its hard rules | the tenets and goals each one names, with its reasoning |
 | Specifications | `specs/`, one domain each | the principles |
 | Code | `crates/`, `scripts/`, `tests/` | the specifications, requirement by requirement |
 
@@ -114,7 +114,7 @@
 
 🔍 **An address finds its machine.** No address can hold a whole key, so each member signs a small record about itself — where it is, which relays it's found at, its chain — and the members replicate the records among themselves, until every member holds every record of its network. Finding a machine from its address is then a read of a local table: no round trip, no server, no tree to climb. `cygnus-core` judges every record and never depends on how it travels; `cygnus-vpn` carries them with [merkv](https://github.com/vonmusl/merkv) over [egregora](https://github.com/vonmusl/egregora), cygnus's siblings, on connections cygnus admitted. Records and revocations travel that way, and nothing else does. Your traffic never takes the scenic route.
 
-> 🚧 The rules, the new chain format, the members' records, relays and the VPN itself are specified and being built; today's code still has the whitelist as its default policy, and dials a machine only at the addresses you hand it. `mise run spec-status` lists exactly what's left.
+> 🚧 The chains, the rules and the revocation lists are built; the members' records, relays and the VPN itself are specified and being built, so today's code dials a machine only at the addresses you hand it. `mise run spec-status` lists exactly what's left.
 
 🧪 **Built on iroh, inspired by Yggdrasil.** iroh did the hard part — dialing by key, punching through NATs, keeping the fastest path alive — and every cygnus connection is an iroh connection. Yggdrasil proved that an address can carry a key, and showed what a network with no center looks like. cygnus adds what neither has on its own: networks that belong to whoever holds their root, with access control by chains and rules and no coordination server anywhere.
 
@@ -141,7 +141,9 @@
 
 ## 🚧 Status
 
-🌱 cygnus is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys, pluggable admission, pluggable post-quantum cryptography, and the transport on iroh, which contacts nothing you didn't name — a test watches the kernel's counters to prove it. A design review then reshaped what comes next, and it is all written down in `specs/`: chains with roles and expiry, allow-only rules, members' records, the owner's own relays, and the VPN itself — the `cygnus` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
+🌱 cygnus is young, and honest about it. The library works and is tested end to end, in containers with no route out: identities and addresses, chains of keys with roles and bounded delegation, pluggable admission with allow-only rules and signed revocation lists as its default, pluggable post-quantum cryptography, and the transport on iroh, which contacts nothing you didn't name — a test watches the kernel's counters to prove it. A design review then reshaped what comes next, and it is all written down in `specs/`: members' records, the owner's own relays, and the VPN itself — the `cygnus` command, its configuration files and the tunnel device. Don't run your life on it yet. Do keep an eye on it.
+
+🔬 Where it's going: one day the whole stack — cygnus, its overlay egregora and its store merkv — runs on a microcontroller such as an ESP32, with not one feature and not one protection given up, and cygnus becomes its own, leaner implementation of iroh's protocol, still speaking to iroh's relays. iroh stays underneath until every core feature runs on it; meanwhile every line is written for that day: pure logic that needs no operating system, every size bounded, and abstractions that cost nothing at run time.
 
 ---
 

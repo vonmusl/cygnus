@@ -51,10 +51,11 @@ struct Shared {
 
 impl Shared {
     /// Publishes that `connection`, one of the application's, opened, and spawns the watch that
-    /// publishes how it ends.
+    /// publishes how it ends and the one that tells the policy every move of its path.
     fn opened(self: &Arc<Self>, connection: &Connection) {
         let peer = connection.peer().clone();
         connection.live.link.judged.publish(self.events.clone(), peer.id());
+        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events()));
         let _ = self.events.send(Event::Opened { peer: peer.clone(), remote: connection.remote() });
         let (shared, link) = (Arc::clone(self), Arc::clone(&connection.live.link));
         tokio::spawn(async move {
@@ -260,9 +261,10 @@ impl std::fmt::Debug for Endpoint {
 
 impl Endpoint {
     /// An endpoint on `options.listen` — every IPv6 and IPv4 address of the host when it is an
-    /// unspecified IPv6 address —, proving `credentials`, admitting peers by `policy` — the lists by
-    /// default (`crate::lists`) —, drawing every TLS random byte from `random`. Runs on the current tokio
-    /// runtime.
+    /// unspecified IPv6 address —, proving `credentials`, asking to be admitted to the network of
+    /// `options.network` — or the root its chain ends at —, admitting peers by `policy` — the
+    /// revocations and the access rules by default (`crate::access`) —, drawing every TLS random byte
+    /// from `random`. Runs on the current tokio runtime.
     pub async fn bind(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom) -> Result<Endpoint, Error> {
         options.validate()?;
         let address = options.listen;
@@ -271,7 +273,8 @@ impl Endpoint {
         let mut tokens = ValidationTokenConfig::default();
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(transport).set_validation_token_config(tokens).build());
-        let own = admit::message(credentials.chain()).into();
+        let network = crate::config::Config::network(&options, &credentials);
+        let own = admit::message(&network, credentials.chain()).into();
         let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, prefix: options.prefix };
         let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));

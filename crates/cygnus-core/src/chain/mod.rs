@@ -19,13 +19,17 @@
 //! A link states no time: trust in it ends by revocation, never by age (constitution, Principle V).
 //! cygnus never makes a key and never signs a link: chains are made externally.
 
+#![warn(clippy::std_instead_of_core, clippy::std_instead_of_alloc)]
+
 mod armour;
-mod cbor;
 
-use std::fmt;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+use core::fmt;
 
+use crate::cose::cbor::{self, Value};
+use crate::cose::{self, Kind};
 use crate::identity::{NodeId, PublicKey};
-use cbor::Value;
 
 /// The most links a chain may hold (FR-004).
 pub const MAX_CHAIN: usize = 4;
@@ -46,19 +50,7 @@ pub const MAX_GROUP: usize = 64;
 pub const MAX_DEPTH: u8 = 3;
 
 /// The type a link's protected header names (RFC 9596).
-const TYPE: &str = "cygnus-link-v2";
-
-/// The tag of a COSE_Sign1 message.
-const COSE_SIGN1: u64 = 18;
-
-/// The protected header's label of the algorithm.
-const ALGORITHM: u64 = 1;
-
-/// The protected header's label of the type.
-const KIND: u64 = 16;
-
-/// EdDSA, −8, as CBOR holds a negative integer: −1 − 7.
-const EDDSA: u64 = 7;
+const TYPE: Kind = Kind { name: "cygnus-link-v2", wrong: "the type is not cygnus-link-v2" };
 
 /// The claim of the link's identifier (RFC 8392, `cti`).
 const IDENTIFIER: u64 = 7;
@@ -412,23 +404,6 @@ struct Claims {
     grants: Grants,
 }
 
-/// Whether the protected header `value` is exactly cygnus's: `{1: -8, 16: "cygnus-link-v2"}`.
-fn header(value: &Value<'_>) -> Result<(), &'static str> {
-    let Value::Map(entries) = value else {
-        return Err("the protected header is not a map");
-    };
-    let [(Value::Unsigned(ALGORITHM), algorithm), (Value::Unsigned(KIND), kind)] = entries.as_slice() else {
-        return Err("the protected header does not hold exactly the algorithm (1) and the type (16)");
-    };
-    if *algorithm != Value::Negative(EDDSA) {
-        return Err("the algorithm is not EdDSA (-8)");
-    }
-    if *kind != Value::Text(TYPE) {
-        return Err("the type is not cygnus-link-v2");
-    }
-    Ok(())
-}
-
 /// The Ed25519 key in the 32 bytes of `value`.
 fn key_of(value: &Value<'_>) -> Result<PublicKey, &'static str> {
     let Value::Bytes(bytes) = value else {
@@ -599,23 +574,14 @@ impl Link {
         if bytes.len() > MAX_LINK {
             return Err(Error::LinkTooLarge { place, found: bytes.len() });
         }
-        let encoding = |part: &'static str| move |fault: cbor::Fault| Error::Encoding { place, part, reason: fault.reason() };
-        let shape = |reason: &'static str| Error::Shape { place, reason };
-        let Value::Tag(COSE_SIGN1, message) = cbor::read(bytes).map_err(encoding("envelope"))? else {
-            return Err(shape("it is not a COSE_Sign1 message, tag 18"));
+        let fault = |fault| match fault {
+            cose::Fault::Encoding(part, reason) => Error::Encoding { place, part, reason },
+            cose::Fault::Shape(reason) => Error::Shape { place, reason },
+            cose::Fault::Header(reason) => Error::Header { place, reason },
         };
-        let Value::Array(parts) = *message else {
-            return Err(shape("its message is not an array"));
-        };
-        let [Value::Bytes(protected), unprotected, Value::Bytes(payload), Value::Bytes(signature)] = parts.as_slice() else {
-            return Err(shape("its message is not the protected header, the unprotected header, the payload and the signature, the three byte strings"));
-        };
-        if *unprotected != Value::Map(Vec::new()) {
-            return Err(Error::Header { place, reason: "the unprotected header is not the empty map" });
-        }
-        header(&cbor::read(protected).map_err(encoding("protected header"))?).map_err(|reason| Error::Header { place, reason })?;
-        let claims = claims_of(&cbor::read(payload).map_err(encoding("claims"))?).map_err(|(claim, reason)| Error::Claim { place, claim, reason })?;
-        let signature: [u8; 64] = (*signature).try_into().map_err(|_| shape("its signature is not 64 bytes"))?;
+        let opened = cose::open(bytes, &TYPE).map_err(fault)?;
+        let claims = claims_of(&opened.claims).map_err(|(claim, reason)| Error::Claim { place, claim, reason })?;
+        let signature = opened.signature().map_err(fault)?;
         if let Some(reason) = claims.subject.refusal() {
             return Err(Error::Key { place, which: "subject", reason });
         }
@@ -625,7 +591,7 @@ impl Link {
         if claims.subject == claims.issuer {
             return Err(Error::IssuerItself { place, id: claims.subject.id() });
         }
-        Ok(Link { bytes: bytes.to_vec(), claims, signed: cbor::signature_structure(protected, payload), signature })
+        Ok(Link { bytes: bytes.to_vec(), claims, signed: opened.signed(), signature })
     }
 
     /// Whether the signature is the issuer's, strictly, over the signature structure.
@@ -869,6 +835,12 @@ impl Chain {
         self.links.first().map(|link| link.claims.subject)
     }
 
+    /// The key the chain ends at: its last link's issuer — the root of the network its holder belongs
+    /// to, when the chain is whole —; none when it has no link (spec 005, FR-003).
+    pub fn root(&self) -> Option<PublicKey> {
+        self.links.last().map(|link| link.claims.issuer)
+    }
+
     /// Whether every link is sound on its own (FR-010): its signature verified, strictly, under the
     /// issuer it names — with no authority given, so that an admission policy is only ever shown a
     /// sound chain. The links already follow on, or the chain could not have been made.
@@ -907,7 +879,7 @@ impl Chain {
             judged(place, &pair[0], &pair[1])?;
         }
         Ok(ValidatedPath {
-            keys: std::iter::once(*leaf).chain(path.iter().map(|link| link.claims.issuer)).collect(),
+            keys: core::iter::once(*leaf).chain(path.iter().map(|link| link.claims.issuer)).collect(),
             links: path.iter().map(|link| link.claims.id).collect(),
             roles: first.claims.roles,
             groups: first.claims.groups.clone(),

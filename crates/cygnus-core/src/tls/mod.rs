@@ -39,24 +39,8 @@ use crate::random::SharedRandom;
 pub use custom::{CryptoError, CustomCipherSuite, CustomKeyExchange, Hash, PendingExchange};
 pub use kx::DEFAULT_GROUP;
 
-/// Which end of a connection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    /// The end that dialed.
-    Dialing,
-    /// The end that accepted.
-    Accepting,
-}
-
-impl fmt::Display for Side {
-    /// The side in words.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Side::Dialing => "the dialing end",
-            Side::Accepting => "the accepting end",
-        })
-    }
-}
+/// Which end of a connection: the admission's, re-exported where the handshake's errors name it.
+pub use crate::admission::Side;
 
 /// What went wrong setting up TLS.
 #[derive(Debug, thiserror::Error)]

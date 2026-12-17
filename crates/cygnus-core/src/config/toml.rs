@@ -4,9 +4,11 @@
 //! or decrypts it, or receives it — and hands cygnus the text: this module opens no file, reads no
 //! environment variable and resolves no path. The identity key is PEM text inside it, the chain its
 //! text armour — left out for a node whose own key is an authority —, the other keys hexadecimal text.
-//! Every option of `[endpoint]` may be left out and takes its recommended default; `[identity]` and at least
-//! one `[[whitelist]]` group are required. An unknown key, a value of the wrong type or malformed text
-//! is refused, naming where.
+//! Every option of `[endpoint]` may be left out and takes its recommended default; only `[identity]` is
+//! required. With no `[[access.rules]]`, the endpoint admits no one: cygnus's default policy, the
+//! revocations and the access rules, allows only what a rule names (spec 005, FR-003). The whitelist
+//! is offered for an application that plugs the lists in, and is empty unless given. An unknown key, a
+//! value of the wrong type or malformed text is refused, naming where.
 //!
 //! ```toml
 //! [endpoint]
@@ -16,6 +18,7 @@
 //! group = 0xFE31
 //! port-mapping = false       # true asks the local router to map the port
 //! prefix = 0xFD                # the octet of addresses; 0x02 gives Yggdrasil's own
+//! network = "<64 hexadecimal digits>"   # the network's root key; by default the root the chain ends at
 //!
 //! [endpoint.limits]
 //! message = 4194304
@@ -39,13 +42,24 @@
 //! -----END CYGNUS CHAIN-----
 //! '''
 //!
-//! [[whitelist]]
-//! name = 0
-//! depth = 2
-//! authority = "<64 hexadecimal digits of the authority's Ed25519 public key>"
+//! [access]
+//! roots = ["<64 hexadecimal digits of another network's root key>"]   # what any-root matches beside
+//!                                                                    # the network's own
+//!
+//! [[access.rules]]
+//! direction = "in"             # control, in, out or relay
+//! peers = ["root:<64 hexadecimal digits>", "group:staff"]
+//! via = "direct"               # optional: direct or relay
+//! underlay = ["192.0.2.0/24"]  # optional: the networks the peer's outer address may lie in
 //!
 //! [blacklist]
 //! keys = ["<64 hexadecimal digits of an Ed25519 public key>"]
+//! links = ["<32 hexadecimal digits of a link's identifier>"]
+//!
+//! [[whitelist]]
+//! name = "staff"
+//! depth = 2
+//! authority = "<64 hexadecimal digits of the authority's Ed25519 public key>"
 //! ```
 
 use std::net::SocketAddr;
@@ -55,9 +69,11 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use super::{Config, Error, Options, Window, PEERS_PATHS};
-use crate::chain::Chain;
-use crate::identity::{Error as NameError, IdentityKey, Prefix, PublicKey};
-use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
+use crate::access::{Access, Direction, Prefix as Network, Rule, Selector, Via};
+use crate::admission::GroupName;
+use crate::chain::{Chain, LinkId};
+use crate::identity::{hex_bytes, Error as NameError, IdentityKey, Prefix, PublicKey};
+use crate::lists::{Blacklist, Group, Whitelist};
 use crate::tls::{CipherSuite, Credentials, KeyExchange, Profile};
 
 /// The whole text.
@@ -69,11 +85,15 @@ struct File {
     endpoint: Endpoint,
     /// The identity.
     identity: Identity,
-    /// The whitelist's groups.
-    whitelist: Vec<GroupEntry>,
+    /// The access rules and the roots beside the network's.
+    #[serde(default)]
+    access: AccessEntry,
     /// The blacklist.
     #[serde(default)]
     blacklist: BlacklistEntry,
+    /// The whitelist's groups.
+    #[serde(default)]
+    whitelist: Vec<GroupEntry>,
 }
 
 /// `[endpoint]`.
@@ -95,6 +115,8 @@ struct Endpoint {
     port_mapping: Option<bool>,
     /// The octet of addresses.
     prefix: Option<u8>,
+    /// The network's root key, in hexadecimal.
+    network: Option<String>,
     /// `[endpoint.limits]`.
     #[serde(default)]
     limits: Limits,
@@ -174,12 +196,39 @@ struct Identity {
     chain: Option<String>,
 }
 
+/// `[access]`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct AccessEntry {
+    /// The roots `any-root` matches beside the network's, in hexadecimal.
+    #[serde(default)]
+    roots: Vec<String>,
+    /// The rules.
+    #[serde(default)]
+    rules: Vec<RuleEntry>,
+}
+
+/// One `[[access.rules]]` rule.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RuleEntry {
+    /// The direction.
+    direction: String,
+    /// The selectors.
+    peers: Vec<String>,
+    /// The path asked for.
+    via: Option<String>,
+    /// The networks the peer's outer address may lie in.
+    #[serde(default)]
+    underlay: Vec<String>,
+}
+
 /// One `[[whitelist]]` group.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GroupEntry {
-    /// The group's number.
-    name: u8,
+    /// The group's name.
+    name: String,
     /// Its depth.
     depth: u8,
     /// Its authority's public key, in hexadecimal.
@@ -193,6 +242,9 @@ struct BlacklistEntry {
     /// The blocked keys, in hexadecimal.
     #[serde(default)]
     keys: Vec<String>,
+    /// The blocked links' identifiers, in hexadecimal.
+    #[serde(default)]
+    links: Vec<String>,
 }
 
 /// The error of an option at `path` whose value `value` is refused for `reason`.
@@ -222,6 +274,11 @@ fn prefix_of(octet: u8) -> Result<Prefix, Error> {
     })
 }
 
+/// The key of 64 hexadecimal digits `text`, read at `path`.
+fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
+    PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
+}
+
 /// The options of `[endpoint]`, each left out taking its default.
 fn options(endpoint: Endpoint) -> Result<Options, Error> {
     let defaults = Options::default();
@@ -249,14 +306,26 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         idle: timed("endpoint.timing.idle", timing.idle, defaults.idle)?,
         port_mapping: endpoint.port_mapping.unwrap_or(defaults.port_mapping),
         prefix: endpoint.prefix.map_or(Ok(defaults.prefix), prefix_of)?,
+        network: endpoint.network.as_deref().map(|text| key_at("endpoint.network", text)).transpose()?,
     };
     options.validate()?;
     Ok(options)
 }
 
-/// The key of 64 hexadecimal digits `text`, read at `path`.
-fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
-    PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
+/// The link identifier of 32 hexadecimal digits `text`, read at `blacklist.links`.
+fn link_at(text: &str) -> Result<LinkId, Error> {
+    let bytes = hex_bytes(text).and_then(|bytes| <[u8; 16]>::try_from(bytes).ok());
+    bytes.map(LinkId::from_bytes).ok_or_else(|| invalid("blacklist.links", text, "a link's identifier, 32 hexadecimal digits"))
+}
+
+/// The rule of `entry`, each part read in the words of spec 003's tables.
+fn rule_of(entry: RuleEntry) -> Result<Rule, Error> {
+    let access = |path| move |source| Error::Access { path, source };
+    let direction = entry.direction.parse::<Direction>().map_err(access("access.rules.direction"))?;
+    let selectors = entry.peers.iter().map(|text| text.parse::<Selector>()).collect::<Result<Vec<_>, _>>().map_err(access("access.rules.peers"))?;
+    let via = entry.via.as_deref().map(str::parse::<Via>).transpose().map_err(access("access.rules.via"))?;
+    let underlay = entry.underlay.iter().map(|text| text.parse::<Network>()).collect::<Result<Vec<_>, _>>().map_err(access("access.rules.underlay"))?;
+    Rule::new(direction, selectors, via, underlay).map_err(access("access.rules"))
 }
 
 /// The chain of the armour `text`, read at `identity.chain`; the empty chain when there is none.
@@ -283,16 +352,18 @@ impl Config {
         let key = IdentityKey::from_pkcs8_pem(&key_text).map_err(|_| invalid("identity.key", "(not shown)", "a PKCS #8 Ed25519 private key in PEM"))?;
         let chain = chain_of(file.identity.chain.as_deref())?;
         let credentials = Credentials::new(chain, key).map_err(|_| invalid("identity", "(key and chain)", "the key must be the one of the chain's leaf"))?;
-        if file.whitelist.is_empty() {
-            return Err(invalid("whitelist", "[]", "at least one group"));
-        }
         let mut groups = Vec::with_capacity(file.whitelist.len());
         for entry in file.whitelist {
             let authority = key_at("whitelist.authority", &entry.authority)?;
-            groups.push(Group::new(authority, entry.depth, GroupName(entry.name)));
+            let name = GroupName::new(&entry.name).ok_or_else(|| invalid("whitelist.name", entry.name.clone(), "a group's name, 1 to 64 bytes"))?;
+            groups.push(Group::new(authority, entry.depth, name));
         }
-        let blacklist = Blacklist::new(file.blacklist.keys.iter().map(|text| key_at("blacklist.keys", text)).collect::<Result<Vec<_>, _>>()?);
-        let lists = Lists::new(Whitelist::new(groups), blacklist);
-        Ok(Config { options, credentials, lists })
+        let keys = file.blacklist.keys.iter().map(|text| key_at("blacklist.keys", text)).collect::<Result<Vec<_>, _>>()?;
+        let links = file.blacklist.links.iter().map(|text| link_at(text)).collect::<Result<Vec<_>, _>>()?;
+        let roots = file.access.roots.iter().map(|text| key_at("access.roots", text)).collect::<Result<Vec<_>, _>>()?;
+        let rules = file.access.rules.into_iter().map(rule_of).collect::<Result<Vec<_>, _>>()?;
+        let network = Config::network(&options, &credentials);
+        let access = Access::new(network, roots, rules, Blacklist::new(keys, links));
+        Ok(Config { options, credentials, access, whitelist: Whitelist::new(groups) })
     }
 }

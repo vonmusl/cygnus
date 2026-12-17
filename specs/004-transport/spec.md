@@ -162,7 +162,8 @@ packets go to that peer alone.
 
 1. **Given** an endpoint with only its credentials, **When** it runs, **Then** no packet leaves it
 2. **Given** the same endpoint, **When** the application dials a peer at a given address, **Then** the
-   only packets that leave go to that address
+   only packets that leave go to that peer alone — the address given, and those the peer proves it is
+   reached at
 
 ---
 
@@ -206,9 +207,9 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/tls/tests.rs`
-- **FR-004** `[pending]` — The system MUST, right after the handshake and before any application data, have each end send, as one bounded message on the connection's first stream, its chain and the network it asks to be admitted to — named by the network's root key, inside the encrypted connection and never in the protocol name the handshake carries —; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain, the network, the use — the application's protocol and version, or a link of the members (`specs/007-lookup`) — and the side — dialing or accepting — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
+- **FR-004** `[implemented]` — The system MUST, right after the handshake and before any application data, have each end send, as one bounded message on the connection's first stream, its chain and the network it asks to be admitted to — named by the network's root key, inside the encrypted connection and never in the protocol name the handshake carries —; refuse a chain that does not read, whose links do not each verify (`specs/002-chains`), or whose leaf's key is not the key the handshake proved; hand the proven key, the chain, the network, the use — the application's protocol and version, or a link of the members (`specs/007-lookup`) — and the side — dialing or accepting — to the admission policy the application gives (FR-028), admitting the peer into the group it names; and close a connection that is not admitted, with the policy's refusal code, before the application learns of it, the other end learning the refusal.
   - **Standard**: [RFC-8446] §4.4.3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/admit.rs`
+  - **Code**: `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/admission/mod.rs`
   - **Test**: `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-005** `[implemented]` — The system MUST name, in the handshake, the application protocol of the use together with its version — the use's name, a slash and the version number —, the dialing end offering the versions the application gives it, newest first, at most 16, and the accepting end taking the first of them it also speaks; refuse in the handshake, before any stream, a peer with no version in common; and tell the application the version agreed.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
@@ -222,7 +223,7 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
@@ -274,9 +275,9 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-6887] (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
   - **Test**: `crates/cygnus-core/src/config/tests.rs`, `crates/cygnus-core/tests/silence.rs`
-- **FR-028** `[pending]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain, the network it asks for, the use and the side —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
+- **FR-028** `[implemented]` — The system MUST take as admission policy any implementation of an interface it declares, which, given a candidate — the proven key, its checked chain, the network it asks for, the use and the side —, admits it into a group or refuses it with a code from 0 to 65 535 and a reason; and which, once it admitted a peer, may at any time while the connection is open revoke it, the connection then closed as revoked with the policy's reason, or move it to another group, the application then told; and stop following the connection once it ends.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/mod.rs`
+  - **Code**: `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/access/mod.rs`
   - **Test**: `crates/cygnus-core/src/admission/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-029** `[implemented]` — The system MUST offer a stack of admission policies: every layer judges the candidate in order, the first refusal ends the judgement with that layer's refusal, the first layer's group names the peer, any layer may later revoke it, and only the first layer's regrouping moves it; and an empty stack admits no one.
   - **Standard**: —

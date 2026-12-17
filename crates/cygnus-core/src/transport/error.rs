@@ -70,6 +70,12 @@ pub enum Garbled {
         /// Its place in the chain, the leaf being 0.
         place: usize,
     },
+    /// The network it asks for is named by a key cygnus refuses (spec 004, FR-004).
+    #[error("the network it asks for is refused: {reason}")]
+    Network {
+        /// Why.
+        reason: &'static str,
+    },
 }
 
 /// Why this end refused the other, or the other refused this one: what an application counts refusals

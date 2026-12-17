@@ -4,40 +4,90 @@
 //! Right after the handshake, the transport proves a peer's key and checks its chain — every link
 //! verified, the leaf the proven key (`crate::chain`). What it does not decide is whether to trust
 //! that peer: that is the **admission policy**'s, an implementation of [`Admission`] the application
-//! gives. Shown a [`Candidate`] — the proven key, the sound chain and what the connection is for —, the
-//! policy admits it into a [`GroupName`] or refuses it ([`Refused`]: a code the other end learns and a
-//! reason this end keeps). While the connection lives, the policy may revoke the peer or move it to
-//! another group, through the [`OnVerdict`] it was given; once the connection ends, the [`Hold`] the
-//! policy returned is dropped and it stops following it.
+//! gives. Shown a [`Candidate`] — the proven key, the sound chain, the network it asks for, what the
+//! connection is for, which side this end is and the path the connection takes —, the policy admits it,
+//! into a [`GroupName`] or none, or refuses it ([`Refused`]: a code the other end learns and a reason
+//! this end keeps). While the connection lives, the policy may revoke the peer or move it to another
+//! group, through the [`OnVerdict`] it was given, and a hold made with [`Hold::following`] is told every
+//! move of the connection's path ([`Follow`]); once the connection ends, the [`Hold`] the policy
+//! returned is dropped and it stops following it.
 //!
-//! cygnus ships one policy, the whitelist and the blacklist (`crate::lists`), and two ways to build
-//! others: a [`Stack`] of policies, every one of which must admit, and a [`Judge`], a policy made of a
-//! function. cygnus-core is a meta-protocol here (constitution, Principle I): any scheme over the chains
-//! can be plugged in, and an endpoint given an empty stack admits no one.
+//! cygnus ships two policies — the revocations and the access rules, its default (`crate::access`), and
+//! the whitelist and the blacklist (`crate::lists`) — and two ways to build others: a [`Stack`] of
+//! policies, every one of which must admit, and a [`Judge`], a policy made of a function. cygnus-core is
+//! a meta-protocol here (constitution, Principle I): any scheme over the chains can be plugged in, and an
+//! endpoint given an empty stack admits no one.
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-use std::fmt;
+use core::fmt;
+use core::net::SocketAddr;
 use std::sync::Arc;
 
-use crate::chain::Chain;
+use crate::chain::{Chain, MAX_GROUP};
 use crate::identity::PublicKey;
 
-/// The name a policy gives the group it admits a peer into. What a peer admitted in it may do is the
-/// application's to say: cygnus only tells which group it is.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
-pub struct GroupName(pub u8);
+/// The name a policy gives the group it admits a peer into: a text of 1 to 64 bytes, as a link grants a
+/// group (spec 002). What a peer admitted in it may do is the application's to say: cygnus only tells
+/// which group it is.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct GroupName(String);
+
+impl GroupName {
+    /// The group named `name`, or none when it is empty or longer than 64 bytes.
+    pub fn new(name: &str) -> Option<GroupName> {
+        (!name.is_empty() && name.len() <= MAX_GROUP).then(|| GroupName(name.to_string()))
+    }
+
+    /// The name.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 impl fmt::Display for GroupName {
-    /// The group, as `group N`.
+    /// The group, as `group NAME`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "group {}", self.0)
     }
 }
 
-/// What a connection is for: the application's protocol at a version — the members' protocol joins it
-/// with membership records (spec 007, FR-002) —, so that one policy can treat each apart.
+/// Which end of a connection this node is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// The end that dialed.
+    Dialing,
+    /// The end that accepted.
+    Accepting,
+}
+
+impl fmt::Display for Side {
+    /// The side in words.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Side::Dialing => "the dialing end",
+            Side::Accepting => "the accepting end",
+        })
+    }
+}
+
+/// The path a connection takes now (spec 003, FR-011): straight to the peer's outer address, through a
+/// relay, or one the transport cannot place — which no rule's qualifier matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Path {
+    /// Directly to the peer, at this outer address, in its plain form: an IPv4 address mapped into IPv6
+    /// is given as IPv4.
+    Direct(SocketAddr),
+    /// Through a relay.
+    Relayed,
+    /// Not known.
+    Unknown,
+}
+
+/// What a connection is for: the application's protocol at a version, or the members' protocol, which
+/// carries a network's records and revocation lists (spec 007, FR-002) — so that one policy can treat
+/// each apart.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Purpose {
     /// The application's protocol, at the version agreed.
@@ -45,24 +95,34 @@ pub enum Purpose {
         /// The version.
         version: u16,
     },
+    /// The members' protocol.
+    Members,
 }
 
 /// A peer to judge: the key its handshake proved, its chain — every link verified, the leaf that key, or
-/// no link when the key is an authority —, and what the connection is for.
+/// no link when the key is an authority —, the network it asks to be admitted to, what the connection
+/// is for, which side this end is, and the path the connection takes when it is judged.
 #[derive(Clone, Debug)]
 pub struct Candidate {
     /// The proven key.
     key: PublicKey,
     /// Its sound chain.
     chain: Chain,
+    /// The network's root key.
+    network: PublicKey,
     /// What the connection is for.
     purpose: Purpose,
+    /// This end's side.
+    side: Side,
+    /// The connection's path.
+    path: Path,
 }
 
 impl Candidate {
-    /// The candidate of `key`, its checked `chain`, for `purpose` — built by the transport alone.
-    pub(crate) fn new(key: PublicKey, chain: Chain, purpose: Purpose) -> Candidate {
-        Candidate { key, chain, purpose }
+    /// The candidate of `key`, its checked `chain`, asking for `network`, for `purpose`, this end on
+    /// `side`, on `path` — built by the transport alone.
+    pub(crate) fn new(key: PublicKey, chain: Chain, network: PublicKey, purpose: Purpose, side: Side, path: Path) -> Candidate {
+        Candidate { key, chain, network, purpose, side, path }
     }
 
     /// The key its handshake proved.
@@ -75,9 +135,24 @@ impl Candidate {
         &self.chain
     }
 
+    /// The network it asks to be admitted to: the network's root key.
+    pub fn network(&self) -> PublicKey {
+        self.network
+    }
+
     /// What the connection is for.
     pub fn purpose(&self) -> Purpose {
         self.purpose
+    }
+
+    /// Which side this end is.
+    pub fn side(&self) -> Side {
+        self.side
+    }
+
+    /// The path the connection takes as it is judged.
+    pub fn path(&self) -> Path {
+        self.path
     }
 }
 
@@ -114,41 +189,79 @@ impl Refused {
 pub enum Verdict {
     /// The peer is no longer admitted, for this reason: the connection ends as revoked.
     Revoked(Refused),
-    /// The peer is now in this group.
-    Regrouped(GroupName),
+    /// The peer is now in this group, or in none.
+    Regrouped(Option<GroupName>),
 }
 
 /// Where a policy sends its later verdicts on one connection.
 pub type OnVerdict = Box<dyn Fn(Verdict) + Send + Sync>;
 
+/// What a policy's hold is told of its connection while it lives (spec 003, FR-011): every move of the
+/// path, as the transport sees it happen.
+pub trait Follow: Send + Sync {
+    /// The connection's path is now `path`.
+    fn moved(&self, path: &Path);
+}
+
+/// What a hold keeps.
+enum Kept {
+    /// Nothing.
+    Nothing,
+    /// A value kept alive, never read: its drop is what tells the policy the connection ended.
+    Value {
+        /// The value.
+        _kept: Box<dyn Send + Sync>,
+    },
+    /// A value kept alive and told of the path's moves.
+    Following(Box<dyn Follow>),
+}
+
 /// What a policy keeps for one admitted connection, for as long as the connection lives; when it is
 /// dropped, the policy stops following the connection.
-pub struct Hold(Option<Box<dyn Send + Sync>>);
+pub struct Hold(Kept);
 
 impl Hold {
     /// The hold that keeps `kept` alive while the connection lives.
     pub fn new(kept: impl Send + Sync + 'static) -> Hold {
-        Hold(Some(Box::new(kept)))
+        Hold(Kept::Value { _kept: Box::new(kept) })
+    }
+
+    /// The hold that keeps `kept` alive while the connection lives and tells it every move of the
+    /// connection's path.
+    pub fn following(kept: impl Follow + 'static) -> Hold {
+        Hold(Kept::Following(Box::new(kept)))
     }
 
     /// The hold of a policy that keeps nothing: it never revokes nor regroups.
     pub fn none() -> Hold {
-        Hold(None)
+        Hold(Kept::Nothing)
+    }
+
+    /// Tells what is held, when it follows, that the path is now `path`: the transport's one way in.
+    pub(crate) fn moved(&self, path: &Path) {
+        if let Kept::Following(follow) = &self.0 {
+            follow.moved(path);
+        }
     }
 }
 
 impl fmt::Debug for Hold {
-    /// Whether anything is held.
+    /// Whether anything is held, and whether it follows the path.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(if self.0.is_some() { "Hold(kept)" } else { "Hold(none)" })
+        f.write_str(match self.0 {
+            Kept::Nothing => "Hold(none)",
+            Kept::Value { .. } => "Hold(kept)",
+            Kept::Following(_) => "Hold(following)",
+        })
     }
 }
 
-/// An admission policy (FR-028): it judges a candidate, admitting it into a group or refusing it; when
-/// it admits, it may call `on` with later verdicts for as long as the returned hold is kept.
+/// An admission policy (FR-028): it judges a candidate, admitting it into a group or none, or refusing
+/// it; when it admits, it may call `on` with later verdicts for as long as the returned hold is kept.
 pub trait Admission: Send + Sync {
-    /// Judges `candidate`: the group it is admitted into and what the policy keeps for it, or why not.
-    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(GroupName, Hold), Refused>;
+    /// Judges `candidate`: the group it is admitted into, if any, and what the policy keeps for it, or
+    /// why not.
+    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(Option<GroupName>, Hold), Refused>;
 }
 
 /// The code an empty stack refuses every peer with.
@@ -156,7 +269,8 @@ pub const NO_POLICY: u16 = 0;
 
 /// Policies in order, every one of which must admit (FR-029): the first refusal ends the judgement; the
 /// first layer's group names the peer; any layer's revocation ends the connection, and only the first
-/// layer's regrouping moves it. An empty stack admits no one.
+/// layer's regrouping moves it; every layer's hold is told the path's moves. An empty stack admits no
+/// one.
 #[derive(Clone)]
 pub struct Stack(Vec<Arc<dyn Admission>>);
 
@@ -184,10 +298,20 @@ fn layer_verdicts(place: usize, on: Arc<dyn Fn(Verdict) + Send + Sync>) -> OnVer
     })
 }
 
+/// The holds of a stack's layers, kept together and each told the path's moves.
+struct Holds(Vec<Hold>);
+
+impl Follow for Holds {
+    /// Every layer's hold is told.
+    fn moved(&self, path: &Path) {
+        self.0.iter().for_each(|hold| hold.moved(path));
+    }
+}
+
 impl Admission for Stack {
     /// Every layer judges in turn; the holds of those that admitted are kept together, or dropped at the
     /// first refusal.
-    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(GroupName, Hold), Refused> {
+    fn admit(&self, candidate: &Candidate, on: OnVerdict) -> Result<(Option<GroupName>, Hold), Refused> {
         let on: Arc<dyn Fn(Verdict) + Send + Sync> = Arc::from(on);
         let mut holds = Vec::with_capacity(self.0.len());
         let mut first = None;
@@ -197,7 +321,7 @@ impl Admission for Stack {
             holds.push(hold);
         }
         match first {
-            Some(group) => Ok((group, Hold::new(holds))),
+            Some(group) => Ok((group, Hold::following(Holds(holds)))),
             None => Err(Refused::new(NO_POLICY, "no admission policy is given")),
         }
     }
@@ -208,7 +332,7 @@ pub struct Judge<F>(F);
 
 impl<F> Judge<F>
 where
-    F: Fn(&Candidate) -> Result<GroupName, Refused> + Send + Sync,
+    F: Fn(&Candidate) -> Result<Option<GroupName>, Refused> + Send + Sync,
 {
     /// The policy of `judge`.
     pub fn new(judge: F) -> Judge<F> {
@@ -225,10 +349,10 @@ impl<F> fmt::Debug for Judge<F> {
 
 impl<F> Admission for Judge<F>
 where
-    F: Fn(&Candidate) -> Result<GroupName, Refused> + Send + Sync,
+    F: Fn(&Candidate) -> Result<Option<GroupName>, Refused> + Send + Sync,
 {
     /// The function's judgement, held for nothing.
-    fn admit(&self, candidate: &Candidate, _on: OnVerdict) -> Result<(GroupName, Hold), Refused> {
+    fn admit(&self, candidate: &Candidate, _on: OnVerdict) -> Result<(Option<GroupName>, Hold), Refused> {
         (self.0)(candidate).map(|group| (group, Hold::none()))
     }
 }
