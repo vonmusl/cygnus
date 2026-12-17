@@ -46,6 +46,9 @@ the key a lookup found (`specs/014-vpn`).
 | `LIT-YGGDRASIL` | Finding a node's whole key from its address |
 | `LIT-IROH` | The transport the members' protocol and the dial run on |
 | `RFC-8032` | The Ed25519 signature of a record |
+| `RFC-9052` | The record's envelope, a COSE_Sign1 message, and the bytes its signature covers |
+| `RFC-9596` | The type that names a record in its protected header |
+| `RFC-8949` | The record's one encoding, in CBOR's deterministic form |
 | `RFC-7301` | The protocol name and version every connection of the members' protocol names in its handshake |
 | `NIST-800-53` | Bounds on what a peer can make a node do, input validation, error handling |
 
@@ -187,7 +190,7 @@ record changes and when a connection of the members' protocol opens.
 
 ### Edge Cases
 
-- A record of a key already held, with a sequence not newer than the one held, is ignored, and the
+- A record of a key already held, with an order not greater than the one held, is ignored, and the
   replication is told not to pass it on.
 - A subnet that two records match fails the lookup, naming both keys, rather than choosing one: a
   member willing to make about 2^49 keys could match another's subnet.
@@ -204,7 +207,7 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name `cygnus-members`, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
+- **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name the instance gives, `cygnus-members` by default, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -216,8 +219,8 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-011** `[pending]` — The system MUST put in its record exactly the fields of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, after the context the table gives; and sign a new one, with a newer sequence, whenever its locators, its home relays or its measured distances to them change, and only then — never to renew one that nothing changed.
-  - **Standard**: [RFC-8032] §5.1.6 (clause not verified)
+- **FR-011** `[pending]` — The system MUST put in its record exactly the claims of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, as a COSE_Sign1 message of the type `cygnus-record-v1`; give it an order from the ordering interface (FR-020); sign a new one whenever its locators, its home relays or its measured distances to relays change, and only then — never to renew one that nothing changed —; and, when the replication brings a record of its own key that is not the one it signed last and whose order is not below its own, move its ordering past that order and sign a new record at once, so that a node that lost its epoch takes its place back in one round.
+  - **Standard**: [RFC-8032] §5.1.6 · [RFC-9052] §4.2, §4.4 · [RFC-9596] §2 · [RFC-8949] §4.2.1 (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-012** `[pending]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
@@ -236,7 +239,7 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-016** `[pending]` — The system MUST take a record only when it is for the node's network, its signature verifies strictly under the key it carries, its chain validates to the network's root with that key as its leaf (`specs/002-chains`), no key or link on that chain is revoked, the access rules allow the key in the direction `control` (`specs/003-membership`), and its sequence is newer than the one held for that key; ignore any other; and drop a record held when its chain stops validating, or its key or a link of its chain is revoked.
+- **FR-016** `[pending]` — The system MUST take a record only when it is for the node's network, its signature verifies strictly under the key it carries, its chain validates to the network's root with that key as its leaf — or is empty, the key the root itself — (`specs/002-chains`), no key or link on that chain is revoked, the access rules allow the key in the direction `control` (`specs/003-membership`) — judged with no path, so that no qualifier of a rule is asked of a record (`specs/003-membership`, FR-011) —, and its order is greater than the one held for that key; ignore any other; and drop a record held when its chain stops validating, or its key or a link of its chain is revoked.
   - **Standard**: [RFC-8032] §5.1.7 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -249,6 +252,10 @@ record changes and when a connection of the members' protocol opens.
   - **Code**: —
   - **Test**: —
 - **FR-019** `[pending]` — The system MUST take the network's revocation lists from the replication as it takes records: hand every list it brings to the revocations (`specs/003-membership`, FR-010); offer the replication each newer list the revocations took, whether from it or from the application; and judge a list for the replication before it is passed on (FR-015).
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-020** `[pending]` — The system MUST take the order of every record it signs from an ordering interface it declares — one that gives an order greater than every order it gave or was told to pass, and that is told to pass an order —, which the application may implement itself; offer two implementations of it: a timeless one, the default — an epoch the application persists and raises at each start, and a count kept in memory —, and a time-based one — the microseconds since 1970 that a clock the application gives reads, never below a floor fixed in the source and never going back, and a count among equal readings —; and sign nothing, failing with an error, when no greater order exists.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -265,17 +272,21 @@ whatever the configuration says.
 
 ### The record
 
-| Field | Size | What it holds |
+A COSE_Sign1 message, tagged, its protected header exactly `{1: -8, 16: "cygnus-record-v1"}` and its
+unprotected header empty; its payload a map of exactly these claims, each written once and every one
+known, in CBOR's deterministic form. A record over 64 KiB, or that does not form one, is refused before
+its signature is checked.
+
+| Claim | Value | What it holds |
 |---|---|---|
-| Version | 1 byte | `2` |
-| Network | 32 bytes | the network's root key |
-| Key | 32 bytes | the member's key, which signs the record |
-| Sequence | 8 bytes | the time it was signed, in microseconds since 1970 in UTC; a newer one replaces an older one |
-| Locators | at most 16 | each an IP address and a port |
-| Home relays | at most 4 | each a relay's key, or its URL for a relay that has none (`specs/013-relays`) |
-| Distances | at most 8 | each a home or dial relay's place in the record's relay list and the smoothed round trip to it, in milliseconds |
-| Chain | at most 4 links | the member's chain to the network's root (`specs/002-chains`) |
-| Signature | 64 bytes | Ed25519, by the member's key, over `cygnus-record-v2`, a zero byte, and every field above |
+| `cy-network` | 32 bytes | the network's root key |
+| `cy-key` | 32 bytes | the member's key, which signs the record: its chain's leaf, or the root itself when the chain has no link |
+| `cy-order` | two unsigned integers, `[epoch, count]` | the order the ordering interface gave (FR-020); a greater one, compared first by first, replaces a lesser one |
+| `cy-locators` | at most 16 byte strings, none twice; left out when none | each an IPv4 address and a port (6 bytes) or an IPv6 address and a port (18 bytes) |
+| `cy-relays` | at most 4; left out when none | its home relays, each a relay's key (32 bytes), or its URL (text) for a relay that has none (`specs/013-relays`) |
+| `cy-distances` | at most 8 pairs; left out when none | each a home or dial relay — its key or its URL — and the smoothed round trip to it, in milliseconds |
+| `cy-chain` | bytes | the member's chain to the network's root (`specs/002-chains`): at most 4 links, none for the root itself |
+| Signature | 64 bytes | Ed25519, by `cy-key`, over COSE's signature structure of the record |
 
 ### Key Entities
 
@@ -283,7 +294,9 @@ whatever the configuration says.
 - **Replication**: what the application plugs in to carry records and revocation lists between members
   — merkv over egregora in `cygnus-vpn` (`specs/014-vpn`).
 - **Record**: what a member signs about itself — its locators, its home relays, its distances to relays
-  and its chain — under a sequence that grows.
+  and its chain — under an order that grows.
+- **Ordering**: what gives the records a node signs their order — timeless by default, an epoch the
+  application persists and a count; by a clock the application gives; or the application's own.
 - **Table**: every record a member holds of its network, at most the bound.
 
 ## Success Criteria *(mandatory)*
@@ -317,6 +330,10 @@ None.
   node is admitted to, and only those the rules allow for `control`. A replication that opened
   connections of its own would go around admission; `cygnus-vpn`'s does not (`specs/014-vpn`).
 - A network holds at most the table's bound of members; a larger one is several networks.
+- The application persists the epoch of the timeless ordering and raises it at each start. One that
+  does not makes its node sign, at its start, below the record its network holds; that record comes
+  back through the replication, and the node signs past it (FR-011): one round, never a refusal it
+  cannot get out of.
 
 ## Related Documentation
 

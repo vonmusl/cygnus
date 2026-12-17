@@ -161,7 +161,7 @@ and a peer of no group refused.
   - **Standard**: [RFC-9052] §4.4 · [RFC-8032] §5.1.7 · [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/revocation.rs`, `crates/cygnus-core/src/access/mod.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-011** `[field validation]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, every qualifier a rule gives holding, any one network of its `underlay`; match neither on a path it cannot place; and judge a connection again when its path or its outer address changes, as the transport reports it.
+- **FR-011** `[pending]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, every qualifier a rule gives holding, any one network of its `underlay`; match neither on a path it cannot place; judge a connection again when its path or its outer address changes, as the transport reports it; and ask no qualifier of a member's record judged for the members' table, which no path carries — the connections of the members' protocol are asked them (`specs/007-lookup`, FR-016).
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/access/rules.rs`, `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`
