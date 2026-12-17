@@ -125,18 +125,18 @@ and a peer of no group refused.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`
   - **Test**: `crates/cygnus-core/src/lists/tests.rs`
-- **FR-002** `[pending]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and link identifiers (`specs/002-chains`) and refuse a proven peer whose path holds one of them — its own key, the key of an authority that actually signed on its path, found by signature and not by the order presented, or the identifier of a link on it —, so that blocking an authority or its link refuses everything it issued and blocking a group's authority refuses the whole group.
+- **FR-002** `[implemented]` — The system MUST take as a blacklist a plain list of Ed25519 public keys and link identifiers (`specs/002-chains`) and refuse a proven peer whose path holds one of them — its own key, the key of an authority that actually signed on its path, found by signature and not by the order presented, or the identifier of a link on it —, so that blocking an authority or its link refuses everything it issued and blocking a group's authority refuses the whole group.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/lists/mod.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Test**: `crates/cygnus-core/src/lists/tests.rs`, `crates/cygnus-core/src/access/tests.rs`
 - **FR-003** `[implemented]` — The system MUST accept a whitelist and a blacklist changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer admitted, giving the application the typed reason, and tell the application of every peer whose group changed.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`, `crates/cygnus-core/src/transport/mod.rs`
   - **Test**: `crates/cygnus-core/src/lists/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-004** `[pending]` — The system MUST NOT sign or order the lists and rules it is given: the whitelist, the blacklist and the access rules are taken as the application hands them, and their provenance is the application's to secure; but an entry of a revocation list is taken only once the list verifies as FR-010 says.
+- **FR-004** `[implemented]` — The system MUST NOT sign or order the lists and rules it is given: the whitelist, the blacklist and the access rules are taken as the application hands them, and their provenance is the application's to secure; but an entry of a revocation list is taken only once the list verifies as FR-010 says.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`
 - **FR-005** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — judge, change —, the peer and the reason, with the cause underneath.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`
@@ -145,38 +145,38 @@ and a peer of no group refused.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/lists/mod.rs`
   - **Test**: `crates/cygnus-core/src/lists/tests.rs`
-- **FR-007** `[pending]` — The system MUST offer access rules as an admission policy: each rule allows, for one direction (FR-008), the candidates its selector matches (FR-009), under its qualifiers when it has any (FR-011); a candidate is admitted when any rule allows it, into the first group its leaf's link grants as its chain validates to the network's root (`specs/002-chains`), or into none when it grants none or does not validate to it; and refused with code 1 when no rule does. No rule denies, the order of the rules never changes a verdict, the rules given from any number of places are judged as one union, and with no rule no one is admitted.
+- **FR-007** `[implemented]` — The system MUST offer access rules as an admission policy: each rule allows, for one direction (FR-008), the candidates its selector matches (FR-009), under its qualifiers when it has any (FR-011); a candidate is admitted when any rule allows it, into the first group its leaf's link grants as its chain validates to the network's root (`specs/002-chains`), or into none when it grants none or does not validate to it; and refused with code 1 when no rule does. No rule denies, the order of the rules never changes a verdict, the rules given from any number of places are judged as one union, and with no rule no one is admitted.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-008** `[pending]` — The system MUST judge a candidate only by the rules of the direction its use and side name, as the table *Directions* says — `control` for a connection of the members' protocol, which carries the network's records and revocation lists, on either side; `in` for the application's connection on the accepting side; `out` for the application's connection on the dialing side —; and offer the direction `relay` to the judgement of which announced relays the node accepts (`specs/013-relays`). A rule of one direction never allows another.
+  - **Code**: `crates/cygnus-core/src/access/rules.rs`, `crates/cygnus-core/src/access/mod.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-008** `[implemented]` — The system MUST judge a candidate only by the rules of the direction its use and side name, as the table *Directions* says — `control` for a connection of the members' protocol, which carries the network's records and revocation lists, on either side; `in` for the application's connection on the accepting side; `out` for the application's connection on the dialing side —; and offer the direction `relay` to the judgement of which announced relays the node accepts (`specs/013-relays`). A rule of one direction never allows another.
   - **Standard**: [NIST-800-53] AC-4 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-009** `[pending]` — The system MUST match candidates by the selectors of the table *Selectors*, each naming a key by all its 32 bytes and never by a prefix, and match a set of selectors when any one of them matches; match a chain selector — `root:`, `authority:`, `group:`, `any-root` — only when the leaf's link, on the path validated, grants the role the rule's direction calls for — `member` for `control`, `in` and `out`, `relay` for `relay` —, whatever other roles it grants, a key holding one role or several.
+  - **Code**: `crates/cygnus-core/src/access/rules.rs`, `crates/cygnus-core/src/access/mod.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-009** `[implemented]` — The system MUST match candidates by the selectors of the table *Selectors*, each naming a key by all its 32 bytes and never by a prefix, and match a set of selectors when any one of them matches; match a chain selector — `root:`, `authority:`, `group:`, `any-root` — only when the leaf's link, on the path validated, grants the role the rule's direction calls for — `member` for `control`, `in` and `out`, `relay` for `relay` —, whatever other roles it grants, a key holding one role or several.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-010** `[pending]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list*, bounded before any signature is checked — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`), whose leaf's link grants the role `lists`, and whose path holds no revoked key or link; refuse a list for another network, one that does not verify, one whose order is not greater than that of the list its signer signed before, or one from a seventeenth signer; hold the newest list of each signer, at most 16 per network, a newer list replacing its signer's older one whole; take as revoked the keys and link identifiers of the application's blacklist and of every list held whose signer's path holds no key or link the blacklist or any list held revokes; and judge every open connection again at once, as FR-012 says.
+  - **Code**: `crates/cygnus-core/src/access/rules.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`
+- **FR-010** `[implemented]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list*, bounded before any signature is checked — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`), whose leaf's link grants the role `lists`, and whose path holds no revoked key or link; refuse a list for another network, one that does not verify, one whose order is not greater than that of the list its signer signed before, or one from a seventeenth signer; hold the newest list of each signer, at most 16 per network, a newer list replacing its signer's older one whole; take as revoked the keys and link identifiers of the application's blacklist and of every list held whose signer's path holds no key or link the blacklist or any list held revokes; and judge every open connection again at once, as FR-012 says.
   - **Standard**: [RFC-9052] §4.4 · [RFC-8032] §5.1.7 · [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-011** `[pending]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, every qualifier a rule gives holding, any one network of its `underlay`; match neither on a path it cannot place; and judge a connection again when its path or its outer address changes, as the transport reports it.
+  - **Code**: `crates/cygnus-core/src/access/revocation.rs`, `crates/cygnus-core/src/access/mod.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-011** `[field validation]` — The system MUST apply the qualifiers of the table *Qualifiers* — the path a connection takes now, direct or through a relay, and the network the peer's outer IP address lies in —, every qualifier a rule gives holding, any one network of its `underlay`; match neither on a path it cannot place; and judge a connection again when its path or its outer address changes, as the transport reports it.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-012** `[pending]` — The system MUST accept rules and revocations changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer allowed, as revoked, giving the application the typed reason; and publish every change of verdict as an event when it happens.
+  - **Code**: `crates/cygnus-core/src/access/rules.rs`, `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`
+- **FR-012** `[implemented]` — The system MUST accept rules and revocations changed while connections are open and, on every change, judge again at once every open connection under them: close the one no longer allowed, as revoked, giving the application the typed reason; and publish every change of verdict as an event when it happens.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-013** `[pending]` — The system MUST judge only by identities — keys, the chains that reach them, the roles and groups those grant — and by IP addresses: no rule names a protocol or a port.
+  - **Code**: `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/transport/mod.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-013** `[implemented]` — The system MUST judge only by identities — keys, the chains that reach them, the roles and groups those grant — and by IP addresses: no rule names a protocol or a port.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-014** `[pending]` — The system MUST offer the revocations and the access rules together as its default admission policy, for one network: refuse with code 2 a candidate whose proven path holds a revoked key — its own, or one that signed on its path — or a revoked link identifier, before any rule is read; refuse with code 1 a candidate that asks for another network; then judge it by the rules, as FR-007 says; and revoke the peer of an open connection as FR-012 says.
+  - **Code**: `crates/cygnus-core/src/access/rules.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`
+- **FR-014** `[implemented]` — The system MUST offer the revocations and the access rules together as its default admission policy, for one network: refuse with code 2 a candidate whose proven path holds a revoked key — its own, or one that signed on its path — or a revoked link identifier, before any rule is read; refuse with code 1 a candidate that asks for another network; then judge it by the rules, as FR-007 says; and revoke the peer of an open connection as FR-012 says.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/access/mod.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 
 ### Directions
 

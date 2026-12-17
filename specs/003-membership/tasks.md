@@ -66,7 +66,7 @@ contracts run at the end.
 - [X] T015 [P] `docs/access.md` (new), `docs/admission.md`, `docs/membership.md`, `docs/transport.md`,
   `docs/config.md`, `docs/chain.md`, `docs/organization.md`, `README.md`; `checklists/field.md` CHK001,
   a real path that moves
-- [ ] T016 003 FR-002, FR-004, FR-007 to FR-010, FR-012 to FR-014, 004 FR-004, FR-009, FR-028 and 005
+- [X] T016 003 FR-002, FR-004, FR-007 to FR-010, FR-012 to FR-014, 004 FR-004, FR-009, FR-028 and 005
   FR-003 `[implemented]`, 003 FR-011 `[field validation]`, with their **Code** and **Test**; their rows
   leave `specs/deviations.md` in the same commit
 - [ ] T017 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`
