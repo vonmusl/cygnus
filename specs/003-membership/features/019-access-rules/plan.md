@@ -1,6 +1,6 @@
 # Implementation Plan: Access rules
 
-**Branch**: `feature/019-access-rules` | **Specification**: [003-membership](spec.md), with [004-transport](../004-transport/spec.md) and [005-configuration](../005-configuration/spec.md)
+**Branch**: `feature/019-access-rules` | **Specification**: [003-membership](../../spec.md), with [004-transport](../../../004-transport/spec.md) and [005-configuration](../../../005-configuration/spec.md)
 
 **Input**: the open deviations 003 FR-002, FR-004, FR-007 to FR-014, 004 FR-004, FR-009, FR-028 and 005 FR-003
 (design review D15, D18 to D22), and the maintainer's decisions of 2026-12-17, below

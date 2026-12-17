@@ -1,7 +1,7 @@
 # Tasks: Access rules
 
 **Input**: [plan.md](plan.md), [research.md](research.md), [data-model.md](data-model.md),
-[contracts/api.md](contracts/api.md), [spec.md](spec.md) — FR-002, FR-004, FR-007 to FR-014; 004 FR-004,
+[contracts/api.md](contracts/api.md), [spec.md](../../spec.md) — FR-002, FR-004, FR-007 to FR-014; 004 FR-004,
 FR-009, FR-028; 005 FR-003
 
 **Tests**: each task names the test that shows it; the native suites, clippy, ShellCheck and the
@@ -69,7 +69,7 @@ contracts run at the end.
 - [X] T016 003 FR-002, FR-004, FR-007 to FR-010, FR-012 to FR-014, 004 FR-004, FR-009, FR-028 and 005
   FR-003 `[implemented]`, 003 FR-011 `[field validation]`, with their **Code** and **Test**; their rows
   leave `specs/deviations.md` in the same commit
-- [ ] T017 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`
-- [ ] T018 `/speckit-converge`
-- [ ] T019 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and `tasks.md`
+- [X] T017 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`
+- [X] T018 `/speckit-converge`
+- [X] T019 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and `tasks.md`
   to `features/019-access-rules/`
