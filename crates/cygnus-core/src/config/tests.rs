@@ -7,10 +7,9 @@ use super::*;
 use crate::chain::tests::{key, text};
 use crate::tls::KeyExchange;
 
-/// The chain of the throwaway node `name` as a TOML array of its links' texts.
-fn chain_array(name: &str) -> String {
-    let links: Vec<String> = text(&format!("{name}.chain")).lines().map(|line| format!("\"{}\"", line.trim())).collect();
-    format!("[{}]", links.join(", "))
+/// The chain of the throwaway node `name` as a TOML literal string of its armour.
+fn chain_armour(name: &str) -> String {
+    format!("'''\n{}'''", text(&format!("{name}.chain")))
 }
 
 /// A TOML configuration with `endpoint` as its `[endpoint]` section and `extra` appended.
@@ -18,7 +17,7 @@ fn toml_with(endpoint: &str, extra: &str) -> String {
     format!(
         "{endpoint}\n[identity]\nkey = '''\n{}'''\nchain = {}\n\n[[whitelist]]\nname = 0\ndepth = 2\nauthority = \"{}\"\n{extra}",
         text("node-a.key.pem"),
-        chain_array("node-a"),
+        chain_armour("node-a"),
         key("root")
     )
 }
@@ -218,6 +217,20 @@ fn an_incomplete_or_mismatched_configuration_is_refused() {
     assert!(matches!(Config::from_toml(&bad_key), Err(Error::Invalid { path: "blacklist.keys", .. })));
     let bad_duration = toml_with("[endpoint.timing]\nidle = \"soon\"\n", "");
     assert!(matches!(Config::from_toml(&bad_duration), Err(Error::Invalid { path: "endpoint.timing.idle", .. })));
+}
+
+/// Spec 005, FR-004: the chain is its text armour, read as spec 002 reads it; left out, the node's own
+/// key is an authority; garbled, it is refused with the chain's reason.
+#[cfg(feature = "toml")]
+#[test]
+fn the_chain_is_its_armour() {
+    let config = Config::from_toml(&toml_with("", "")).unwrap();
+    assert_eq!(config.credentials.chain(), &crate::chain::tests::chain("node-a"));
+    let garbled = toml_with("", "").replacen("-----END CYGNUS CHAIN-----", "-----END CYGNUS CHAINS-----", 1);
+    assert!(matches!(Config::from_toml(&garbled), Err(Error::Chain { why: crate::chain::Error::Armour { .. } })));
+    let authority = toml_with("", "").replace(&chain_armour("node-a"), "\"\"").replace("chain = \"\"\n", "").replace(&text("node-a.key.pem"), &text("root.key.pem"));
+    let config = Config::from_toml(&authority).unwrap();
+    assert!(config.credentials.chain().links().is_empty());
 }
 
 /// FR-005: the configuration's debug form never shows the key.

@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadError, ReadExactError, RecvStream, SendStream, VarInt, WriteError};
 
 use super::{At, Error, Garbled, Judged, Peer, Refusal, Side};
-use crate::chain::{Chain, Link, LINK, MAX_CHAIN};
+use crate::chain::{Chain, MAX_CHAIN_BYTES};
 use crate::identity::{Prefix, PublicKey};
 use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose};
 
@@ -87,31 +87,45 @@ fn version_of(name: &[u8], alpn: &[u8], ours: &[u16]) -> Option<u16> {
     ours.contains(&version).then_some(version)
 }
 
-/// The admission message of `chain`.
+/// The length of an admission message's head: its kind, and its chain's length in two bytes.
+const HEAD: usize = 3;
+
+/// The admission message of `chain`: the byte of an admission, the chain's length in two bytes,
+/// big-endian, and the chain's bytes — a chain is never more than 4 096 bytes, so two bytes hold its
+/// length.
 pub(crate) fn message(chain: &Chain) -> Vec<u8> {
-    let mut bytes = vec![ADMISSION, u8::try_from(chain.links().len()).unwrap_or(u8::MAX)];
-    for link in chain.links() {
-        bytes.extend_from_slice(&link.to_bytes());
-    }
-    bytes
+    let bytes = chain.to_bytes();
+    let length = u16::try_from(bytes.len()).unwrap_or(u16::MAX).to_be_bytes();
+    let mut message = Vec::with_capacity(HEAD + bytes.len());
+    message.extend_from_slice(&[ADMISSION, length[0], length[1]]);
+    message.extend_from_slice(&bytes);
+    message
 }
 
-/// The chain an admission message holds, read whole and bounded.
-fn chain_of(bytes: &[u8]) -> Result<Chain, Garbled> {
-    let [kind, count, rest @ ..] = bytes else {
+/// The length of the chain an admission message's head announces, refused when the head is not an
+/// admission's or the length is over a chain's bound.
+fn announced(head: &[u8]) -> Result<usize, Garbled> {
+    let [kind, high, low, ..] = head else {
         return Err(Garbled::Cut);
     };
     if *kind != ADMISSION {
         return Err(Garbled::Kind { byte: *kind });
     }
-    if usize::from(*count) > MAX_CHAIN {
-        return Err(Garbled::Count { count: *count });
+    let length = usize::from(u16::from_be_bytes([*high, *low]));
+    if length > MAX_CHAIN_BYTES {
+        return Err(Garbled::TooLong { length, limit: MAX_CHAIN_BYTES });
     }
-    if rest.len() != usize::from(*count) * LINK {
+    Ok(length)
+}
+
+/// The chain an admission message holds, read whole and bounded: its head, then exactly the length it
+/// announces, read strictly (spec 002, FR-011).
+fn chain_of(bytes: &[u8]) -> Result<Chain, Garbled> {
+    let length = announced(bytes)?;
+    if bytes.len() != HEAD + length {
         return Err(Garbled::Cut);
     }
-    let links = rest.chunks_exact(LINK).enumerate().map(|(place, bytes)| Link::from_slice(bytes).map_err(|_| Garbled::Link { place })).collect::<Result<Vec<_>, _>>()?;
-    Chain::new(links).map_err(|_| Garbled::Unlinked)
+    Chain::from_bytes(&bytes[HEAD..]).map_err(|why| Garbled::Chain { why })
 }
 
 /// Closes `quic` with the code of `refusal`.
@@ -180,7 +194,7 @@ fn written(at: &At, error: WriteError) -> Error {
 }
 
 /// The admission messages exchanged on the first stream: this end's sent, the peer's read whole — its
-/// two first bytes, then as many links as they announce, never more than four.
+/// head, then as many bytes as it announces, never more than a chain's bound.
 async fn exchange(at: &At, admission: &Admission, quic: &Quic) -> Result<(SendStream, RecvStream, Vec<u8>), Error> {
     let streams = match at.side {
         Side::Dialing => quic.open_bi().await,
@@ -188,14 +202,13 @@ async fn exchange(at: &At, admission: &Admission, quic: &Quic) -> Result<(SendSt
     };
     let (mut send, mut recv) = streams.map_err(|error| lost(at, error, None))?;
     send.write_all(&admission.own).await.map_err(|error| written(at, error))?;
-    let mut bytes = vec![0u8; 2];
+    let mut bytes = vec![0u8; HEAD];
     recv.read_exact(&mut bytes).await.map_err(|error| short(at, quic, error))?;
-    let count = usize::from(bytes[1]);
-    if bytes[0] != ADMISSION || count > MAX_CHAIN {
+    let Ok(length) = announced(&bytes) else {
         return Ok((send, recv, bytes));
-    }
-    bytes.resize(2 + count * LINK, 0);
-    recv.read_exact(&mut bytes[2..]).await.map_err(|error| short(at, quic, error))?;
+    };
+    bytes.resize(HEAD + length, 0);
+    recv.read_exact(&mut bytes[HEAD..]).await.map_err(|error| short(at, quic, error))?;
     Ok((send, recv, bytes))
 }
 
@@ -213,8 +226,8 @@ async fn verdicts(at: &At, quic: &Quic, send: &mut SendStream, recv: &mut RecvSt
     Ok(())
 }
 
-/// The place of the first link of `chain` that does not verify under the key above it, when one does not
-/// (spec 002, FR-010).
+/// The place of the first link of `chain` that does not verify under the issuer it names, when one does
+/// not (spec 002, FR-010).
 fn unsound(chain: &Chain) -> Option<usize> {
     match chain.check() {
         Ok(()) => None,
@@ -289,7 +302,9 @@ pub(super) async fn open(at: &mut At, admission: &Admission, quic: Quic) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{alpn, chain_of, version_of, Garbled, ADMISSION, LINK};
+    use super::{alpn, chain_of, message, version_of, Garbled, ADMISSION};
+    use crate::chain::tests::chain;
+    use crate::chain::{Chain, MAX_CHAIN_BYTES};
 
     /// An ALPN names its version, and only one this end speaks counts.
     #[test]
@@ -305,12 +320,19 @@ mod tests {
     #[test]
     fn garbled_admissions() {
         assert_eq!(chain_of(&[]).err(), Some(Garbled::Cut));
-        assert_eq!(chain_of(&[0x02, 1]).err(), Some(Garbled::Kind { byte: 0x02 }));
-        assert!(chain_of(&[ADMISSION, 0]).is_ok_and(|chain| chain.links().is_empty()));
-        assert_eq!(chain_of(&[ADMISSION, 5]).err(), Some(Garbled::Count { count: 5 }));
-        assert_eq!(chain_of(&[ADMISSION, 1, 0, 0]).err(), Some(Garbled::Cut));
-        let mut zeros = vec![ADMISSION, 1];
-        zeros.extend_from_slice(&[0u8; LINK]);
-        assert_eq!(chain_of(&zeros).err(), Some(Garbled::Link { place: 0 }));
+        assert_eq!(chain_of(&[0x02, 0, 1, 0x80]).err(), Some(Garbled::Kind { byte: 0x02 }));
+        assert_eq!(chain_of(&[ADMISSION, 0, 1, 0x80]), Ok(Chain::empty()));
+        assert_eq!(chain_of(&[ADMISSION, 0x10, 0x01]).err(), Some(Garbled::TooLong { length: MAX_CHAIN_BYTES + 1, limit: MAX_CHAIN_BYTES }));
+        assert_eq!(chain_of(&[ADMISSION, 0, 2, 0x80]).err(), Some(Garbled::Cut));
+        assert_eq!(chain_of(&[ADMISSION, 0, 1, 0x80, 0]).err(), Some(Garbled::Cut));
+        assert!(matches!(chain_of(&[ADMISSION, 0, 1, 0x81]), Err(Garbled::Chain { .. })));
+    }
+
+    /// The admission message of a chain reads back to the chain (spec 004, FR-004).
+    #[test]
+    fn an_admission_carries_its_chain() {
+        let node = chain("node-a");
+        assert_eq!(chain_of(&message(&node)), Ok(node));
+        assert_eq!(message(&Chain::empty()), vec![ADMISSION, 0, 1, 0x80]);
     }
 }

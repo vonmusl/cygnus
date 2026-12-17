@@ -1,34 +1,45 @@
 # Chain
 
-**How a node shows it belongs to a network: Ed25519 keys, each signed by the key above it, up to an authority.**
+**How a node shows it belongs to a network: links in standard COSE form, each an issuer's signed statement about a key, up to an authority.**
 
 ---
 
 ## 💡 About
 
-🔗 The transport proves a peer's key; a chain says which authority trusts that key. A **link** is 128 bytes: the key, the key above it, and the Ed25519 signature of the key above over `cygnus-chain-v1`, a zero byte, the key above and the key (spec 002). A **chain** is up to four links, leaf first, each one's key above the next one's key; a node whose own key is an authority presents none.
+🔗 The transport proves a peer's key; a chain says which authority trusts that key, and for what. A **link** is a COSE_Sign1 message (RFC 9052) over CBOR Web Token claims (RFC 8392): the subject's key in a confirmation claim, the issuer's key, a 16-byte identifier a revocation can name, the roles the subject holds — `member`, `relay`, `issuer`, `lists` — and its groups, and for an issuer how many links may follow below it (1 to 3) and which roles and groups it may grant. A **chain** is up to four links, leaf first, each one's issuer the next one's subject; a node whose own key is an authority presents none (spec 002).
 
-🔍 Admission checks every link of a received chain on its own — each signature under the key above it, with no authority in mind — before any policy sees it (FR-010), so a policy is only shown a sound chain; which authority it must reach, and how deep, is the policy's ([admission.md](admission.md)).
+✍️ The signature is Ed25519 by the issuer's key over COSE's signature structure, whose protected header names EdDSA and the type `cygnus-link-v2`. A signature made for anything else — another protocol, another type, the claims alone — does not verify as a link's; a link cannot be moved under another issuer, since the issuer's key is in what was signed. Every signature is checked strictly, so a key of small order or a malleable signature never passes.
 
-🛡️ The link names both ends of what it signs, under a context of cygnus's own. A signature made for anything else does not verify as a link; a link cannot be moved under another key, since the key above is in what was signed; a link above itself, or links that do not follow on, are refused before any signature is checked. Every signature is checked strictly, so a key of small order or a malleable signature never passes; and a key whose first 128 bits are zero, which names no node ([identity.md](identity.md)), is refused as a link's key or its key above.
+📏 cygnus reads links with a strict CBOR reader of its own, in CBOR's deterministic encoding and nothing else: the shortest head for every value, definite lengths, a map's keys in order and once, no floating point, no tag but COSE_Sign1's. Every claim of cygnus's is critical — a claim it does not name refuses the link, a time of validity among them —, every list has its bounds (16 groups of 64 bytes at most), a link is at most 1 024 bytes and a chain 4 096. A link whose issuer is its own subject, a key that names no node ([identity.md](identity.md)), or links that do not follow on are refused before any signature is checked. So one link has one set of bytes: a tested fuzzer changes 100 000 chains and none of them passes.
 
-🧗 Validating a chain against an authority walks up from the leaf until the link whose key above is the authority's, within the depth a whitelist group allows — 0 for the authority's own key, 1 for a key it signed, and so on. The links above that one are not read: a node may present a chain up to its root and still be admitted by a group whose authority is an anchor below it.
+🔍 Admission checks every link of a received chain on its own — each signature under the issuer it names, with no authority in mind — before any policy sees it (FR-010), so a policy is only shown a sound chain; which authority it must reach, and how deep, is the policy's ([admission.md](admission.md)).
 
-🧾 There is no date in a link: a key is trusted until the blacklist says otherwise ([membership.md](membership.md)).
+🧗 Validating a chain against an authority walks up from the leaf to the first link the authority signed, within the depth the policy allows — 0 for the authority's own key, 1 for a key it signed, and so on —, and the links above it are not read: a node may present a chain up to its root and still be admitted under an anchor below it. On the way, two rules hold every link to its issuer's:
 
-> 🚧 **Specified, not built yet.** Spec 002 now asks for links in COSE form — a COSE_Sign1 over CBOR Web Token claims: the subject's key, an identifier, roles, groups, and for an issuer what it may grant and how deep —, signed only by keys granted the issuer role and granting nothing beyond what their issuer holds, and expiring never (FR-002, FR-007, FR-010 to FR-013; `specs/deviations.md`). This document describes the 128-byte links the code reads today, and `scripts/chain.sh` makes.
+- **Only an issuer issues.** A key above the leaf, other than the authority, signs a link only if its own link grants it the role `issuer`, and no more links follow below it than its depth (FR-012). A member cannot mint members, by construction.
+- **Nothing beyond.** A link grants no role, no group, no grant and no depth beyond what its issuer's link lets it grant; the depth it grants is less than its issuer's (FR-013).
+
+The link the authority signed is bounded by the specification's tables alone. A validated path gives the keys from the leaf to the authority, the identifier of every link on it, and the roles and groups the leaf holds (FR-007).
+
+🧾 A link states no time and never expires: trust in a key ends when a revocation names it or its link ([membership.md](membership.md)), so validating a chain reads no clock.
+
+📜 A chain's text is its **armour**: its bytes in base64 between `-----BEGIN CYGNUS CHAIN-----` and `-----END CYGNUS CHAIN-----`, as PEM's text is. cygnus writes it in lines of 64 characters and reads lines of any length, but refuses any other character, a wrong padding or bits left over after the last byte: one chain, one text. The admission message carries the chain's bytes ([transport.md](transport.md)); a configuration carries its armour ([config.md](config.md)).
+
+> 🚧 **Roles and groups are read, not yet used.** The path gives them to the admission policy, and the default policy is still the whitelist and the blacklist, which use neither; the access rules that select by role and group are specified in `specs/003-membership` and being built.
 
 ---
 
 ## 🛠️ Making chains
 
-🔧 cygnus makes no key and signs no link (constitution, Principle V). `scripts/chain.sh` makes them with openssl — `openssl genpkey` for the keys, `openssl pkeyutl -sign -rawin` for the links —, and any tool that signs the same bytes will do.
+🔧 cygnus makes no key and signs no link (constitution, Principle V). `scripts/chain.sh` makes them with openssl — `openssl genpkey` for the keys, `openssl pkeyutl -sign -rawin` for the links — and writes the CBOR itself, in POSIX `sh`; any tool that signs the same bytes will do.
 
 ```bash
-sh scripts/chain.sh root  net/root                  # net/root.key.pem, .pub.pem, .pub
-sh scripts/chain.sh issue net/root   net/anchor     # a key for the anchor, its link and its chain
-sh scripts/chain.sh issue net/anchor net/node-a     # a node's key, its link and its chain
-sh scripts/chain.sh sign  net/anchor node.pub.pem net/node-b   # a key made on the node itself
+sh scripts/chain.sh root  net/root                                          # net/root.key.pem, .pub.pem, .pub
+sh scripts/chain.sh issue net/root  net/staff --roles issuer --depth 1 \
+    --grant-roles member --grant-groups staff                              # an issuer for the staff
+sh scripts/chain.sh issue net/staff net/laptop --groups staff              # a member, by default
+sh scripts/chain.sh sign  net/staff node.pub.pem net/phone --groups staff  # a key made on the device itself
+sh scripts/chain.sh inspect net/laptop.link                                # its identifier, subject and issuer
 ```
 
-📄 `<out>.pub` is the key as 64 hexadecimal digits — a whitelist's authority, a blacklist's entry —, and `<out>.chain` the links a node presents, one per line, leaf first, as its configuration takes them ([config.md](config.md)).
+📄 `<out>.pub` is the key as 64 hexadecimal digits — a whitelist's authority, a blacklist's entry —, `<out>.link` the link's bytes in hexadecimal, and `<out>.chain` the armour a node presents: its link, then its issuer's chain. The script checks no rule: it will write a chain cygnus refuses, which is how the test set gets one broken chain per rule.

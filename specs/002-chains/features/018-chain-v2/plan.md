@@ -1,6 +1,6 @@
 # Implementation Plan: Chain v2
 
-**Branch**: `feature/018-chain-v2` | **Specification**: [002-chains](spec.md), with [005-configuration](../005-configuration/spec.md) and [003-membership](../003-membership/spec.md)
+**Branch**: `feature/018-chain-v2` | **Specification**: [002-chains](../../spec.md), with [005-configuration](../../../005-configuration/spec.md) and [003-membership](../../../003-membership/spec.md)
 
 **Input**: the open deviations 002 FR-002, FR-007, FR-010, FR-011, FR-012, FR-013 and 005 FR-004
 (design review D24, D25), and the maintainer's decisions of 2026-12-16, below

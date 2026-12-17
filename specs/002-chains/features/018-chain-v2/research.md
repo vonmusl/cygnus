@@ -56,8 +56,9 @@
   leaf that is the authority itself passes at every depth, with no link, no role and no group.
 - **Why**: walking up from the leaf checks each link against the one that grants it what it holds;
   checking the depth before the grants names FR-012 for a chain one level too deep.
-- **Measured**: Ed25519 dominates; four strict verifications at `opt-level = 3` stay far under SC-002's
-  2 ms on the Pi.
+- **Measured** (Raspberry Pi 4, 2.1 GHz, the test's profile): four links validate in 1.22 ms, the
+  fastest of ten — under SC-002's 2 ms, not far under. Ed25519 dominates: decompressing each key and
+  verifying strictly. SHA-512 joined the crates the tests build optimised (1.38 → 1.22 ms).
 
 ## R4 — The armour
 

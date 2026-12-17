@@ -8,11 +8,14 @@
 pub const MAX_CHAIN: usize = 4;          // links
 pub const MAX_LINK: usize = 1024;        // bytes
 pub const MAX_CHAIN_BYTES: usize = 4096; // bytes
+pub const MAX_GROUPS: usize = 16;        // groups in a list
+pub const MAX_GROUP: usize = 64;         // bytes of a group's name
+pub const MAX_DEPTH: u8 = 3;             // links below an issuer
 
-pub enum Role { Member, Relay, Issuer, Lists }
+pub enum Role { Member, Relay, Issuer, Lists }   // name(), Display
 pub struct Roles(/* a set */);           // contains(Role), iter(), is_empty()
 pub struct Grants { /* roles: Roles, groups */ }   // roles(), groups()
-pub struct LinkId(pub [u8; 16]);         // Display: 32 hexadecimal digits
+pub struct LinkId(/* 16 bytes */);       // from_bytes, to_bytes; Display: 32 hexadecimal digits
 
 impl Link {
     pub fn from_bytes(bytes: &[u8]) -> Result<Link, Error>;
@@ -53,8 +56,14 @@ Leaving: `LINK`, `Link::from_slice`, `Link::from_text`, `Link::key`, `Link::abov
 as hexadecimal.
 
 `chain::Error` names the operation (read, validate), the link's place — the leaf 0 —, the field or the
-rule, and the limit: `TooLarge`, `Encoding`, `Header`, `Claim`, `Key`, `IssuerItself`, `TooLong`,
-`Broken`, `Armour`, `Leaf`, `Signature`, `NotIssuer`, `TooDeep`, `Beyond`, `Unreached`.
+rule, and the limit: `LinkTooLarge`, `ChainTooLarge`, `ChainEncoding`, `Encoding`, `Shape`, `Header`,
+`Claim`, `Key`, `IssuerItself`, `TooLong`, `Broken`, `Armour`, `Leaf`, `Signature`, `NotIssuer`,
+`TooDeep`, `Beyond`, `Unreached`.
+
+`transport::Garbled` loses `Count`, `Link` and `Unlinked`: a chain the admission message holds and
+cannot be read is `Garbled::Chain { why }`, carrying the chain's error, and a length over 4 096 is
+`Garbled::TooLong { length, limit }`. `config::Error::Chain { why }` is a configuration's chain that
+cannot be read.
 
 ## The tooling
 

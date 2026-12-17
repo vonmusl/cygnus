@@ -2,9 +2,9 @@
 //!
 //! TOML is the format cygnus suggests for configuration kept in files. The application reads the file —
 //! or decrypts it, or receives it — and hands cygnus the text: this module opens no file, reads no
-//! environment variable and resolves no path. The identity key is PEM text inside it, the other keys
-//! and the links hexadecimal text. Every
-//! option of `[endpoint]` may be left out and takes its recommended default; `[identity]` and at least
+//! environment variable and resolves no path. The identity key is PEM text inside it, the chain its
+//! text armour — left out for a node whose own key is an authority —, the other keys hexadecimal text.
+//! Every option of `[endpoint]` may be left out and takes its recommended default; `[identity]` and at least
 //! one `[[whitelist]]` group are required. An unknown key, a value of the wrong type or malformed text
 //! is refused, naming where.
 //!
@@ -33,7 +33,11 @@
 //!
 //! [identity]
 //! key = "-----BEGIN PRIVATE KEY-----\n…"
-//! chain = ["<256 hexadecimal digits of the leaf's link>", "<… of the link above it>"]
+//! chain = '''
+//! -----BEGIN CYGNUS CHAIN-----
+//! <the chain's bytes in base64: the leaf's link first>
+//! -----END CYGNUS CHAIN-----
+//! '''
 //!
 //! [[whitelist]]
 //! name = 0
@@ -51,7 +55,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use super::{Config, Error, Options, Window, PEERS_PATHS};
-use crate::chain::{Chain, Link};
+use crate::chain::Chain;
 use crate::identity::{Error as NameError, IdentityKey, Prefix, PublicKey};
 use crate::lists::{Blacklist, Group, GroupName, Lists, Whitelist};
 use crate::tls::{CipherSuite, Credentials, KeyExchange, Profile};
@@ -166,9 +170,8 @@ struct Timing {
 struct Identity {
     /// The PKCS #8 PEM of the key.
     key: String,
-    /// The links of the chain, leaf first, in hexadecimal.
-    #[serde(default)]
-    chain: Vec<String>,
+    /// The chain's text armour; none for a node whose own key is an authority.
+    chain: Option<String>,
 }
 
 /// One `[[whitelist]]` group.
@@ -256,13 +259,9 @@ fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
     PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
 }
 
-/// The chain of the links `texts`, read at `identity.chain`.
-fn chain_of(texts: &[String]) -> Result<Chain, Error> {
-    let links = texts
-        .iter()
-        .map(|text| Link::from_text(text).map_err(|_| invalid("identity.chain", text.as_str(), "a link, 256 hexadecimal digits")))
-        .collect::<Result<Vec<_>, _>>()?;
-    Chain::new(links).map_err(|_| invalid("identity.chain", format!("{} links", texts.len()), "at most 4 links, each one's key above the next one's key"))
+/// The chain of the armour `text`, read at `identity.chain`; the empty chain when there is none.
+fn chain_of(text: Option<&str>) -> Result<Chain, Error> {
+    text.map_or(Ok(Chain::empty()), |text| Chain::from_text(text).map_err(|why| Error::Chain { why }))
 }
 
 /// The line of the byte at `offset` in `text`, counted from 1.
@@ -282,7 +281,7 @@ impl Config {
         let options = options(file.endpoint)?;
         let key_text = Zeroizing::new(file.identity.key);
         let key = IdentityKey::from_pkcs8_pem(&key_text).map_err(|_| invalid("identity.key", "(not shown)", "a PKCS #8 Ed25519 private key in PEM"))?;
-        let chain = chain_of(&file.identity.chain)?;
+        let chain = chain_of(file.identity.chain.as_deref())?;
         let credentials = Credentials::new(chain, key).map_err(|_| invalid("identity", "(key and chain)", "the key must be the one of the chain's leaf"))?;
         if file.whitelist.is_empty() {
             return Err(invalid("whitelist", "[]", "at least one group"));

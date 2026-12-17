@@ -16,7 +16,7 @@
 | `mise.toml` | The repository's tasks |
 | `Cargo.toml`, `Cargo.lock` | The workspace and every locked package |
 | `crates/cygnus-core/` | The library: identity, chains, the admission policy and the lists that are its default, the TLS profiles and the interfaces of an application's own cryptography, the transport, the configuration |
-| `scripts/chain.sh` | Makes keys, links and chains with openssl, and the tests' throwaway set |
+| `scripts/chain.sh` | Makes keys, COSE links and chains with openssl in POSIX `sh`, and the tests' throwaway set: good chains, and one broken chain per rule |
 | `.gitignore` | What git never tracks: build output, agents' folders, Spec Kit's generated scaffold |
 | `.specify/memory/constitution.md` | The constitution: the philosophy, the goals that follow from it, and the principles that follow from both |
 | `.specify/templates/overrides/` | The templates of a specification, a plan, a task list, a checklist and the constitution |
