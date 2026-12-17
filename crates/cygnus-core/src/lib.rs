@@ -4,8 +4,10 @@
 //! one end-to-end cipher. A node is its key: the key gives a 120-bit identifier, an IPv6 address in
 //! `fd00::/8` and a UUID, all three convertible into one another ([`identity`]). The transport's
 //! handshake proves a peer's key; its chain of keys, each signed by the key above it, grants that key an
-//! authority's trust ([`chain`]), and a whitelist of groups admits it while a blacklist of keys refuses
-//! it ([`lists`]). Connections run on iroh's protocol: QUIC whose handshake is mutual TLS 1.3 with raw
+//! authority's trust ([`chain`]). The application's admission policy judges it ([`admission`]): by
+//! default, rules that only allow, after the revocations, which always win — the application's own and
+//! the network's signed revocation lists ([`access`]); a whitelist of groups and a blacklist are offered
+//! too ([`lists`]). Connections run on iroh's protocol: QUIC whose handshake is mutual TLS 1.3 with raw
 //! public keys, X25519MLKEM768 and ChaCha20-Poly1305 first by default ([`tls`], [`transport`]). An
 //! endpoint contacts nothing its configuration does not name: a peer is dialed at the locators the
 //! application gives, and nothing is published or announced anywhere.

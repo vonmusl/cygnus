@@ -25,7 +25,7 @@ The link the authority signed is bounded by the specification's tables alone. A 
 
 📜 A chain's text is its **armour**: its bytes in base64 between `-----BEGIN CYGNUS CHAIN-----` and `-----END CYGNUS CHAIN-----`, as PEM's text is. cygnus writes it in lines of 64 characters and reads lines of any length, but refuses any other character, a wrong padding or bits left over after the last byte: one chain, one text. The admission message carries the chain's bytes ([transport.md](transport.md)); a configuration carries its armour ([config.md](config.md)).
 
-> 🚧 **Roles and groups are read, not yet used.** The path gives them to the admission policy, and the default policy is still the whitelist and the blacklist, which use neither; the access rules that select by role and group are specified in `specs/003-membership` and being built.
+🎭 The path gives the roles and groups to the admission policy: the default one, the access rules, selects by them — a rule's chain selector matches only a leaf granted the role its direction asks for, and a peer is admitted into the first group its leaf's link grants ([access.md](access.md)).
 
 ---
 
@@ -40,6 +40,9 @@ sh scripts/chain.sh issue net/root  net/staff --roles issuer --depth 1 \
 sh scripts/chain.sh issue net/staff net/laptop --groups staff              # a member, by default
 sh scripts/chain.sh sign  net/staff node.pub.pem net/phone --groups staff  # a key made on the device itself
 sh scripts/chain.sh inspect net/laptop.link                                # its identifier, subject and issuer
+sh scripts/chain.sh issue net/root  net/lists --roles lists                # a list key
+sh scripts/chain.sh revoke net/lists net/root.pub 1 1 net/revoked \
+    --links <an identifier> --keys <a key>                                 # a revocation list, order 1, 1
 ```
 
-📄 `<out>.pub` is the key as 64 hexadecimal digits — a whitelist's authority, a blacklist's entry —, `<out>.link` the link's bytes in hexadecimal, and `<out>.chain` the armour a node presents: its link, then its issuer's chain. The script checks no rule: it will write a chain cygnus refuses, which is how the test set gets one broken chain per rule.
+📄 `<out>.pub` is the key as 64 hexadecimal digits — a rule's key, a blacklist's entry —, `<out>.link` the link's bytes in hexadecimal, `<out>.chain` the armour a node presents: its link, then its issuer's chain, and `<out>.revocations` a revocation list's bytes in hexadecimal, signed by the list key with its chain inside ([access.md](access.md)). The script checks no rule: it will write a chain or a list cygnus refuses, which is how the test set gets one broken chain per rule and the lists the policy must refuse.

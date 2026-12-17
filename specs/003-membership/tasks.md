@@ -63,7 +63,7 @@ contracts run at the end.
 
 ## Phase 6: Documents and checks
 
-- [ ] T015 [P] `docs/access.md` (new), `docs/admission.md`, `docs/membership.md`, `docs/transport.md`,
+- [X] T015 [P] `docs/access.md` (new), `docs/admission.md`, `docs/membership.md`, `docs/transport.md`,
   `docs/config.md`, `docs/chain.md`, `docs/organization.md`, `README.md`; `checklists/field.md` CHK001,
   a real path that moves
 - [ ] T016 003 FR-002, FR-004, FR-007 to FR-010, FR-012 to FR-014, 004 FR-004, FR-009, FR-028 and 005
