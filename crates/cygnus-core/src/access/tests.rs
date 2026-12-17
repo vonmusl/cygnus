@@ -414,9 +414,9 @@ fn seventeen_signers_are_one_too_many() {
     assert!(access.revoked().contains(&key("node-a")));
 }
 
-/// FR-010: a list whose signer's path holds a key or link that the application or any held list
-/// revokes counts for nothing, and its next list is refused; of two signers that revoke each other,
-/// the first list taken stands.
+/// FR-010: a list whose signer's path holds a key or link that another held list revokes is held and
+/// counts for nothing, whatever arrives after it; a signer the application revokes says nothing at all,
+/// so its lists revoke neither keys nor other signers.
 #[test]
 fn a_revoked_signer_counts_for_nothing() {
     let access = policy(vec![rule(Direction::In, &["anyone".to_string()])]);
@@ -425,18 +425,37 @@ fn a_revoked_signer_counts_for_nothing() {
     access.take_list(&list("revoke-lists-anchor")).expect("taken");
     assert!(judged(&access, "direct", Direction::In).is_ok(), "the list of a signer under a revoked link still counts");
     let next = signed("lists-3", claims(&key("root"), (2, 0), &[key("direct")], &[], &chain("lists-3")));
-    assert!(matches!(access.take_list(&next), Err(Error::ListSignerRevoked { .. })));
-    // The application revokes a signer: its list stops counting.
-    access.take_list(&list("revoke-node-c")).expect("taken");
-    assert_eq!(judged(&access, "node-c", Direction::In), Err(REVOKED));
-    access.set_blacklist(Blacklist::new([key("lists-2")], []));
-    assert!(judged(&access, "node-c", Direction::In).is_ok());
-    // Two signers revoking each other: lists-1 first, so lists-2's list counts for nothing and its
-    // answer is refused.
+    access.take_list(&next).expect("a revoked signer's newer list is held");
+    assert!(judged(&access, "direct", Direction::In).is_ok(), "a revoked signer's newer list counts");
+    assert_eq!(access.lists().len(), 2);
+    // The application revokes lists-1: its list says nothing, and lists-3's counts again.
+    access.set_blacklist(Blacklist::new([key("lists-1")], []));
+    assert_eq!(judged(&access, "direct", Direction::In), Err(REVOKED));
     access.set_blacklist(Blacklist::default());
-    assert_eq!(judged(&access, "node-c", Direction::In), Err(REVOKED));
-    access.take_list(&list("revoke-lists-2")).expect("taken");
-    assert!(judged(&access, "node-c", Direction::In).is_ok());
-    assert!(matches!(access.take_list(&list("revoke-lists-1")), Err(Error::ListSignerRevoked { .. })));
-    assert!(access.revoked().contains(&key("lists-2")) && !access.revoked().contains(&key("lists-1")));
+    assert!(judged(&access, "direct", Direction::In).is_ok());
+}
+
+/// FR-010, the edge cases: two signers that revoke each other both count for nothing, whichever list
+/// arrives first — every node holding the same lists counts them alike —; the application settles it
+/// by revoking one of them.
+#[test]
+fn signers_that_revoke_each_other_both_count_for_nothing() {
+    let names = ["revoke-node-b", "revoke-node-c", "revoke-lists-2", "revoke-lists-1"];
+    let mut outcomes = Vec::new();
+    for order in orders(&names) {
+        let access = policy(vec![rule(Direction::In, &["anyone".to_string()])]);
+        for name in &order {
+            // A list older than its signer's held one is refused, whichever came first.
+            match access.take_list(&list(name)) {
+                Ok(()) | Err(Error::ListNotNewer { .. }) => {}
+                Err(error) => panic!("{name}: {error}"),
+            }
+        }
+        let held: Vec<Order> = access.lists().iter().map(RevocationList::order).collect();
+        outcomes.push((held.len(), access.revoked().is_empty()));
+        assert!(judged(&access, "node-b", Direction::In).is_ok() && judged(&access, "node-c", Direction::In).is_ok(), "{order:?}");
+        access.set_blacklist(Blacklist::new([key("lists-2")], []));
+        assert!(!access.revoked().contains(&key("lists-1")) && judged(&access, "node-b", Direction::In).is_ok(), "{order:?}");
+    }
+    assert!(outcomes.iter().all(|outcome| *outcome == (2, true)), "{outcomes:?}");
 }

@@ -157,7 +157,7 @@ and a peer of no group refused.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/access/rules.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`
-- **FR-010** `[implemented]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list*, bounded before any signature is checked — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`), whose leaf's link grants the role `lists`, and whose path holds no revoked key or link; refuse a list for another network, one that does not verify, one whose order is not greater than that of the list its signer signed before, or one from a seventeenth signer; hold the newest list of each signer, at most 16 per network, a newer list replacing its signer's older one whole; take as revoked the keys and link identifiers of the application's blacklist and of every list held whose signer's path holds no key or link the blacklist or any list held revokes; and judge every open connection again at once, as FR-012 says.
+- **FR-010** `[implemented]` — The system MUST take a network's revocation list — in the bytes of the table *The bytes of a revocation list*, bounded before any signature is checked — only when its signature verifies strictly under the key of its signer, whose chain validates to the network's root (`specs/002-chains`) and whose leaf's link grants the role `lists`; refuse a list for another network, one that does not verify, one whose order is not greater than that of the list its signer signed before, or one from a seventeenth signer; hold the newest list of each signer, at most 16 per network, a newer list replacing its signer's older one whole, whether or not its signer is revoked; take as revoked the keys and link identifiers of the application's blacklist and of every list held whose signer's path holds no key or link that the blacklist revokes, or that a list held revokes whose own signer's path the blacklist leaves alone — so that every node holding the same lists counts them alike, whatever order they arrived in; and judge every open connection again at once, as FR-012 says.
   - **Standard**: [RFC-9052] §4.4 · [RFC-8032] §5.1.7 · [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/revocation.rs`, `crates/cygnus-core/src/access/mod.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
@@ -232,7 +232,8 @@ authority's own key holds no link, so no role: only `key:` and `anyone` match it
 - **Blacklist**: the keys and link identifiers the application revokes.
 - **Revocation list**: a network's signed list of revoked keys and links, with an order its signer
   states; the newest of each signer is held.
-- **Revocations**: the blacklist and the entries of every list held whose signer is not itself revoked.
+- **Revocations**: the blacklist and the entries of every list held whose signer is not itself revoked
+  — by the blacklist, or by a list whose own signer the blacklist leaves alone.
 - **Access rule**: a direction, one or more selectors and optional qualifiers; it only allows.
 - **Selector**: what a rule matches in a candidate's proven chain or key.
 - **Qualifier**: a condition on a connection's path or its peer's outer address.

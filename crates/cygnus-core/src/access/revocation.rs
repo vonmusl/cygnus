@@ -332,20 +332,23 @@ impl Held {
         Blacklist::new(keys, links)
     }
 
-    /// The revocations in force over `blacklist`: it, and the entries of every held list whose signer's
-    /// chain holds nothing the blacklist or any held list revokes.
+    /// The revocations in force over the application's `blacklist` (FR-010), in one pass whatever the
+    /// order the lists arrived in: a list whose signer's chain holds something the blacklist revokes says
+    /// nothing at all; the entries of every other list are heard; and the lists that count are those
+    /// whose signer's chain holds nothing the blacklist or a heard list revokes — so two signers that
+    /// revoke each other both count for nothing, and a signer that revokes its own chain retires.
     pub(crate) fn in_force(&self, blacklist: &Blacklist) -> Blacklist {
-        let all = Held::joined(blacklist, self.0.iter());
-        let counting = self.0.iter().filter(|list| revoked_in(&all, &signer_of(&list.chain), &list.chain).is_none());
-        Held::joined(blacklist, counting)
+        let unrevoked = |by: &Blacklist, list: &&RevocationList| revoked_in(by, &signer_of(&list.chain), &list.chain).is_none();
+        let heard = Held::joined(blacklist, self.0.iter().filter(|list| unrevoked(blacklist, list)));
+        Held::joined(blacklist, self.0.iter().filter(|list| unrevoked(&heard, list)))
     }
 
-    /// Takes `list` for the network of root `network`, over the application's `blacklist`: refused when
-    /// it names another network, when its signer is not granted `lists` by a chain to the root, when the
-    /// signer's chain holds a revoked key or link, when it is not newer than the list its signer signed
-    /// before, or when it would be a seventeenth signer's (FR-010); otherwise it replaces its signer's
-    /// list, or joins the others.
-    pub(crate) fn take(&mut self, list: RevocationList, network: &PublicKey, blacklist: &Blacklist) -> Result<(), Error> {
+    /// Takes `list` for the network of root `network`: refused when it names another network, when its
+    /// signer is not granted `lists` by a chain to the root, when it is not newer than the list its
+    /// signer signed before, or when it would be a seventeenth signer's (FR-010); otherwise it replaces
+    /// its signer's list, or joins the others. Whether its signer is revoked is not asked here but at
+    /// every count ([`Held::in_force`]), so every node holding the same lists counts them alike.
+    pub(crate) fn take(&mut self, list: RevocationList, network: &PublicKey) -> Result<(), Error> {
         if list.network != *network {
             return Err(Error::ListNetwork { named: list.network.id(), ours: network.id() });
         }
@@ -356,9 +359,6 @@ impl Held {
                 return Err(Error::ListSigner { signer: signer.id(), why: "its link does not grant it the role lists".to_string() });
             }
             Ok(_) => {}
-        }
-        if let Some(what) = revoked_in(&Held::joined(blacklist, self.0.iter()), &signer, &list.chain) {
-            return Err(Error::ListSignerRevoked { signer: signer.id(), what });
         }
         match self.0.iter().position(|held| signer_of(&held.chain) == signer) {
             Some(place) if list.order <= self.0[place].order => Err(Error::ListNotNewer { signer: signer.id(), held: self.0[place].order, given: list.order }),

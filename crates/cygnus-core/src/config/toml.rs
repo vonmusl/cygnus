@@ -274,6 +274,11 @@ fn prefix_of(octet: u8) -> Result<Prefix, Error> {
     })
 }
 
+/// The key of 64 hexadecimal digits `text`, read at `path`.
+fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
+    PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
+}
+
 /// The options of `[endpoint]`, each left out taking its default.
 fn options(endpoint: Endpoint) -> Result<Options, Error> {
     let defaults = Options::default();
@@ -305,11 +310,6 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
     };
     options.validate()?;
     Ok(options)
-}
-
-/// The key of 64 hexadecimal digits `text`, read at `path`.
-fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
-    PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
 }
 
 /// The link identifier of 32 hexadecimal digits `text`, read at `blacklist.links`.

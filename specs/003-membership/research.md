@@ -68,11 +68,16 @@ chain's authority is itself — no link — holds no role, so it matches only `k
   issuer is revoked is no longer believed, as a certificate revocation list whose issuer is revoked; a
   stolen list key thus cannot shut the network out for good, and the owner re-issues its entries under
   another key.
-- **One pass, no fixpoint**: the set a signer is checked against is every held list's entries and the
-  application's, whether or not those lists count, so the revocations in force do not depend on the
-  order the held lists arrived in. A list whose signer is revoked when it arrives is refused, so of two
-  signers that revoke each other, the first list taken stands and the other's lists count for nothing;
-  the owner answers a stolen list key with the application's blacklist and a new list key.
+- **Held whatever its signer's state, counted in one pass**: a list is held when it verifies, its
+  signer is granted `lists` by the root and its order is the signer's newest — never refused because its
+  signer is revoked, or two nodes that received the same lists in another order would hold different
+  ones and disagree for good. The revocations in force are then worked out in one pass, with no
+  fixpoint: a list whose signer the application's blacklist revokes says nothing at all; the entries of
+  every other held list are heard; and a list counts when its signer's path holds nothing the
+  blacklist or a heard list revokes. So two signers that revoke each other both count for nothing, a
+  signer that revokes its own path retires, and a stolen list key — even one that revokes the root,
+  which silences every list — is undone by the application's blacklist alone, its lists then heard by
+  no one.
 - **The ordering interface** (Q5) comes with the records a node signs (spec 007, the membership-records
   work): this branch only compares orders made by the signer's tooling.
 
@@ -87,8 +92,9 @@ chain's authority is itself — no link — holds no role, so it matches only `k
   spec 002's bytes). No entry twice; at most 1 024 entries in all; at most 40 960 bytes.
 - **Checked in this order**: the size; the envelope and headers; the claims; every key cygnus accepts;
   the network the policy's; the chain read, its leaf signs, its links verify; the signature; the chain
-  validated to the network's root with the role `lists` on its leaf; the signer's path not revoked; the
-  order newer than its signer's held list; the bound of 16 signers.
+  validated to the network's root with the role `lists` on its leaf; the order newer than its signer's
+  held list; the bound of 16 signers. Whether the signer is revoked is asked at every count, never at
+  the door (R5).
 - **Why `cy-chain` is a byte string**: the chain's own reader takes its bytes whole and bounded (spec
   002, FR-011), so the list's reader hands them on rather than rebuilding a chain from a decoded value.
 

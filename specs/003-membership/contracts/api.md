@@ -16,7 +16,7 @@ impl Candidate {
     pub fn network(&self) -> PublicKey;             // the root key the peer asks to be admitted to
     pub fn purpose(&self) -> Purpose;
     pub fn side(&self) -> Side;                     // this node's side
-    pub fn path(&self) -> &Path;                    // the connection's path when admission runs
+    pub fn path(&self) -> Path;                     // the connection's path when admission runs (Copy)
 }
 
 pub enum Verdict { Revoked(Refused), Regrouped(Option<GroupName>) }
@@ -78,10 +78,11 @@ pub struct Access(/* shared */);
 impl Access {
     pub fn new(network: PublicKey, roots: Vec<PublicKey>, rules: Vec<Rule>, blacklist: Blacklist) -> Access;
     pub fn network(&self) -> PublicKey;
-    pub fn roots(&self) -> Vec<PublicKey>;          // the network's root always among them
+    pub fn roots(&self) -> Vec<PublicKey>;          // the other roots any-root matches, beside the network's
     pub fn rules(&self) -> Vec<Rule>;
     pub fn blacklist(&self) -> Blacklist;
-    pub fn lists(&self) -> Vec<RevocationList>;     // held, one per signer
+    pub fn lists(&self) -> Vec<RevocationList>;     // held, one per signer, counting or not
+    pub fn revoked(&self) -> Blacklist;             // the revocations in force
     pub fn set_roots(&self, roots: Vec<PublicKey>);
     pub fn set_rules(&self, rules: Vec<Rule>);
     pub fn set_blacklist(&self, blacklist: Blacklist);
@@ -90,7 +91,7 @@ impl Access {
 }
 impl Admission for Access { /* revocations, network, rules; follows the path */ }
 
-pub enum Refused { Network { asked: PublicKey, ours: PublicKey }, NoRule { direction: Direction }, Revoked { what: Revocation } }
+pub enum Refused { Network { asked: NodeId, ours: NodeId }, NoRule { direction: Direction }, Revoked { what: Revocation } }
 pub enum Revocation { Key(PublicKey), Link(LinkId) }
 pub enum Error { /* a selector, prefix or rule refused; every refusal of a list, naming its bound or place */ }
 ```
@@ -115,7 +116,7 @@ impl Peer {
     pub fn network(&self) -> PublicKey;
     pub fn group(&self) -> Option<&GroupName>;
 }
-// Event::GroupChanged { id, group: Option<GroupName> }; Connection::group() -> Option<GroupName>
+// Event::GroupChanged { id, group: Option<GroupName> }; Groups::now() -> Option<GroupName>
 // Garbled::Network: the network named is a key cygnus refuses
 ```
 

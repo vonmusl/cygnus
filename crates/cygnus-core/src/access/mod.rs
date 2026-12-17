@@ -153,14 +153,6 @@ pub enum Error {
         /// Why.
         why: String,
     },
-    /// A signer whose chain holds a revoked key or link.
-    #[error("taking a revocation list failed: {what}, on the chain of its signer, node {signer}, is revoked")]
-    ListSignerRevoked {
-        /// The node of the signer.
-        signer: NodeId,
-        /// What is revoked.
-        what: Revocation,
-    },
     /// A list not newer than the one its signer signed before.
     #[error("taking a revocation list failed: its order {given} is not newer than {held}, of the list node {signer} signed before")]
     ListNotNewer {
@@ -438,10 +430,7 @@ impl Access {
     /// when it is taken, every open connection is judged again. A list refused changes nothing.
     pub fn take_list(&self, bytes: &[u8]) -> Result<(), Error> {
         let list = RevocationList::from_bytes(bytes)?;
-        self.change(|state| {
-            let State { network, blacklist, held, .. } = state;
-            held.take(list, network, blacklist)
-        })
+        self.change(|state| state.held.take(list, &state.network))
     }
 
     /// Whether the relay of `key`, presenting `chain`, is one the node accepts to go through (FR-008,

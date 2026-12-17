@@ -410,6 +410,56 @@ variant() {
 	armour 1 "$2" >"$1.chain"
 }
 
+# The keys of each role and the revocation lists the native suites read (spec 003, FR-009, FR-010),
+# under the test set's root, in the folder $1.
+revocation_set() {
+	rs_dir="$1"
+	rs_net="$rs_dir/root.pub"
+	# A key of each role: a relay, a member and relay — direct is a member.
+	issued "$rs_dir/root" "$rs_dir/relay" --roles relay
+	issued "$rs_dir/root" "$rs_dir/member-relay" --roles member,relay
+	# Signers: two under the root, one under an issuer that grants the role lists.
+	issued "$rs_dir/root" "$rs_dir/lists-1" --roles lists
+	issued "$rs_dir/root" "$rs_dir/lists-2" --roles lists
+	issued "$rs_dir/root" "$rs_dir/lists-anchor" --roles issuer --depth 1 --grant-roles lists
+	issued "$rs_dir/lists-anchor" "$rs_dir/lists-3" --roles lists
+	# Good lists: a link, a key, an older order, none at all, a second signer, a signer under an issuer.
+	revocations "$rs_dir/lists-1" "$rs_net" 1 1 "$rs_dir/revoke-anchor" --links "$(id_of "$rs_dir/anchor.link")"
+	revocations "$rs_dir/lists-1" "$rs_net" 1 2 "$rs_dir/revoke-node-b" --keys "$(cat "$rs_dir/node-b.pub")"
+	revocations "$rs_dir/lists-1" "$rs_net" 0 9 "$rs_dir/revoke-older" --keys "$(cat "$rs_dir/node-c.pub")"
+	revocations "$rs_dir/lists-1" "$rs_net" 2 0 "$rs_dir/revoke-nothing"
+	revocations "$rs_dir/lists-2" "$rs_net" 7 1 "$rs_dir/revoke-node-c" --keys "$(cat "$rs_dir/node-c.pub")" --links "$(id_of "$rs_dir/deep-sub.link")"
+	revocations "$rs_dir/lists-3" "$rs_net" 1 1 "$rs_dir/revoke-direct" --keys "$(cat "$rs_dir/direct.pub")"
+	# Lists that revoke a signer: the issuer of lists-3; lists-2 and lists-1, each by the other.
+	revocations "$rs_dir/lists-1" "$rs_net" 3 0 "$rs_dir/revoke-lists-anchor" --links "$(id_of "$rs_dir/lists-anchor.link")"
+	revocations "$rs_dir/lists-1" "$rs_net" 4 0 "$rs_dir/revoke-lists-2" --keys "$(cat "$rs_dir/lists-2.pub")"
+	revocations "$rs_dir/lists-2" "$rs_net" 8 0 "$rs_dir/revoke-lists-1" --keys "$(cat "$rs_dir/lists-1.pub")"
+	# Refused: for another network; by a member; by the root, which has no chain; by the lists key of
+	# another network; a signature over the bare claims.
+	rs_victim="$(cat "$rs_dir/node-a.pub")"
+	revocations "$rs_dir/lists-1" "$rs_dir/other-root.pub" 1 1 "$rs_dir/revoke-elsewhere" --keys "$rs_victim"
+	revocations "$rs_dir/node-a" "$rs_net" 1 1 "$rs_dir/revoke-by-member" --keys "$rs_victim"
+	revocations "$rs_dir/root" "$rs_net" 1 1 "$rs_dir/revoke-by-root" --keys "$rs_victim"
+	revocations "$rs_dir/admin" "$rs_net" 1 1 "$rs_dir/revoke-by-stranger" --keys "$rs_victim"
+	rv_keys="$rs_victim" rv_links=""
+	rs_claims="$(revocation_claims "$(cat "$rs_net")" 1 1 "$(chain_bytes "$rs_dir/lists-1")")"
+	rs_protected="$(protected_of -8 cygnus-revocations-v1)"
+	fresh "$rs_dir/revoke-unsigned.revocations"
+	link_of "$rs_dir/lists-1.key.pem" "$rs_protected" a0 "$rs_claims" "$rs_claims" >"$rs_dir/revoke-unsigned.revocations"
+	# Seventeen signers, one more than a network keeps, each with an empty list; made side by side.
+	rs_jobs=""
+	for rs_n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17; do
+		(
+			issued "$rs_dir/root" "$rs_dir/many-$rs_n" --roles lists
+			revocations "$rs_dir/many-$rs_n" "$rs_net" 1 0 "$rs_dir/many-$rs_n"
+		) >/dev/null &
+		rs_jobs="$rs_jobs $!"
+	done
+	for rs_job in $rs_jobs; do
+		wait "$rs_job" || die "making the seventeen signers failed"
+	done
+}
+
 # The keys and chains the native suites read: good ones, and one broken variant per rule of the
 # specifications (002, 003). Run inside the test container; every key is throwaway.
 testset() {
@@ -502,56 +552,6 @@ testset() {
 	# FR-004: links that do not follow on — node-a's link above anchor2's.
 	armour 2 "$(cat "$dir/node-a.link")$(links_of "$dir/anchor2.chain")" >"$dir/broken.chain"
 	revocation_set "$dir"
-}
-
-# The keys of each role and the revocation lists the native suites read (spec 003, FR-009, FR-010),
-# under the test set's root, in the folder $1.
-revocation_set() {
-	rs_dir="$1"
-	rs_net="$rs_dir/root.pub"
-	# A key of each role: a relay, a member and relay — direct is a member.
-	issued "$rs_dir/root" "$rs_dir/relay" --roles relay
-	issued "$rs_dir/root" "$rs_dir/member-relay" --roles member,relay
-	# Signers: two under the root, one under an issuer that grants the role lists.
-	issued "$rs_dir/root" "$rs_dir/lists-1" --roles lists
-	issued "$rs_dir/root" "$rs_dir/lists-2" --roles lists
-	issued "$rs_dir/root" "$rs_dir/lists-anchor" --roles issuer --depth 1 --grant-roles lists
-	issued "$rs_dir/lists-anchor" "$rs_dir/lists-3" --roles lists
-	# Good lists: a link, a key, an older order, none at all, a second signer, a signer under an issuer.
-	revocations "$rs_dir/lists-1" "$rs_net" 1 1 "$rs_dir/revoke-anchor" --links "$(id_of "$rs_dir/anchor.link")"
-	revocations "$rs_dir/lists-1" "$rs_net" 1 2 "$rs_dir/revoke-node-b" --keys "$(cat "$rs_dir/node-b.pub")"
-	revocations "$rs_dir/lists-1" "$rs_net" 0 9 "$rs_dir/revoke-older" --keys "$(cat "$rs_dir/node-c.pub")"
-	revocations "$rs_dir/lists-1" "$rs_net" 2 0 "$rs_dir/revoke-nothing"
-	revocations "$rs_dir/lists-2" "$rs_net" 7 1 "$rs_dir/revoke-node-c" --keys "$(cat "$rs_dir/node-c.pub")" --links "$(id_of "$rs_dir/deep-sub.link")"
-	revocations "$rs_dir/lists-3" "$rs_net" 1 1 "$rs_dir/revoke-direct" --keys "$(cat "$rs_dir/direct.pub")"
-	# Lists that revoke a signer: the issuer of lists-3; lists-2 and lists-1, each by the other.
-	revocations "$rs_dir/lists-1" "$rs_net" 3 0 "$rs_dir/revoke-lists-anchor" --links "$(id_of "$rs_dir/lists-anchor.link")"
-	revocations "$rs_dir/lists-1" "$rs_net" 4 0 "$rs_dir/revoke-lists-2" --keys "$(cat "$rs_dir/lists-2.pub")"
-	revocations "$rs_dir/lists-2" "$rs_net" 8 0 "$rs_dir/revoke-lists-1" --keys "$(cat "$rs_dir/lists-1.pub")"
-	# Refused: for another network; by a member; by the root, which has no chain; by the lists key of
-	# another network; a signature over the bare claims.
-	rs_victim="$(cat "$rs_dir/node-a.pub")"
-	revocations "$rs_dir/lists-1" "$rs_dir/other-root.pub" 1 1 "$rs_dir/revoke-elsewhere" --keys "$rs_victim"
-	revocations "$rs_dir/node-a" "$rs_net" 1 1 "$rs_dir/revoke-by-member" --keys "$rs_victim"
-	revocations "$rs_dir/root" "$rs_net" 1 1 "$rs_dir/revoke-by-root" --keys "$rs_victim"
-	revocations "$rs_dir/admin" "$rs_net" 1 1 "$rs_dir/revoke-by-stranger" --keys "$rs_victim"
-	rv_keys="$rs_victim" rv_links=""
-	rs_claims="$(revocation_claims "$(cat "$rs_net")" 1 1 "$(chain_bytes "$rs_dir/lists-1")")"
-	rs_protected="$(protected_of -8 cygnus-revocations-v1)"
-	fresh "$rs_dir/revoke-unsigned.revocations"
-	link_of "$rs_dir/lists-1.key.pem" "$rs_protected" a0 "$rs_claims" "$rs_claims" >"$rs_dir/revoke-unsigned.revocations"
-	# Seventeen signers, one more than a network keeps, each with an empty list; made side by side.
-	rs_jobs=""
-	for rs_n in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16 17; do
-		(
-			issued "$rs_dir/root" "$rs_dir/many-$rs_n" --roles lists
-			revocations "$rs_dir/many-$rs_n" "$rs_net" 1 0 "$rs_dir/many-$rs_n"
-		) >/dev/null &
-		rs_jobs="$rs_jobs $!"
-	done
-	for rs_job in $rs_jobs; do
-		wait "$rs_job" || die "making the seventeen signers failed"
-	done
 }
 
 [ "${1:-}" = "-q" ] && { deps; exit 0; }
