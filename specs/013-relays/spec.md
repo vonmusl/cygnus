@@ -148,10 +148,10 @@ dials it by key reach it there.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST use as a relay only one the configuration declares — by its URL and the Ed25519 key it proves, or by its URL alone for a relay checked under the Web PKI — or one the network announces: a member whose chain grants it the role `relay` (`specs/002-chains`), at the URL its record says it serves (`specs/007-lookup`), proving the key that signed that record, taken only when an access rule of the direction `relay` allows it (`specs/003-membership`); and use no relay at all by default — never the public relays of the transport's operator, nor any other the configuration does not name.
+- **FR-001** `[implemented]` — The system MUST use as a relay only one the configuration declares — by its URL and the Ed25519 key it proves, or by its URL alone for a relay checked under the Web PKI — or one the network announces: a member whose chain grants it the role `relay` (`specs/002-chains`), at the URL its record says it serves (`specs/007-lookup`), proving the key that signed that record, taken only when an access rule of the direction `relay` allows it (`specs/003-membership`); and use no relay at all by default — never the public relays of the transport's operator, nor any other the configuration does not name (AD-01).
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/tls/relay.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/tests/silence.rs`
 - **FR-002** `[implemented]` — The system MUST keep two lists of relays: its home relays — at most four: those its configuration declares, then those its network announces (FR-001), in the order of their keys —, the candidates among which the transport keeps it connected at one, the nearest by the transport's own measure, moving to another when that one is lost, and at which it can be reached; its record announces the one it is at (`specs/007-lookup`), and is signed anew when it moves; and its dial relays, through which it may reach others — those its configuration declares, its home relays when it declares none, and those its network announces —; and reach a peer through a relay only when that relay is a home relay the peer's record announces and among its own dial relays.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
@@ -254,6 +254,19 @@ sets are those of `specs/003-membership`.
 - **SC-005**: A peer of the default profile reaches its peers through a stock iroh relay as released,
   and a stock iroh endpoint registers at a `cygnus-relay` its rules allow, with no change on either
   side, in 100% of the tests.
+
+## Accepted Deviations
+
+### AD-01 — A withdrawn home relay, as the transport as released holds it
+
+- **Standard**: [LIT-IROH] (clause not verified)
+- **What the standard asks**: nothing of a relay the node stops using; FR-001 asks that the node use no relay its configuration does not declare and no rule allows
+- **What the system does**: when a relay is withdrawn — its record dropped or revoked, or no `relay` rule allowing it any more —, the node names it in its record no more, signing the record anew at once, dials through it no more, and refuses it at its next handshake; but when it was the node's home relay and no other home candidate remains, the transport as released keeps its connection to it open until that connection breaks, for its interface can neither close one relay connection nor clear the home relay (FR-001, FR-002)
+- **Concept**: the transport as everyone gets it from the public registry, which chooses its home relay among the candidates it is given and keeps its current one while it is given no other
+- **Reason**: the maintainer chose to accept it while cygnus runs on the stock transport (2026-12-18, feature 022): rebinding the endpoint to drop the connection would drop every connection the node holds
+- **Goal**: a relay the owner withdraws carries nothing new for the node
+- **How it reaches the goal**: no peer learns the withdrawn relay from the node's record any more, the node opens no connection through it and refuses it at its next handshake; while another home candidate remains, the transport moves to it at once
+- **Safeguard**: what the relay can still carry is QUIC between peers, end to end encrypted, each connection admitted by the node under its rules, so the relay sees no content, only the metadata any relay sees (*Assumptions*); the connection ends when it breaks, or when another candidate is taken; the deviation ends with cygnus's own implementation of the transport's protocol, which can close one relay connection (constitution, Principle XV)
 
 ## Assumptions
 

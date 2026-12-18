@@ -166,5 +166,6 @@ Read in iroh 1.5.0 and iroh-relay 1.5.0 as released (the sources the lock pins).
   When another home candidate remains, iroh moves to it at that report.
 - **Not possible on iroh as released**: closing one relay connection, or clearing the home relay;
   neither is in its API.
-- **Proposed**: an accepted deviation on FR-001 until cygnus's own implementation, which can close it
-  (Principle XV), or until iroh offers it. Asked of the maintainer in the PR.
+- **Decision**: the maintainer accepted it while cygnus runs on stock iroh (2026-12-18), as spec 013's
+  AD-01; cygnus's own implementation, which can close one relay connection, ends it (Principle XV).
+- **Rejected**: closing and binding the endpoint again, which drops every connection the node holds.
