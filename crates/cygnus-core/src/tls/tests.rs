@@ -239,6 +239,6 @@ fn credentials_must_hold_their_chains_key() {
 #[test]
 fn debug_never_shows_the_key() {
     let text = format!("{:?}", credentials("node-a"));
-    assert!(text.contains(&key("node-a").id().to_string()), "{text}");
+    assert!(text.contains(&key("node-a").to_string()), "{text}");
     assert!(!text.contains("PRIVATE"));
 }

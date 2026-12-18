@@ -39,6 +39,9 @@ meant to shrink.
 - egregora's sealed beacon (FR-024, the grammar's `beacon`): finding members on the local network, signed and encrypted under the network's key, off by default
 - merkv and egregora (FR-026, FR-027, SC-006, SC-007): the replicated store and the overlay whose protocols cross the boundary between members
 - The MTU of 1 280 bytes and the limits (FR-014, the table *Limits*): IPv6's minimum link MTU and the bounds of the tunnel
+- Yggdrasil's derivation (FR-028, FR-032, FR-033, FR-037): the bit layout is the rule, since it makes `cygnus-vpn`'s names Yggdrasil's for the same key
+- IPv6, the fd00::/8 range by default, a /64 subnet and RFC 4291 text (FR-029, FR-031, FR-032, FR-034): the address format that crosses the boundary to the network
+- UUID version 8 (FR-030, FR-031): the name format other systems read
 
 ## Notes
 

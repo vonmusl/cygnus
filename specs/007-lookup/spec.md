@@ -4,12 +4,15 @@
 
 ## Purpose and Scope
 
-An address names a node but does not hold its whole key (`specs/001-keys-and-identity`, FR-011): the
-rest of the key, and where the node is reached now, come from its network's **membership table**.
-Every member signs a **record** about itself — its locators, the relays it is found at, how far it is
-from each, and its chain — so that any member checks, on its own, that the record is a member's.
-Every member holds every record of its network, so finding a member — from its address, from an
-address in its subnet, or from its key — is a read of the local table, with no round trip.
+A member is named by its key alone (`specs/001-keys-and-identity`); where it is reached now, and what
+proves it a member, come from its network's **membership table**. Every member signs a **record** about
+itself — its locators, the relays it is found at, how far it is from each, and its chain — so that any
+member checks, on its own, that the record is a member's. Every member holds every record of its
+network, so finding a member by its key is a read of the local table, with no round trip. The table
+lives in a **store**: `cygnus-core`'s own, in memory, by default, or one the application plugs in —
+`cygnus-vpn`'s, a merkv collection held in memory —; whatever the store, `cygnus-core` judges every
+record before it is kept, bounds the table, and judges again, when the node starts, what the store
+already holds.
 
 The records, and the network's revocation lists (`specs/003-membership`), travel between members by a
 **replication** the application plugs in. `cygnus-core` keeps no links, replicates nothing of its own and
@@ -26,13 +29,14 @@ direct path opens. It never crosses the members' protocol, and no member forward
 **In scope**: the members' protocol, its name and version, and the connections it gives the
 replication; the record and what it carries; offering the replication the node's own record, and
 taking from it the records it brought; judging a record, for the table and for the replication; the
-table, its bound and the events that end a record; looking up a member by an address, an address in its
-subnet, or its key; handing what the table holds to the transport's dial; taking and offering
+table, its bound and the events that end a record; the store the table lives in — its interface, its
+default, and judging again at start what it holds —; looking up a member by its key; handing what the
+table holds to the transport's dial; taking and offering
 revocation lists; the bounds of what the replication hands in; the table the application can watch;
 the errors.
 
-**Out of scope**: the derivation of an address, a subnet and a partial key from a key
-(`specs/001-keys-and-identity`); validating a chain (`specs/002-chains`); the rules a record and a
+**Out of scope**: every name of a member but its key — the IPv6 address `cygnus-vpn` derives from a
+key, and finding a key from an address (`specs/014-vpn`) —; validating a chain (`specs/002-chains`); the rules a record and a
 connection are judged by, and the bytes of a revocation list (`specs/003-membership`); the connection,
 its handshake and admission (`specs/004-transport`); the options' form (`specs/005-configuration`);
 relays, and the choice among them (`specs/013-relays`); the replication itself — how records travel
@@ -43,7 +47,6 @@ the key a lookup found (`specs/014-vpn`).
 
 | ID | What it governs in this domain |
 |---|---|
-| `LIT-YGGDRASIL` | Finding a node's whole key from its address |
 | `LIT-IROH` | The transport the members' protocol and the dial run on |
 | `RFC-8032` | The Ed25519 signature of a record |
 | `RFC-9052` | The record's envelope, a COSE_Sign1 message, and the bytes its signature covers |
@@ -54,27 +57,29 @@ the key a lookup found (`specs/014-vpn`).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Find a member's key from its address (Priority: P1)
+### User Story 1 - The table lives where the application keeps it (Priority: P1)
 
-A node has the address of another member of its network, and nothing else. It reads its table, knows
-at once the whole key behind the address and where that member is reached, and dials it directly.
+The application plugs in the store the table lives in — `cygnus-vpn` a merkv collection held in
+memory, another application one it keeps on disk — or leaves `cygnus-core` its own, in memory.
+Whatever the store, `cygnus-core` judges every record before the store keeps it, bounds it, and, when
+the node starts, judges again every record the store already holds.
 
-**Why this priority**: it is what lets an address alone reach a member anywhere, which the tunnel needs
-for every packet to an address it has not seen.
+**Why this priority**: an application that replicates the records already holds them; a second copy in
+`cygnus-core` would double the memory a node needs, and leave two tables to disagree.
 
-**Independent Test**: join eight members on loopback by a replication made for the test; once their
-tables hold every record, look up, from one of them, the address of another; get its key with no
-message sent, then dial it by the key alone and see the connection open directly between the two.
+**Independent Test**: start a node on a store made for the test that already holds four records — a
+member's, one of another network, one whose key is revoked and one forged —; see the three refused
+taken out of the store and the application told why, the member's kept; then take records as the
+table's own tests do, and see the store hold what `cygnus-core`'s own table holds.
 
 **Acceptance Scenarios**:
 
-1. **Given** a network whose members' records have spread, **When** a member looks up the address of
-   any other, **Then** it gets that member's whole key, which gives back the same address, with no
-   message sent
-2. **Given** the same network, **When** a member looks up an address in another member's subnet,
-   **Then** it gets that member's whole key
-3. **Given** an address no record holds, **When** a member looks it up, **Then** it gets at once an
-   error naming the address
+1. **Given** a store the application plugs in, **When** a record is taken, **Then** the store holds it,
+   and a lookup by its key reads it from there
+2. **Given** a store that holds records when the node starts, **When** the node starts, **Then** every
+   record is judged again, and each one refused is taken out of the store, the application told why
+3. **Given** a store at the table's bound, **When** a record of a new key is taken, **Then** it is
+   refused, whatever the store
 
 ---
 
@@ -183,7 +188,7 @@ record changes and when a connection of the members' protocol opens.
 
 **Acceptance Scenarios**:
 
-1. **Given** a subscription, **When** it starts, **Then** it gives every member known — key, address,
+1. **Given** a subscription, **When** it starts, **Then** it gives every member known — key,
    locators, home relays — and the connections of the members' protocol
 2. **Given** a subscription, **When** a record is taken or dropped, or such a connection opens or ends,
    **Then** the change is delivered when it happens
@@ -192,8 +197,6 @@ record changes and when a connection of the members' protocol opens.
 
 - A record of a key already held, with an order not greater than the one held, is ignored, and the
   replication is told not to pass it on.
-- A subnet that two records match fails the lookup, naming both keys, rather than choosing one: a
-  member willing to make about 2^49 keys could match another's subnet.
 - A member whose replication has brought nothing knows only itself and the peers it holds connections
   to.
 - The member sought is the node itself: the answer is its own record.
@@ -211,10 +214,10 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/config/mod.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
-- **FR-009** `[implemented]` — The system MUST answer a lookup — by an address, by an address in a subnet, or by a key — from its table alone, giving the member whose key gives back the address, whose subnet holds it, or that is the key sought, with no message sent to any node for it; fail at once, naming what was sought, when no record matches; and fail a lookup of a subnet that two records match, naming both keys.
-  - **Standard**: [LIT-YGGDRASIL] (clause not verified)
-  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`
-  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/members/table.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-009** `[implemented]` — The system MUST answer a lookup by a key from its table alone, giving the member whose key it is, with no message sent to any node for it; and fail at once, naming the key, when no record holds it.
+  - **Standard**: —
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`
@@ -225,9 +228,9 @@ record changes and when a connection of the members' protocol opens.
   - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
 - **FR-012** `[implemented]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/access/revocation.rs`
   - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/access/tests.rs`
-- **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a member's address, or one in its subnet —, giving back the whole key, and the table as a subscription — every member known, with its key, address, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
+- **FR-013** `[pending]` — The system MUST offer the application the lookup by key, and the table as a subscription — every member known, with its key, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
@@ -245,7 +248,7 @@ record changes and when a connection of the members' protocol opens.
   - **Test**: `crates/cygnus-core/src/members/tests.rs`
 - **FR-017** `[implemented]` — The system MUST hold at most the records of the table's bound per network; refuse a record of a new key above it, telling the application, once per key, the key and the bound; and always let a newer record replace one of a key already held.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`
 - **FR-018** `[implemented]` — The system MUST end a record only on an event — a newer record of its key replaces it; its chain stops validating, or its key or a link of its chain is revoked, or the access rules stop allowing it (FR-016) —, telling the application of each record dropped; and never for its age, keeping no lifetime and asking no member to renew its record: whether a member is up is not the table's to say.
   - **Standard**: —
@@ -259,6 +262,10 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/order/mod.rs`, `crates/cygnus-core/src/order/clock.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/order/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
+- **FR-021** `[implemented]` — The system MUST keep the table in a store it reaches through an interface it declares — keeping, dropping and reading a record by its key, counting the records and going through them —, the store chosen by the application when it is built: one of `cygnus-core`'s own, in memory, by default, or the application's own — `cygnus-vpn`'s a merkv collection held in memory (`specs/014-vpn`); put into the store only a record it judged and took (FR-016), and take out of it every record it drops (FR-018), so that, whatever the store, it holds no record the node would refuse and never more than the bound (FR-017); and, when the node starts, judge again every record the store already holds, as it judges one the replication brings, taking out each one refused and telling the application why.
+  - **Standard**: [NIST-800-53] SC-5, SI-10 (clause not verified)
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`
 
 ### Limits
 
@@ -297,7 +304,9 @@ its signature is checked.
   and its chain — under an order that grows.
 - **Ordering**: what gives the records a node signs their order — timeless by default, an epoch the
   application persists and a count; by a clock the application gives; or the application's own.
-- **Table**: every record a member holds of its network, at most the bound.
+- **Table**: every record a member holds of its network, at most the bound, in its store.
+- **Store**: where the table's records live — `cygnus-core`'s own, in memory, by default, or one the
+  application plugs in when it is built.
 
 ## Success Criteria *(mandatory)*
 
@@ -305,7 +314,7 @@ its signature is checked.
 
 - **SC-001**: A record or a revocation list the replication hands in is in the table, or refused, in
   under one millisecond on a small host.
-- **SC-002**: A lookup by address, by subnet or by key answers from the table in under one millisecond,
+- **SC-002**: A lookup by key answers from the table in under one millisecond,
   with no message sent.
 - **SC-003**: A member dialed by its key alone, whose record the table holds, is connected in under one
   second on loopback.
@@ -337,4 +346,4 @@ None.
 
 ## Related Documentation
 
-- [`docs/lookup.md`](../../docs/lookup.md) — the table, the replication that feeds it, and how a node finds a member from its address
+- [`docs/lookup.md`](../../docs/lookup.md) — the table, its store, the replication that feeds it, and how a node finds a member by its key

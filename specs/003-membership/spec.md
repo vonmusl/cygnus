@@ -10,8 +10,8 @@ of keys and link identifiers, fed by the application and by the network's **revo
 a key the network's root granted the role `lists` signs. Then the **access rules**, which only allow:
 each names, through a selector over the proven chain, who may hold the links that carry the network's
 records, who may open a tunnel to the node, to whom the node may open one, and which announced relays
-it accepts; with no rule, nothing connects. Rules speak of identities and IP addresses only — ports
-and protocols are the host firewall's. Revocations and rules can change while connections are open,
+it accepts; with no rule, nothing connects. Rules speak of identities and of the underlay's IP addresses
+only — ports and protocols are the host firewall's. Revocations and rules can change while connections are open,
 and every open connection is judged again at once. cygnus also offers, as a policy of its own, the
 **whitelist** of groups — an authority and a depth each — a peer is admitted into the first of.
 
@@ -258,7 +258,7 @@ authority's own key holds no link, so no role: only `key:` and `anyone` match it
 - A network's revocation lists reach its members through the replication (`specs/007-lookup`) or from the
   application; cygnus checks each one, wherever it came from.
 - Allowing a peer opens every port of the node to it; filtering by port is the host firewall's, over
-  the addresses cygnus has proven.
+  the addresses `cygnus-vpn` has proven.
 
 ## Related Documentation
 

@@ -46,21 +46,24 @@ What cygnus believes. The README tells it in prose; these are its tenets.
 What cygnus sets out to do, each because of the tenets it names.
 
 - **G1 — Every machine, one address away.** A stable IPv6 address from each machine's own key,
-  through which a machine reaches any other its network allows, wherever both are. *From T1, T5, T6.*
+  through which a machine reaches any other its network allows, wherever both are — the VPN's layer,
+  `cygnus-vpn`'s alone, over a `cygnus-core` that names every machine by its key. *From T1, T5, T6.*
 - **G2 — Straight to the other end.** Connections that go directly between two machines, encrypted end
   to end, with no server needed; a relay, where one is needed, carries ciphertext and nothing else.
   *From T1, T2, T7, T8.*
 - **G3 — Networks their owners run.** Admission by a chain of keys to the owner's root, judged by a
   policy the owner chooses — by default, rules that allow only what they name —, revocable at any
   moment; and the relays a network uses are its owner's too. *From T2, T3, T8.*
-- **G4 — Found by address alone.** Any member of a network found from its address, by what its
-  members tell each other, signed, with no server to ask — up to the size its owner runs, every bound
-  written down. *From T1, T5, T6.*
+- **G4 — Found with no server to ask.** Any member of a network found from its key — and, in
+  `cygnus-vpn`, from its address alone — by what its members tell each other, signed, with no server to
+  ask — up to the size its owner runs, every bound written down. *From T1, T5, T6.*
 - **G5 — A foundation, not a product.** The building block of efficient distributed systems of every
   kind and at every level of computing — peer-to-peer data exchange, VPNs, complex meshes of IoT
   devices —, from a server down to a microcontroller: a library of mechanisms with pluggable policies,
-  free software, on which anyone builds what they need; the VPN is one composition of it. *From T4,
-  T7.*
+  free software, on which anyone builds what they need. It is one of three building blocks, beside the
+  overlay egregora and the store merkv ([LIT-EGREGORA], [LIT-MERKV]), each usable on its own; the VPN,
+  `cygnus-vpn`, is one composition of the three, the relay, `cygnus-relay`, another, and any
+  application may be one more. *From T4, T7.*
 - **G6 — The middleman retired.** The everyday needs that today go through a company's computers —
   reaching one's own machines, keeping one's own files — met by one's own machines, directly.
   *From T1, T2, T3.*
@@ -87,9 +90,9 @@ Each tenet, the goals it motivates, and the principles that carry it into the sp
 ### I. Transfer Only
 
 cygnus is a **transfer layer**: it proves who a peer is, admits or refuses it, carries bytes and
-packets between peers under one end-to-end cipher, presents the peer's identity as an IPv6 address,
-and finds a member of its network from its address, in the records the members sign and share. It does
-nothing else.
+packets between peers under one end-to-end cipher, names every peer by its Ed25519 key, and finds a
+member of its network from its key, in the records the members sign and share. It does nothing else.
+`cygnus-vpn`, an application above it, presents each key as an IPv6 address (Principle VII).
 
 - **cygnus persists nothing.** The library writes no file, keeps no key store, seals nothing at rest
   and reads no configuration from the environment. Where state and secrets live, whether they are
@@ -104,9 +107,14 @@ nothing else.
 - **Members tell each other where they are, and carry no traffic.** What members share — the records
   each signs about itself and the network's revocation lists — travels among them by a replication the
   application plugs in, over connections admission accepted, and nothing else travels with it.
-  `cygnus-core` judges every record and list before it is kept or passed on, and holds the table its
-  lookups read; it keeps no links, replicates nothing of its own, and depends on no overlay and no
-  replicated store. `cygnus-vpn` plugs in merkv over egregora ([LIT-MERKV], [LIT-EGREGORA]). A packet
+  `cygnus-core` judges every record and list before it is kept or passed on, bounds the table its
+  lookups read, and judges again, when the node starts, every record the table already holds. The
+  table lives in a store of `cygnus-core`'s own, in memory, by default, or in one the application plugs
+  in through the interface `cygnus-core` declares, chosen when the application is built (Principle
+  XVI) — where it keeps the records is then the application's, and `cygnus-core` still writes nothing.
+  It keeps no links, replicates nothing of its own, and depends on no overlay and no replicated store.
+  `cygnus-vpn` plugs in merkv over egregora ([LIT-MERKV], [LIT-EGREGORA]), its table a merkv
+  collection held in memory. A packet
   between two nodes always travels on a connection between them, direct or through a relay the
   configuration names; no node carries traffic between two others but such a relay, and the relay
   carries only their end-to-end cipher (Principle III).
@@ -115,9 +123,18 @@ nothing else.
   a node — and takes each policy as an interface the application implements, or as a default cygnus
   ships. Whom to admit is the first such policy: the revocations and the access rules are its default
   implementation (Principle XIV), never the only one.
-- An application built on cygnus — `cygnus-vpn` in this repository among them — may read files, keep
-  state and offer tooling; those are its own, and never reach into the library. `cygnus-vpn` is one
-  composition of `cygnus-core`'s mechanisms and defaults, not the shape every application must take.
+- An application built on cygnus — `cygnus-vpn` and `cygnus-relay` in this repository among them —
+  may read files, keep state and offer tooling; those are its own, and never reach into the library.
+  `cygnus-vpn` is one composition of `cygnus-core`'s mechanisms and defaults, not the shape every
+  application must take.
+- **`cygnus-core` is the peer's, and what peers and relays share.** It holds only what a peer does —
+  its use of relays among it — and what a peer and a relay both need: keys, chains and their roles,
+  the rules and the revocations, the TLS toward a relay. The relay is `cygnus-relay`'s alone: the relay
+  daemon a network's owner runs, an application of its own over `cygnus-core`, egregora and merkv, as
+  `cygnus-vpn` is. It speaks of keys alone, never of addresses, and its owner configures it, so that
+  one relay serves `cygnus-vpn`'s networks and those of any other application built on the three
+  blocks. No line of it lives in `cygnus-core`, so that a peer that serves no relay carries none of its
+  code.
 
 **Why:** a transfer layer that also stores, configures and issues grows three more attack surfaces
 and forces one answer on every application. Each application knows best how to keep its secrets, and
@@ -187,7 +204,7 @@ not touch identity. The default profile:
   X25519 hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) — or plug in an implementation of its own through
   cygnus's interfaces, with whatever code and generator it trusts. What an application chooses is its
   own; cygnus states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
-  version 1) and the proof of identity (Ed25519 raw public keys, which addresses and chains rest on)
+  version 1) and the proof of identity (Ed25519 raw public keys, which every name and chain rests on)
   are never pluggable.
 - **The transport's servers are checked by their own standard.** The TLS cygnus speaks to the
   servers of its transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a
@@ -345,38 +362,49 @@ passes is uninspectable by anyone in between (T8, G7) — together, the stronges
 digital sovereignty; and nothing reaches the application before the owner's policy has admitted it
 (G3), whatever the path the bytes took (G2).
 
-### VII. The Address Is the Key
+### VII. The Key Is the Name, and the Address Is the VPN's
 
-A node's identity is its public key, and its names carry the key's own leading bits, as Yggdrasil's
-addresses do ([LIT-YGGDRASIL]). Its **identifier** is 120 bits taken from the key: a zero bit, the
-count of the key's leading zero bits in seven bits, then the 112 bits that follow its first one bit,
-inverted. Its **IPv6 address** is a prefix octet — `fd`, the Unique Local range ([RFC-4193]), unless
-the configuration names another — followed by the identifier; its **subnet** is the /64 that the same
+To `cygnus-core`, and to every application built on it, a node **is** its Ed25519 public key
+([RFC-8032]): 32 bytes, held, compared and carried as those bytes, and nothing else. `cygnus-core`
+derives no other name from a key, keeps no address for one and maps no key to an IP address: every
+peer, member, record, list, rule, event and error names its keys whole, and a key is written as text
+only where a person reads or writes it.
+
+An IPv6 address for each key is an application's layer above `cygnus-core`, and lives in `cygnus-vpn`
+alone. There, a node's names carry the key's own leading bits, as Yggdrasil's addresses do
+([LIT-YGGDRASIL]). Its **identifier** is 120 bits taken from the key: a zero bit, the count of the
+key's leading zero bits in seven bits, then the 112 bits that follow its first one bit, inverted. Its
+**IPv6 address** is a prefix octet — `fd`, the Unique Local range ([RFC-4193]), unless the
+configuration names another — followed by the identifier; its **subnet** is the /64 that the same
 octet opens with the next bit set, followed by the count and the next 48 bits; its **UUID** is a
 version 8 UUID carrying the identifier's bits ([RFC-9562]). The identifier, the address and the UUID
 convert into one another without loss, and each gives back the key's leading bits — a partial key —
 that only the whole key completes.
 
-- An address is a name, never a proof: it is checked against the key the handshake proved, on every
-  connection, and every tunnelled packet's source address must be its sender's proven address, or lie
-  in the routes the configuration declares behind that sender.
-- An address leads to a key, and never stands for it: the rest of the key comes from the peers a node
-  knows or from its network's membership records, and a key found is taken only when it gives back the
-  same address.
+- A peer is dialed, admitted, judged and found by its key ([LIT-IROH]); where it is reached — its
+  locators, a relay, the underlay networks a rule asks for — is the transport's, and never names it.
 - One key in two networks is the same key in both, and the two can tell: where that matters, a machine
   takes one identity per network.
-- A key whose first 128 bits are all zero names no node, and is refused wherever a key enters.
-- A peer is dialed by its key ([LIT-IROH]).
+- In `cygnus-vpn`, an address is a name, never a proof: it is checked against the key the handshake
+  proved, on every connection, and every tunnelled packet's source address must be its sender's proven
+  address, or lie in the routes the configuration declares behind that sender.
+- In `cygnus-vpn`, an address leads to a key, and never stands for it: the rest of the key comes from
+  the network's membership records, and a key found is taken only when it gives back the same address.
+- A key whose first 128 bits are all zero gives no address: `cygnus-vpn` refuses it as a peer.
 
-**Why:** when the address is derived from the key, no registry assigns addresses, and taking
+**Why:** a key is the one name that proves itself. Naming nodes by their keys alone keeps
+`cygnus-core` to what every application on it needs — a VPN, an overlay, a store, a mesh of devices
+that never sees an IP address — and leaves each free to name its nodes its own way, at no cost to those
+that need no other name. In `cygnus-vpn`, an address derived from the key needs no registry, and taking
 another's address takes a key that matches it in every bit the address carries — about 2^113 key
-generations at the least. Carrying the key's own bits, rather than a hash of them, lets a network find
-a key from an address alone, in the records its members share, and keeps Yggdrasil's own addresses
-one octet away.
+generations at the least; carrying the key's own bits, rather than a hash of them, lets a network find
+a key from an address alone, in the records its members share, and keeps Yggdrasil's own addresses one
+octet away.
 
-**From the philosophy** — T1, T5, T6; G1, G4: an address that comes from the key needs no registry to
-hand it out (T5), gives every machine an address of its own (T6), and carries enough of the key that
-an address alone finds its machine (T1, G1, G4).
+**From the philosophy** — T1, T5, T6; G1, G4, G5: a key needs no registry to hand it out (T5) and is
+the foundation's one name, which any application builds on (G5); in the VPN, an address that comes
+from the key gives every machine an address of its own (T6), and carries enough of the key that an
+address alone finds its machine (T1, G1, G4).
 
 ### VIII. P2P First
 
@@ -394,10 +422,17 @@ it can lead to a connection, never stand in for the proof the handshake gives.
   share, with no server at all. It tells where it is to its own network and to no one else: it
   publishes nothing in a public table, and looks no one up in one.
 - **Relays are the owner's.** Rendezvous and relaying are roles a member takes: any member with a
-  public address runs the relay server built into cygnus, and the network's owner declares it. A
+  public address runs the relay daemon, `cygnus-relay`, and the network's owner declares it. A
   network is meant to run on its owner's own relays; no server of a third party — the transport's
   operator's public relays among them — is ever a default, an example or a suggestion of cygnus's, and
   any relay is used only when the configuration names it.
+- **Stock iroh on the wire.** cygnus's network layer is iroh's protocol, unchanged: any application on
+  `cygnus-core` — on egregora and merkv too — speaks to any stock iroh relay, and takes one as a hop
+  when its configuration names it, transparently, losing nothing but that relay's lack of rules.
+  `cygnus-relay` is iroh's stock relay underneath, with an application layer above it —
+  `cygnus-core`'s access control, egregora's spreading, merkv's stores, the members' table among them —
+  and changes nothing on the wire: a stock iroh endpoint speaks to it as to any iroh relay. An
+  implementation of iroh's protocol of cygnus's own, when it comes, stays as compatible.
 
 **Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it; a
 network that needs one operator's server stops when that server does; and every contact the
@@ -506,9 +541,9 @@ chain grants, a whole key — and, for routed traffic, IP routes; with no rule, 
 - **Directions say who opens.** A rule says who may open a tunnel to a node, to whom the node may open
   one, who may hold the connections that carry the network's records, and which announced relays the
   node accepts; once a tunnel is open, its packets flow both ways.
-- **Rules stop at layer 3.** They speak of identities and IP addresses, never of protocols or ports:
-  inside a cygnus interface a source address is an authenticated identity, so ports are the host
-  firewall's to filter, over addresses cygnus has proven.
+- **Rules stop at layer 3.** They speak of identities — keys — and of the underlay's IP networks,
+  never of protocols or ports: inside a `cygnus-vpn` interface a source address is an authenticated
+  identity, so ports are the host firewall's to filter, over addresses `cygnus-vpn` has proven.
 
 **Why:** an allow-list is the only list whose mistakes fail closed: a rule forgotten denies, a rule
 mistyped matches nothing. A deny rule forgotten, mistyped or placed in the wrong order lets in whom it
@@ -567,7 +602,7 @@ at run time beyond the code it stands for. It stands beside Principles XIII and 
   dispatches the same way.
 - **The hot path adds nothing.** On every path a packet or a message takes, an abstraction adds no
   allocation, no copy, no lock and no indirection that hand-written code would not have; a type that
-  only names a value — an identifier, an address, a group — is that value.
+  only names a value — a key, which is its 32 bytes, an address, a group — is that value.
 - **Measured, not assumed.** Where a cost is in doubt, it is measured on the slowest host cygnus is
   tested on, and the measure is written beside the decision; an abstraction that costs at run time
   where none could is justified in the plan that adds it.
@@ -755,4 +790,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 9.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-17
+**Version**: 10.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-18

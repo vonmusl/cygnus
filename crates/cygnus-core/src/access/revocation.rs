@@ -81,7 +81,7 @@ impl fmt::Display for Revocation {
     /// What is revoked, named.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Revocation::Key(key) => write!(f, "the key of node {}", key.id()),
+            Revocation::Key(key) => write!(f, "the key of node {}", key),
             Revocation::Link(link) => write!(f, "the link {link}"),
         }
     }
@@ -125,8 +125,8 @@ impl fmt::Debug for RevocationList {
     /// The network, the signer, the order and the sizes.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RevocationList")
-            .field("network", &self.network.id())
-            .field("signer", &self.chain.leaf().map(|signer| signer.id()))
+            .field("network", &self.network)
+            .field("signer", &self.chain.leaf())
             .field("order", &self.order)
             .field("keys", &self.keys.len())
             .field("links", &self.links.len())
@@ -257,7 +257,7 @@ impl RevocationList {
             return Err(Error::ListClaim { claim: CHAIN.to_string(), reason: "it holds no link, and a list's signer is granted the role lists by one" });
         };
         if !signer.verifies(&opened.signed(), &signature) {
-            return Err(Error::ListSignature { signer: signer.id() });
+            return Err(Error::ListSignature { signer });
         }
         let Claims { network, order, keys, links, .. } = claims;
         Ok(RevocationList { bytes: bytes.to_vec(), network, order, keys, links, chain })
@@ -335,20 +335,20 @@ impl Held {
     /// same lists counts them alike.
     pub(crate) fn place(&self, list: &RevocationList, network: &PublicKey) -> Result<Option<usize>, Error> {
         if list.network != *network {
-            return Err(Error::ListNetwork { named: list.network.id(), ours: network.id() });
+            return Err(Error::ListNetwork { named: list.network, ours: *network });
         }
         let signer = signer_of(&list.chain);
         match list.chain.validate(&signer, network, MAX_CHAIN as u8) {
-            Err(why) => return Err(Error::ListSigner { signer: signer.id(), why: why.to_string() }),
+            Err(why) => return Err(Error::ListSigner { signer, why: why.to_string() }),
             Ok(path) if !path.roles().contains(Role::Lists) => {
-                return Err(Error::ListSigner { signer: signer.id(), why: "its link does not grant it the role lists".to_string() });
+                return Err(Error::ListSigner { signer, why: "its link does not grant it the role lists".to_string() });
             }
             Ok(_) => {}
         }
         match self.0.iter().position(|held| signer_of(&held.chain) == signer) {
-            Some(place) if list.order <= self.0[place].order => Err(Error::ListNotNewer { signer: signer.id(), held: self.0[place].order, given: list.order }),
+            Some(place) if list.order <= self.0[place].order => Err(Error::ListNotNewer { signer, held: self.0[place].order, given: list.order }),
             Some(place) => Ok(Some(place)),
-            None if self.0.len() >= MAX_SIGNERS => Err(Error::ListSigners { signer: signer.id() }),
+            None if self.0.len() >= MAX_SIGNERS => Err(Error::ListSigners { signer }),
             None => Ok(None),
         }
     }

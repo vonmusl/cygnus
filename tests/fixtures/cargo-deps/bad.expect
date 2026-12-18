@@ -6,4 +6,5 @@ Cargo.toml:11:pin
 Cargo.toml:12:random
 Cargo.toml:13:unlisted
 Cargo.toml:13:path
-Cargo.toml:15:patch
+Cargo.toml:14:path
+Cargo.toml:16:patch

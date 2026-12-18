@@ -6,8 +6,8 @@
 
 Where no direct path opens between two members — both behind NAT, or UDP refused on the way — their
 connection goes through a relay, and the search for a direct path is coordinated over it. A relay is
-the network owner's own: a role a member with a public address takes, running the relay server cygnus
-carries, declared by the owner in the configuration. A relay of anyone else is used only when the
+the network owner's own: a role a member with a public address takes, running `cygnus-relay`, the
+relay daemon, declared by the owner in the configuration. A relay of anyone else is used only when the
 configuration names it, and the public relays of the transport's operator are never a default. Each
 node keeps two lists: its **home relays**, at which it stays connected and can be found, which its
 record announces; and its **dial relays**, through which it accepts to reach others. For each peer it
@@ -15,10 +15,25 @@ chooses the relay with the shortest round trip through it, from what each end me
 judges, by rules over the chains its clients present, who may stay connected at it and which pairs it
 carries; and it carries only the two ends' cipher, untouched.
 
-**In scope**: the relay client — the relays it may use, its home and dial relays, the choice of a
-relay for a peer, the first packets of a connection, the distances it measures; the relay server — the
-chains its clients present, its rules, its limits per key, judging again when they change; stock
-relays, which check no chain; what a relay learns.
+The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-005, FR-011 to
+FR-013 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
+rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 — is
+`cygnus-relay`'s alone: the relay daemon a network's owner runs, an application of its own over
+`cygnus-core`, egregora and merkv, speaking of keys alone, never of addresses, and configured by its
+owner, so that one relay serves `cygnus-vpn` and any other application on the three blocks; no line of
+it lives in `cygnus-core`. FR-014 holds in both, each crate's errors in its own modules.
+
+On the wire, every relay is iroh's (constitution, Principle VIII; FR-015). A peer of any application
+on `cygnus-core` speaks iroh's relay protocol, unchanged, to a cygnus relay and to a stock one alike,
+and takes a stock iroh relay as a hop when its configuration names one. `cygnus-relay` is iroh's stock
+relay underneath, with an application layer above it: `cygnus-core`'s access control, egregora's
+spreading, merkv's stores — the members' table among them. What it adds, it adds above the relay
+protocol, never in it.
+
+**In scope**: a peer's use of relays, in `cygnus-core` — the relays it may use, its home and dial
+relays, the choice of a relay for a peer, the first packets of a connection, the distances it
+measures; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
+per key, judging again when they change; stock relays, which check no chain; what a relay learns.
 
 **Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
 member's home relays and distances (`specs/007-lookup`); the selectors and the revocations relay rules
@@ -121,6 +136,8 @@ close one chosen; make the far one slightly faster and see the choice kept.
   another relay or a direct path, or end.
 - A stock relay checks no chain and applies none of a cygnus relay's rules: whoever reaches it can use it,
   as its own operator allows.
+- A cygnus relay and a stock one speak the same relay protocol: a peer reaches either the same way,
+  and a stock iroh endpoint reaches a cygnus relay too, refused only by its rules.
 - Two endpoints with the same key never register at the same relay.
 
 ## Requirements *(mandatory)*
@@ -151,7 +168,7 @@ close one chosen; make the far one slightly faster and see the choice kept.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-007** `[pending]` — The system MUST take, from every client that registers at its relay server, its chain, checked as admission checks one (`specs/004-transport`, FR-004), and keep the client only when a rule `register` allows it and no key or link on its path is revoked; refusing it otherwise, and refusing every client when it has no such rule.
+- **FR-007** `[pending]` — The system MUST take, for every client that registers at its relay server, its chain — from the network's members' table, or from the client over the members' protocol, never in the relay protocol, which stays iroh's (FR-015) —, checked as admission checks one (`specs/004-transport`, FR-004), and keep the client only when a rule `register` allows it and no key or link on its path is revoked; refusing it otherwise, and refusing every client when it has no such rule.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -181,6 +198,10 @@ close one chosen; make the far one slightly faster and see the choice kept.
   - **Test**: —
 - **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — register, choose, carry, judge —, the relay or the client, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-015** `[pending]` — The system MUST speak iroh's relay protocol as released, unchanged, to every relay and as every relay: a peer of any application on `cygnus-core` uses a stock iroh relay the configuration names as a hop, transparently, with nothing of its own protocol lost but the relay's rules (FR-011); and `cygnus-relay` is iroh's stock relay underneath, with `cygnus-core`'s access control, egregora's spreading and merkv's stores — the members' table among them — above it, so that a stock iroh endpoint speaks to it as to any iroh relay.
+  - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
 
@@ -215,6 +236,9 @@ close one chosen; make the far one slightly faster and see the choice kept.
 - **SC-003**: With two common relays, the one with the smaller sum of round trips is chosen in 100% of
   the tests, and a gain under the margin never changes it.
 - **SC-004**: A node with no relay declared sends no packet to any relay.
+- **SC-005**: A peer of the default profile reaches its peers through a stock iroh relay as released,
+  and a stock iroh endpoint registers at a `cygnus-relay` its rules allow, with no change on either
+  side, in 100% of the tests.
 
 ## Assumptions
 

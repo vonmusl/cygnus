@@ -7,9 +7,11 @@
 # per section, written below by name: adding one fails this contract until its
 # name is added here on purpose, in a diff a reviewer reads, and a name left
 # here after its dependency went fails it too. A dependency comes from
-# crates.io with a version: never from git, another registry or a path, never
-# under another name, and no manifest patches or replaces a package: cygnus-core
-# is built on from crates.io, which carries no workspace's patches. A crate held
+# crates.io with a version: never from git, another registry or a path — but the
+# workspace's own crates, named by path and by version both, so that the manifest
+# still says what crates.io gives —, never under another name, and no manifest
+# patches or replaces a package: cygnus-core is built on from crates.io, which
+# carries no workspace's patches. A crate held
 # to the exact version that was checked keeps that pin. No random-number crate
 # is a dependency: every random byte comes from the randomness interface, whose
 # one shipped implementation is the operating system's generator (getrandom).
@@ -39,6 +41,14 @@ core_dependencies="
 core_build=""
 core_dev="tokio"
 
+# The closed lists of crates/cygnus-vpn/Cargo.toml.
+vpn_dependencies="cygnus-core thiserror"
+vpn_build=""
+vpn_dev=""
+
+# The workspace's own crates: the one path a manifest may name, and only beside a version.
+own="cygnus-core"
+
 # The workspace's own manifest declares no dependency.
 workspace_dependencies=""
 
@@ -49,12 +59,13 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 381 since feature 017,
+# The locked packages: today's count is the ceiling, raised only on purpose. 382 since feature 021,
+# whose one more package is the workspace's own cygnus-vpn. 381 since feature 017,
 # which took out the public table and its six crates (iroh-mainline-address-lookup, n0-mainline,
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=381
+ceiling=382
 
 # The transport's floors: the releases reviewed.
 floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"
@@ -71,7 +82,7 @@ check() {
 # Every offence of the manifest $1/$2 against the closed lists $3 (dependencies),
 # $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>.
 offences() {
-	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" '
+	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" -v own="$own" '
 		function listed(name, list) { return index(" " list " ", " " name " ") > 0 }
 		function report(rule) { print file ":" NR ":" rule }
 		BEGIN {
@@ -107,7 +118,7 @@ offences() {
 			else if (!listed(name, list)) report("unlisted")
 			seen[name] = 1
 			if (value ~ /(^|[{,[:space:]])(git|branch|rev|tag|registry)[[:space:]]*=/) report("source")
-			if (value ~ /(^|[{,[:space:]])path[[:space:]]*=/) report("path")
+			if (value ~ /(^|[{,[:space:]])path[[:space:]]*=/ && !(listed(name, own) && value ~ /(^|[{,[:space:]])version[[:space:]]*=/)) report("path")
 			if (value ~ /(^|[{,[:space:]])package[[:space:]]*=/) report("rename")
 			if (name in pin) {
 				version = value
@@ -143,10 +154,10 @@ lock_offences() {
 }
 
 # First the check itself.
-found="$(offences "$fixtures/good" Cargo.toml "quinn sntrup761 tokio" "" "tokio" | tr '\n' ' ')"
+found="$(offences "$fixtures/good" Cargo.toml "quinn sntrup761 tokio cygnus-core" "" "tokio" | tr '\n' ' ')"
 if [ -z "$found" ]; then check "the fixture good/ passes" ok; else check "the fixture good/ passes" "refused on: $found"; fi
 
-found="$(offences "$fixtures/bad" Cargo.toml "quinn sntrup761 tokio serde" "" "tokio" | tr '\n' ' ')"
+found="$(offences "$fixtures/bad" Cargo.toml "quinn sntrup761 tokio serde cygnus-core" "" "tokio" | tr '\n' ' ')"
 expected="$(tr '\n' ' ' <"$fixtures/bad.expect")"
 if [ "$found" = "$expected" ]; then
 	check "the fixture bad/ is refused on the lines and rules bad.expect lists" ok
@@ -158,6 +169,10 @@ fi
 manifest="crates/cygnus-core/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" "$found"; fi
+
+manifest="crates/cygnus-vpn/Cargo.toml"
+found="$( { offences "$repo" "$manifest" "$vpn_dependencies" "$vpn_build" "$vpn_dev"; stale "$repo" "$manifest" "$vpn_dependencies $vpn_build $vpn_dev"; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "every dependency of cygnus-vpn is on its closed list, from crates.io or the workspace's own by path and version" ok; else check "every dependency of cygnus-vpn is on its closed list, from crates.io or the workspace's own by path and version" "$found"; fi
 
 found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"
 if [ -z "$found" ]; then check "the workspace's manifest declares no dependency and patches nothing" ok; else check "the workspace's manifest declares no dependency and patches nothing" "$found"; fi

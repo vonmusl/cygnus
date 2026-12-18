@@ -36,7 +36,7 @@ use super::{At, Connection, Ended, Error, Event, Events, Places, Side, EVENTS};
 use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
-use crate::members::{Members, MAX_MEMBERS, MEMBERS_VERSION};
+use crate::members::{MemoryStore, Members, Store, MAX_MEMBERS, MEMBERS_VERSION};
 use crate::order::Ordering;
 use crate::random::SharedRandom;
 use crate::tls::{self, Credentials};
@@ -45,13 +45,13 @@ use crate::tls::{self, Credentials};
 const WAITING: usize = 64;
 
 /// What the endpoint and its tasks share.
-struct Shared {
+struct Shared<S: Store> {
     /// The admission of the application's peers.
     admission: Admission,
     /// The admission of the members' protocol's peers, when the endpoint serves it.
     served: Option<Admission>,
     /// The network's members' table.
-    members: Members,
+    members: Members<S>,
     /// The options.
     options: Options,
     /// The places of the ceiling.
@@ -62,19 +62,19 @@ struct Shared {
     events: broadcast::Sender<Event>,
 }
 
-impl Shared {
+impl<S: Store> Shared<S> {
     /// Publishes that `connection`, one of the application's, opened, and spawns the watch that
     /// publishes how it ends and the one that tells the policy every move of its path.
     fn opened(self: &Arc<Self>, connection: &Connection) {
         let peer = connection.peer().clone();
-        connection.live.link.judged.publish(self.events.clone(), peer.id());
+        connection.live.link.judged.publish(self.events.clone(), peer.public_key());
         tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events()));
         let _ = self.events.send(Event::Opened { peer: peer.clone(), remote: connection.remote() });
         let (shared, link) = (Arc::clone(self), Arc::clone(&connection.live.link));
         tokio::spawn(async move {
             let error = link.quic.closed().await;
             let ended: Ended = link.ended(&error);
-            let _ = shared.events.send(Event::Ended { id: peer.id(), ended });
+            let _ = shared.events.send(Event::Ended { key: peer.public_key(), ended });
         });
     }
 
@@ -138,7 +138,7 @@ struct Queues {
 
 /// Opens one connection that arrived, on its place, within the opening time — admitted for the protocol
 /// its handshake agreed —, and hands it to that protocol's queue in `queues` once admitted.
-async fn open_accepted(shared: Arc<Shared>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, queues: Queues) {
+async fn open_accepted<S: Store>(shared: Arc<Shared<S>>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, queues: Queues) {
     let options = &shared.options;
     let opening = async {
         let accepting = incoming.accept_with(Arc::clone(&shared.server)).map_err(|error| Error::Handshake { at, refusal: None, by_peer: false, reason: error.to_string() })?;
@@ -169,7 +169,7 @@ async fn open_accepted(shared: Arc<Shared>, at: At, incoming: iroh::endpoint::In
 /// Takes every connection that arrives on `iroh`: on a place of the ceiling, opened on a task of its
 /// own and handed on once admitted; with no place left, refused before its handshake, and the refusal
 /// published.
-async fn accept_all(iroh: iroh::Endpoint, shared: Arc<Shared>, queues: Queues) {
+async fn accept_all<S: Store>(iroh: iroh::Endpoint, shared: Arc<Shared<S>>, queues: Queues) {
     while let Some(incoming) = iroh.accept().await {
         let remote = match incoming.remote_addr() {
             IncomingAddr::Ip(remote) => Some(plain(remote)),
@@ -269,11 +269,11 @@ pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: b
 /// proves another key, then admission, all within the opening time; its messages are `message` bytes at
 /// most. With no locator it fails at once, before it takes a place or sends anything, and publishes
 /// nothing, since no peer was reached (FR-025). A refusal is published.
-async fn dial_with(iroh: &iroh::Endpoint, shared: &Arc<Shared>, key: PublicKey, locators: &[SocketAddr], admission: &Admission, message: usize) -> Result<Connection, Error> {
+async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, locators: &[SocketAddr], admission: &Admission, message: usize) -> Result<Connection, Error> {
     if locators.is_empty() {
         return Err(Error::NoLocator { key });
     }
-    let at = At { peer: Some(key.id()), remote: locators.first().copied().map(plain), side: Side::Dialing };
+    let at = At { peer: Some(key), remote: locators.first().copied().map(plain), side: Side::Dialing };
     let place = shared.places.take().ok_or(Error::Full { at, limit: shared.options.connections })?;
     let id = EndpointId::from_bytes(&key.to_bytes()).map_err(|error| Error::Dial { at, reason: error.to_string() })?;
     let address = locators.iter().fold(EndpointAddr::new(id), |address, locator| address.with_ip_addr(*locator));
@@ -303,7 +303,7 @@ async fn dial_with(iroh: &iroh::Endpoint, shared: &Arc<Shared>, key: PublicKey, 
 /// Signs the node's record in `members` at the transport's addresses, now and each time they change,
 /// until the endpoint is gone (spec 007, FR-011): the table signs anew only when the locators differ
 /// from those its last record names.
-async fn locate(mut addresses: impl Watcher<Value = EndpointAddr>, members: Members) {
+async fn locate<S: Store>(mut addresses: impl Watcher<Value = EndpointAddr>, members: Members<S>) {
     loop {
         let locators: Vec<SocketAddr> = addresses.get().ip_addrs().copied().collect();
         members.locate(&locators);
@@ -313,12 +313,13 @@ async fn locate(mut addresses: impl Watcher<Value = EndpointAddr>, members: Memb
     }
 }
 
-/// A node's endpoint: one UDP port, both ways.
-pub struct Endpoint {
+/// A node's endpoint: one UDP port, both ways; its members' table kept in the store `S` (spec 007,
+/// FR-021), [`MemoryStore`] unless the application plugs in its own.
+pub struct Endpoint<S: Store = MemoryStore> {
     /// The transport's endpoint.
     iroh: iroh::Endpoint,
     /// What the endpoint and its tasks share.
-    shared: Arc<Shared>,
+    shared: Arc<Shared<S>>,
     /// The application's connections accepted, admitted and not yet taken.
     waiting: AsyncMutex<mpsc::Receiver<Connection>>,
     /// The members' protocol's connections accepted, admitted and not yet taken.
@@ -329,10 +330,10 @@ pub struct Endpoint {
     locating: JoinHandle<()>,
 }
 
-impl std::fmt::Debug for Endpoint {
+impl<S: Store> std::fmt::Debug for Endpoint<S> {
     /// The node and where it listens.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Endpoint").field("id", &self.id()).field("local", &self.local()).finish_non_exhaustive()
+        f.debug_struct("Endpoint").field("key", &self.public_key()).field("local", &self.local()).finish_non_exhaustive()
     }
 }
 
@@ -341,28 +342,45 @@ impl Endpoint {
     /// unspecified IPv6 address —, proving `credentials`, asking to be admitted to the network of
     /// `options.network` — or the root its chain ends at —, admitting peers by `policy` — the
     /// revocations and the access rules by default (`crate::access`) —, drawing every TLS random byte
-    /// from `random`, its own records ordered by `ordering` (`crate::order`; spec 007, FR-020). Its
-    /// record is signed before it returns. Runs on the current tokio runtime.
+    /// from `random`, its own records ordered by `ordering` (`crate::order`; spec 007, FR-020), its
+    /// members' table in memory. Its record is signed before it returns. Runs on the current tokio
+    /// runtime.
     pub async fn bind(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom, ordering: Box<dyn Ordering>) -> Result<Endpoint, Error> {
+        Endpoint::bind_with(options, credentials, policy, random, ordering, MemoryStore::new()).await
+    }
+}
+
+impl<S: Store> Endpoint<S> {
+    /// An endpoint as [`Endpoint::bind`] binds one, its members' table kept in `store` (spec 007,
+    /// FR-021): every record `store` holds is judged again first — a signature or three each, on a
+    /// blocking thread, off the runtime's —, and each one refused is taken out of it
+    /// ([`Members::refused_at_start`]).
+    pub async fn bind_with(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom, ordering: Box<dyn Ordering>, store: S) -> Result<Endpoint<S>, Error> {
         options.validate()?;
         let address = options.listen;
+        let network = crate::config::Config::network(&options, &credentials);
+        let members = if store.is_empty() {
+            Members::new(network, credentials.clone(), Arc::clone(&policy), ordering, MAX_MEMBERS, store)
+        } else {
+            let (credentials, policy) = (credentials.clone(), Arc::clone(&policy));
+            tokio::task::spawn_blocking(move || Members::new(network, credentials, policy, ordering, MAX_MEMBERS, store))
+                .await
+                .map_err(|error| Error::Bind { address, reason: format!("judging the records its store held failed: {error}") })?
+        };
         let transport = transport(&options)?;
         let iroh = builder(&options, &credentials, &random)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
         let mut tokens = ValidationTokenConfig::default();
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(transport).set_validation_token_config(tokens).build());
-        let network = crate::config::Config::network(&options, &credentials);
         let own: Arc<[u8]> = admit::message(&network, credentials.chain()).into();
-        let members = Members::new(network, credentials.clone(), Arc::clone(&policy), options.prefix, ordering, MAX_MEMBERS);
         let served = options.members.then(|| Admission {
             policy: Arc::clone(&policy),
             alpn: options.members_alpn.clone(),
             versions: vec![MEMBERS_VERSION],
             own: Arc::clone(&own),
-            prefix: options.prefix,
             members: true,
         });
-        let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, prefix: options.prefix, members: false };
+        let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, members: false };
         let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));
         let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events });
@@ -377,11 +395,6 @@ impl Endpoint {
     /// The key of the node the endpoint proves.
     pub fn public_key(&self) -> PublicKey {
         PublicKey::from_bytes(*self.iroh.id().as_bytes())
-    }
-
-    /// The identifier of the node the endpoint proves.
-    pub fn id(&self) -> crate::identity::NodeId {
-        self.public_key().id()
     }
 
     /// The IP addresses and ports the endpoint is bound to.
@@ -401,7 +414,7 @@ impl Endpoint {
     }
 
     /// The network's members' table, which the endpoint keeps and signs the node's record in (spec 007).
-    pub fn members(&self) -> &Members {
+    pub fn members(&self) -> &Members<S> {
         &self.shared.members
     }
 
@@ -459,7 +472,7 @@ impl Endpoint {
     }
 }
 
-impl Drop for Endpoint {
+impl<S: Store> Drop for Endpoint<S> {
     /// The endpoint gone, its task stops and the transport closes, on the runtime when one is there to
     /// run it.
     fn drop(&mut self) {

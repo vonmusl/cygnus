@@ -54,20 +54,15 @@ async fn connect(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Conne
 }
 
 /// FR-001, FR-002, FR-009: two endpoints connect both ways on one port each, each seeing the other's
-/// proven key, identifier, group, and address and subnet under its own prefix — the default on one end,
-/// `02` on the other — under the default profile.
+/// proven key — its one name (spec 001, FR-014) —, network, group and chain, under the default profile.
 #[tokio::test(flavor = "multi_thread")]
 async fn two_endpoints_connect_both_ways() {
-    let yggdrasil = Prefix::new(0x02).unwrap();
     let a = endpoint("node-a").await;
-    let b = endpoint_with("node-b", Options { prefix: yggdrasil, ..options() }, Arc::new(lists())).await;
+    let b = endpoint("node-b").await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     assert_eq!(to_b.peer().public_key(), key("node-b"));
-    assert_eq!(to_b.peer().address(), key("node-b").id().address(Prefix::DEFAULT));
-    assert_eq!(to_b.peer().subnet(), key("node-b").id().subnet().network(Prefix::DEFAULT));
-    assert_eq!(from_a.peer().id(), key("node-a").id());
-    assert_eq!(from_a.peer().address(), key("node-a").id().address(yggdrasil));
-    assert_eq!(from_a.peer().subnet(), key("node-a").id().subnet().network(yggdrasil));
+    assert_eq!(from_a.peer().public_key(), key("node-a"));
+    assert_eq!((to_b.peer().network(), from_a.peer().network()), (key("root"), key("root")));
     assert_eq!(from_a.peer().group(), Some(&group("regular")));
     assert_eq!(from_a.peer().chain(), &chain("node-a"));
     let (to_a, _) = connect(&b, &a, "node-a").await;
@@ -82,7 +77,7 @@ async fn two_endpoints_connect_both_ways() {
 async fn a_dial_answered_by_another_key_fails() {
     let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
     let error = a.dial(key("node-c"), &at(&b)).await.unwrap_err();
-    assert!(matches!(error, Error::WrongPeer { asked, .. } if asked == key("node-c").id()), "{error}");
+    assert!(matches!(error, Error::WrongPeer { asked, .. } if asked == key("node-c")), "{error}");
 }
 
 /// FR-004: a peer whose chain fits no group is closed before the accepting application sees it, the
@@ -599,8 +594,7 @@ async fn members_find_and_dial_each_other_by_key_alone() {
             assert!(matches!(node.members().take(&record), Ok(Taken::Kept | Taken::Same)));
         }
     }
-    let address = key("node-b").id().address(Prefix::DEFAULT);
-    let found = last.members().lookup(address).unwrap();
+    let found = last.members().get(&key("node-b")).unwrap();
     assert_eq!(found.key(), key("node-b"));
     assert!(!found.locators().is_empty(), "the record names where node-b is reached");
     let accepting = &nodes[1];

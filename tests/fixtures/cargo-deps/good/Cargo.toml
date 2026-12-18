@@ -6,6 +6,7 @@ version = "0.1.0"
 [dependencies]
 quinn = { version = "0.11", default-features = false }
 sntrup761 = { version = "=0.4.0", default-features = false }
+cygnus-core = { path = "../cygnus-core", version = "0.1.0" }
 
 [dependencies.tokio]
 version = "1"

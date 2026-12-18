@@ -76,7 +76,7 @@ in code.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — cygnus's or the application's own — and the group number of cygnus's own hybrid, the network the endpoint asks to be admitted to — its root key —, which ways of being found it uses — its members' records, the peers it names —, whether to ask the router for a port mapping, the relays it is found at and those it may reach others through (`specs/013-relays`), the prefix octet of addresses), whether the endpoint serves the members' protocol (`specs/007-lookup`), the credentials (the identity key and its chain), the access rules, the whitelist and the blacklist — that an application can build in code and hand to cygnus.
+- **FR-001** `[pending]` — The system MUST declare its configuration as typed structures — the endpoint's options (listen address, application protocol, versions, limits, deadlines, the key exchanges and the cipher suites in order of preference, for the peers and apart for the transport's servers — cygnus's or the application's own — and the group number of cygnus's own hybrid, the network the endpoint asks to be admitted to — its root key —, which ways of being found it uses — its members' records, the peers it names —, whether to ask the router for a port mapping, the relays it is found at and those it may reach others through (`specs/013-relays`)), whether the endpoint serves the members' protocol (`specs/007-lookup`), the credentials (the identity key and its chain), the access rules, the whitelist and the blacklist — that an application can build in code and hand to cygnus.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/config/mod.rs`, `crates/cygnus-core/src/config/toml.rs`
   - **Test**: `crates/cygnus-core/src/config/tests.rs`
@@ -106,8 +106,7 @@ in code.
 - **Configuration**: the endpoint's options, the credentials, the access rules, the whitelist and the
   blacklist.
 - **Options**: the endpoint's address, protocol, versions, limits, deadlines and intervals, the
-  network it asks for, how it is found, its relays, the prefix octet of addresses, and whether it
-  serves the members' protocol.
+  network it asks for, how it is found, its relays, and whether it serves the members' protocol.
 
 ## Success Criteria *(mandatory)*
 

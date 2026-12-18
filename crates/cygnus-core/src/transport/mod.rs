@@ -24,7 +24,7 @@ mod stream;
 #[cfg(test)]
 mod tests;
 
-use std::net::{Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -41,7 +41,7 @@ pub use stream::{Receiver, Sender, Stream};
 
 use crate::admission::{GroupName, Hold, Path, Refused, Verdict};
 use crate::chain::Chain;
-use crate::identity::{NodeId, Prefix, PublicKey};
+use crate::identity::PublicKey;
 
 /// The code a connection is closed with when the application's handles are all gone without closing
 /// it: a normal end.
@@ -67,15 +67,12 @@ pub struct Peer {
     network: PublicKey,
     /// The group the policy admitted it in when it opened, if any.
     group: Option<GroupName>,
-    /// The octet the endpoint names addresses and subnets under.
-    prefix: Prefix,
 }
 
 impl Peer {
-    /// The peer that proved `key` and presented `chain`, admitted to `network` in `group`, named under
-    /// `prefix`.
-    pub(crate) fn new(key: PublicKey, chain: Chain, network: PublicKey, group: Option<GroupName>, prefix: Prefix) -> Peer {
-        Peer { key, chain, network, group, prefix }
+    /// The peer that proved `key` and presented `chain`, admitted to `network` in `group`.
+    pub(crate) fn new(key: PublicKey, chain: Chain, network: PublicKey, group: Option<GroupName>) -> Peer {
+        Peer { key, chain, network, group }
     }
 
     /// The chain it presented, its own link first; empty when its key is an authority.
@@ -86,21 +83,6 @@ impl Peer {
     /// The key its handshake proved.
     pub fn public_key(&self) -> PublicKey {
         self.key
-    }
-
-    /// Its identifier.
-    pub fn id(&self) -> NodeId {
-        self.public_key().id()
-    }
-
-    /// Its address under the endpoint's prefix (spec 001, FR-006).
-    pub fn address(&self) -> Ipv6Addr {
-        self.key.id().address(self.prefix)
-    }
-
-    /// The first address of its /64 subnet under the endpoint's prefix (spec 001, FR-010).
-    pub fn subnet(&self) -> Ipv6Addr {
-        self.key.id().subnet().network(self.prefix)
     }
 
     /// The network it was admitted to: the root key it asked for (FR-009).
@@ -148,15 +130,15 @@ pub enum Event {
     },
     /// A connection ended.
     Ended {
-        /// The peer it was with.
-        id: NodeId,
+        /// The key of the peer it was with.
+        key: PublicKey,
         /// How it ended.
         ended: Ended,
     },
     /// The admission policy moved a connected peer to another group, or out of every group.
     GroupChanged {
-        /// The peer.
-        id: NodeId,
+        /// The peer's key.
+        key: PublicKey,
         /// Its new group, if any.
         group: Option<GroupName>,
     },
@@ -205,8 +187,8 @@ pub(crate) struct Judged {
     revoked: Mutex<Option<Refused>>,
     /// The connection.
     quic: Quic,
-    /// Where the events go, and the peer's identifier.
-    events: Mutex<Option<(broadcast::Sender<Event>, NodeId)>>,
+    /// Where the events go, and the peer's key.
+    events: Mutex<Option<(broadcast::Sender<Event>, PublicKey)>>,
 }
 
 impl Judged {
@@ -221,8 +203,8 @@ impl Judged {
         match verdict {
             Verdict::Regrouped(group) => {
                 self.group.send_replace(group.clone());
-                if let Some((events, id)) = self.events.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
-                    let _ = events.send(Event::GroupChanged { id: *id, group });
+                if let Some((events, key)) = self.events.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+                    let _ = events.send(Event::GroupChanged { key: *key, group });
                 }
             }
             Verdict::Revoked(refused) => {
@@ -240,9 +222,9 @@ impl Judged {
         self.revoked.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// Sends the connection's group changes, from now on, to `events`, naming the peer `id`.
-    fn publish(&self, events: broadcast::Sender<Event>, id: NodeId) {
-        *self.events.lock().unwrap_or_else(PoisonError::into_inner) = Some((events, id));
+    /// Sends the connection's group changes, from now on, to `events`, naming the peer by its `key`.
+    fn publish(&self, events: broadcast::Sender<Event>, key: PublicKey) {
+        *self.events.lock().unwrap_or_else(PoisonError::into_inner) = Some((events, key));
     }
 }
 
@@ -425,7 +407,7 @@ pub struct Connection {
 impl std::fmt::Debug for Connection {
     /// The peer and where.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Connection").field("peer", &self.live.peer.id()).field("at", &self.live.link.at).finish()
+        f.debug_struct("Connection").field("peer", &self.live.peer.public_key()).field("at", &self.live.link.at).finish()
     }
 }
 

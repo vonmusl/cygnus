@@ -27,8 +27,10 @@ const PKCS8_V2_PUBLIC: [u8; 3] = [0x81, 0x21, 0x00];
 /// The length of an Ed25519 seed, and of a public key.
 const KEY: usize = 32;
 
-/// An Ed25519 public key: the 32 bytes a node is named by (RFC 8032 §5.1.5).
+/// An Ed25519 public key: the 32 bytes a node is named by, and its one name (RFC 8032 §5.1.5; spec 001,
+/// FR-014). It is those bytes in memory, ordered and hashed by them.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(transparent)]
 pub struct PublicKey(pub(crate) [u8; KEY]);
 
 impl PublicKey {
@@ -37,13 +39,10 @@ impl PublicKey {
         PublicKey(bytes)
     }
 
-    /// Why cygnus refuses the key, when it does (spec 001, FR-013; spec 002, FR-001): a key whose first
-    /// 128 bits are all zero names no node; one that is not a point Ed25519 accepts, or is of small
-    /// order, can carry no signature of worth. The first is checked first: it needs no arithmetic.
+    /// Why cygnus refuses the key, when it does (spec 002, FR-001): one that is not a point Ed25519
+    /// accepts, or is of small order, can carry no signature of worth. No key is refused for what an
+    /// application might derive from it.
     pub(crate) fn refusal(&self) -> Option<&'static str> {
-        if self.0[..16].iter().all(|byte| *byte == 0) {
-            return Some("its first 128 bits are zero, so it names no node");
-        }
         match VerifyingKey::from_bytes(&self.0) {
             Err(_) => Some("it is not a point Ed25519 accepts"),
             Ok(key) if key.is_weak() => Some("it is a point of small order"),
@@ -73,10 +72,29 @@ impl PublicKey {
         self.0
     }
 
+    /// The key's 32 bytes, lent.
+    pub fn as_bytes(&self) -> &[u8; KEY] {
+        &self.0
+    }
+
     /// Whether `signature` is this key's Ed25519 signature of `message`, checked strictly (RFC 8032
     /// §5.1.7): a key of small order or a signature that is not canonical never verifies.
     pub(crate) fn verifies(&self, message: &[u8], signature: &[u8; 64]) -> bool {
         VerifyingKey::from_bytes(&self.0).is_ok_and(|key| key.verify_strict(message, &Signature::from_bytes(signature)).is_ok())
+    }
+}
+
+impl From<[u8; KEY]> for PublicKey {
+    /// The key of its 32 bytes, as [`PublicKey::from_bytes`].
+    fn from(bytes: [u8; KEY]) -> PublicKey {
+        PublicKey(bytes)
+    }
+}
+
+impl From<PublicKey> for [u8; KEY] {
+    /// The key's 32 bytes.
+    fn from(key: PublicKey) -> [u8; KEY] {
+        key.0
     }
 }
 
@@ -185,7 +203,7 @@ impl fmt::Debug for IdentityKey {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The seed of RFC 8032 §7.1, test 1, and its public key.
@@ -197,6 +215,19 @@ mod tests {
         0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3,
         0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
     ];
+
+    /// A point Ed25519 accepts, not of small order, whose first 128 bits are zero.
+    pub(crate) fn zero_half() -> [u8; 32] {
+        (1u8..=255)
+            .map(|byte| {
+                let mut key = [0u8; 32];
+                key[16..].fill(byte);
+                key[31] &= 0x7f;
+                key
+            })
+            .find(|key| VerifyingKey::from_bytes(key).is_ok_and(|point| !point.is_weak()))
+            .unwrap()
+    }
 
     /// The PKCS #8 version 1 DER of `SEED`.
     fn v1() -> Vec<u8> {
@@ -241,15 +272,18 @@ mod tests {
         assert_eq!(IdentityKey::from_pkcs8_pem(pem).unwrap().public_key().to_bytes(), PUBLIC);
     }
 
-    /// Spec 001 FR-013, spec 002 FR-001: as text, a key whose first 128 bits are zero, one of small
-    /// order and one that is no point are refused, each with its reason; the RFC 8032 key reads.
+    /// Spec 002 FR-001: as text, a key of small order and one that is no point are refused, each with
+    /// its reason; the RFC 8032 key reads, and so does a key whose first 128 bits are zero, which
+    /// `cygnus-core` takes like any other (spec 001, FR-014).
     #[test]
     fn public_keys_cygnus_refuses_are_refused_as_text() {
         let reason = |text: &str| match PublicKey::from_text(text) {
             Err(Error::Text { reason, .. }) => reason,
             other => panic!("{other:?}"),
         };
-        assert_eq!(reason(&format!("{}{}", "00".repeat(16), "11".repeat(16))), "its first 128 bits are zero, so it names no node");
+        let zeros = zero_half();
+        let text: String = zeros.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(PublicKey::from_text(&text).unwrap().as_bytes(), &zeros);
         assert_eq!(reason(&format!("01{}", "00".repeat(31))), "it is a point of small order");
         let no_point = (2u8..=255).find(|y| VerifyingKey::from_bytes(&[[*y].as_slice(), &[0u8; 31]].concat().try_into().unwrap()).is_err()).unwrap();
         assert_eq!(reason(&format!("{no_point:02x}{}", "00".repeat(31))), "it is not a point Ed25519 accepts");
@@ -263,6 +297,17 @@ mod tests {
     fn the_signing_key_is_wiped_on_drop() {
         fn wiped_on_drop<T: zeroize::ZeroizeOnDrop>() {}
         wiped_on_drop::<SigningKey>();
+    }
+
+    /// FR-014: a public key is its 32 bytes in memory, and converts to and from them.
+    #[test]
+    fn a_public_key_is_its_bytes() {
+        assert_eq!(core::mem::size_of::<PublicKey>(), 32);
+        assert_eq!(core::mem::align_of::<PublicKey>(), 1);
+        let key = PublicKey::from(PUBLIC);
+        assert_eq!(key.as_bytes(), &PUBLIC);
+        assert_eq!(<[u8; 32]>::from(key), PUBLIC);
+        assert_eq!(key.to_string(), PUBLIC.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
     }
 
     /// FR-004: debug formatting shows the public half and no byte of the seed.

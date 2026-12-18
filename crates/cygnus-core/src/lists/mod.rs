@@ -141,7 +141,7 @@ pub enum Refused {
     NoGroup,
     /// A key of its path is on the blacklist: `above` signatures above its own key — 0 for its own
     /// key —, on the path that fit `group`.
-    #[error("the key of node {}, {above} signature(s) above its own key on its path in {group}, is on the blacklist", key.id())]
+    #[error("the key of node {}, {above} signature(s) above its own key on its path in {group}, is on the blacklist", key)]
     Blocked {
         /// The group its chain fit.
         group: GroupName,

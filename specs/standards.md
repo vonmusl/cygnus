@@ -73,7 +73,7 @@
 | `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
 | `RFC-4648` | RFC 4648 — *The Base16, Base32, and Base64 Data Encodings* | 2006 | The base64 of a chain's text armour | free (IETF) | `RFC-4648.txt` |
 | `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM text of an identity's private key, and the lines of a chain's text armour | free (IETF) | `RFC-7468.txt` |
-| `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID a public key gives, and its `urn:uuid:` form | free (IETF) | `RFC-9562.txt` |
+| `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID `cygnus-vpn` gives a public key, and its `urn:uuid:` form | free (IETF) | `RFC-9562.txt` |
 | `RFC-9052` | RFC 9052 — *CBOR Object Signing and Encryption (COSE): Structures and Process* | 2022 | The envelope of a chain's link, of a revocation list and of a member's record: the COSE_Sign1 message, its headers and the bytes its signature covers | free (IETF) | `RFC-9052.txt` |
 | `RFC-9053` | RFC 9053 — *CBOR Object Signing and Encryption (COSE): Initial Algorithms* | 2022 | EdDSA with Ed25519 in COSE, and the key type and curve of an Ed25519 COSE key | free (IETF) | `RFC-9053.txt` |
 | `RFC-8392` | RFC 8392 — *CBOR Web Token (CWT)* | 2018 | The claims of a link and of a revocation list: a link's identifier, the private claims named by text | free (IETF) | `RFC-8392.txt` |

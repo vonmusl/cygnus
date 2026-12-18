@@ -37,7 +37,6 @@ fn the_defaults_are_the_recommended_ones() {
     assert_eq!((options.connections, options.streams), (64, 16));
     assert_eq!((options.opening, options.idle), (Duration::from_secs(10), Duration::from_secs(30)));
     assert!(!options.port_mapping);
-    assert_eq!(options.prefix, Prefix::DEFAULT);
     assert!(!options.members, "the members' protocol is off unless turned on");
     assert_eq!(options.members_alpn, b"cygnus-members");
     assert_eq!(options.found, Found { records: true, peers: Vec::new() });
@@ -66,7 +65,7 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nprefix = 0x02\nmembers = true\nmembers-alpn = \"mine-members\"\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
     let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n{found}", key("node-b")))).unwrap();
     let expected = Options {
@@ -83,14 +82,13 @@ fn the_toml_form_gives_the_same_configuration() {
         opening: Duration::from_secs(5),
         idle: Duration::from_secs(20),
         port_mapping: true,
-        prefix: Prefix::new(0x02).unwrap(),
         network: None,
         members: true,
         members_alpn: b"mine-members".to_vec(),
         found: Found { records: false, peers: vec![Named { key: key("node-c"), locators: vec!["192.0.2.7:7523".parse().unwrap(), "[2001:db8::7]:7523".parse().unwrap()] }] },
     };
     assert_eq!(config.options, expected);
-    assert_eq!(config.credentials.id(), crate::tls::tests::credentials("node-a").id());
+    assert_eq!(config.credentials.public_key(), crate::tls::tests::credentials("node-a").public_key());
     assert_eq!(config.whitelist.groups().len(), 1);
     assert_eq!(config.whitelist.groups()[0].name().as_str(), "staff");
     assert!(config.access.blacklist().contains(&key("node-b")));
@@ -104,17 +102,15 @@ fn a_minimal_toml_takes_the_defaults() {
     assert_eq!(config.options, Options::default());
 }
 
-/// FR-002, FR-004 (spec 001, FR-012): a prefix whose range has a meaning is refused at its path,
-/// naming the range.
+/// FR-001, FR-004 (spec 001, FR-014): the options hold no prefix of addresses — `cygnus-core` maps no
+/// key to an address —, so a `prefix` under `[endpoint]` is refused, as every key the text does not know
+/// is.
 #[cfg(feature = "toml")]
 #[test]
-fn a_prefix_with_a_meaning_is_refused() {
-    match Config::from_toml(&toml_with("[endpoint]\nprefix = 0xFF\n", "")) {
-        Err(Error::Invalid { path, value, reason }) => {
-            assert_eq!((path, value.as_str()), ("endpoint.prefix", "0xff"));
-            assert!(reason.contains("multicast"), "{reason}");
-        }
-        other => panic!("{other:?}"),
+fn a_prefix_is_no_option() {
+    match Config::from_toml(&toml_with("[endpoint]\nprefix = 0xFD\n", "")) {
+        Err(error) => assert!(error.to_string().contains("prefix"), "{error}"),
+        Ok(_) => panic!("a prefix was read"),
     }
 }
 

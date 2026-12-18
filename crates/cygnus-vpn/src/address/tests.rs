@@ -1,4 +1,6 @@
-//! Tests of the names of a node (spec 001, FR-005 to FR-013; SC-001, SC-004, SC-005).
+//! Tests of the IPv6 names of a key (spec 014, FR-028 to FR-034; SC-008, SC-009, SC-010).
+
+use alloc::vec;
 
 use super::*;
 
@@ -59,10 +61,10 @@ fn key_with(count: usize, next: &mut impl FnMut() -> u64) -> PublicKey {
         key[place / 8] &= !(0x80 >> (place % 8));
     }
     key[count / 8] |= 0x80 >> (count % 8);
-    PublicKey(key)
+    PublicKey::from_bytes(key)
 }
 
-/// The identifier as FR-005 words it, read bit by bit: a zero bit; the count of the key's leading zero
+/// The identifier as FR-028 words it, read bit by bit: a zero bit; the count of the key's leading zero
 /// bits, at most 127, in seven bits; then the 112 bits after the bit that ends the count, inverted.
 fn worded(key: &[u8; 32]) -> [u8; 15] {
     let count = (0..256).take_while(|place| bit(key, *place) == 0).count().min(127);
@@ -78,16 +80,16 @@ fn worded(key: &[u8; 32]) -> [u8; 15] {
 
 /// The key with the bit at `place` flipped.
 fn flipped(key: &PublicKey, place: usize) -> PublicKey {
-    let mut bytes = key.0;
+    let mut bytes = key.to_bytes();
     bytes[place / 8] ^= 0x80 >> (place % 8);
-    PublicKey(bytes)
+    PublicKey::from_bytes(bytes)
 }
 
-/// SC-004, FR-005, FR-006, FR-010, FR-011: Yggdrasil's test key gives Yggdrasil's address and subnet
+/// SC-009, FR-028, FR-029, FR-032, FR-033: Yggdrasil's test key gives Yggdrasil's address and subnet
 /// under the octet mapping, and Yggdrasil's partial keys agree with cygnus's in every bit cygnus knows.
 #[test]
 fn yggdrasil_s_vectors_hold() {
-    let id = PublicKey(YGGDRASIL_KEY).id();
+    let id = NodeId::of(&PublicKey::from_bytes(YGGDRASIL_KEY));
     let mut address = YGGDRASIL_ADDRESS;
     address[0] = 0xfd;
     assert_eq!(id.address(Prefix::DEFAULT).octets(), address);
@@ -112,29 +114,29 @@ fn yggdrasil_s_vectors_hold() {
     }
 }
 
-/// FR-005: the derivation gives, for many keys and every count, what the requirement's words give.
+/// FR-028: the derivation gives, for many keys and every count, what the requirement's words give.
 #[test]
 fn the_derivation_is_the_worded_rule() {
     let mut next = stream(5);
     for _ in 0..10_000 {
-        let key = PublicKey(bytes(&mut next));
-        assert_eq!(key.id().to_bytes(), worded(&key.0), "{key:?}");
+        let key = PublicKey::from_bytes(bytes(&mut next));
+        assert_eq!(NodeId::of(&key).to_bytes(), worded(key.as_bytes()), "{key:?}");
     }
     for count in 0..256 {
         let key = key_with(count, &mut next);
-        assert_eq!(key.id().to_bytes(), worded(&key.0), "{key:?}");
+        assert_eq!(NodeId::of(&key).to_bytes(), worded(key.as_bytes()), "{key:?}");
     }
-    assert_eq!(PublicKey([0u8; 32]).id().to_bytes(), worded(&[0u8; 32]));
+    assert_eq!(NodeId::of(&PublicKey::from_bytes([0u8; 32])).to_bytes(), worded(&[0u8; 32]));
 }
 
-/// SC-005, FR-005, FR-011: for every count from 0 to 127, the identifier holds it, and the partial keys
+/// SC-010, FR-028, FR-033: for every count from 0 to 127, the identifier holds it, and the partial keys
 /// of the identifier and the subnet match the key, knowing the count and 113 or 49 bits more.
 #[test]
 fn every_count_is_carried() {
     let mut next = stream(7);
     for count in 0..=127 {
         let key = key_with(count, &mut next);
-        let id = key.id();
+        let id = NodeId::of(&key);
         assert_eq!(usize::from(id.to_bytes()[0]), count);
         assert!(id.partial_key().matches(&key));
         assert!(id.subnet().partial_key().matches(&key));
@@ -143,29 +145,29 @@ fn every_count_is_carried() {
     }
 }
 
-/// Edge case, FR-005: a key with 128 leading zero bits or more is named with the count 127 and the bits
+/// Edge case, FR-028: a key with 128 leading zero bits or more is named with the count 127 and the bits
 /// after its 128th, and its partial key never matches it.
 #[test]
 fn a_key_that_names_no_node_is_still_named() {
     let mut next = stream(9);
     for count in [128, 129, 200, 255] {
         let key = key_with(count, &mut next);
-        let id = key.id();
+        let id = NodeId::of(&key);
         assert_eq!(id.to_bytes()[0], 127);
-        assert_eq!(id.to_bytes(), worded(&key.0));
+        assert_eq!(id.to_bytes(), worded(key.as_bytes()));
         assert!(!id.partial_key().matches(&key));
         assert!(!id.subnet().partial_key().matches(&key));
     }
 }
 
-/// FR-011: a key matches its partial key, still matches with a bit after the known ones flipped, and
+/// FR-033: a key matches its partial key, still matches with a bit after the known ones flipped, and
 /// stops matching with any known bit flipped.
 #[test]
 fn a_partial_key_tells_keys_apart_by_their_known_bits() {
     let mut next = stream(11);
     for _ in 0..200 {
-        let key = PublicKey(bytes(&mut next));
-        for partial in [key.id().partial_key(), key.id().subnet().partial_key()] {
+        let key = PublicKey::from_bytes(bytes(&mut next));
+        for partial in [NodeId::of(&key).partial_key(), NodeId::of(&key).subnet().partial_key()] {
             let known = usize::from(partial.known());
             assert!(partial.matches(&key));
             for place in [0, known / 2, known - 1] {
@@ -178,7 +180,7 @@ fn a_partial_key_tells_keys_apart_by_their_known_bits() {
     }
 }
 
-/// SC-001, FR-006 to FR-011: for a hundred thousand keys, under the default octet and under `02`, the
+/// SC-008, FR-029 to FR-033: for a hundred thousand keys, under the default octet and under `02`, the
 /// identifier comes back from its address, its UUID and their texts; the subnet from its first address
 /// and its text; and both partial keys match the key.
 #[test]
@@ -186,8 +188,8 @@ fn every_form_converts_back_without_loss() {
     let yggdrasil = Prefix::new(0x02).unwrap();
     let mut next = stream(13);
     for _ in 0..100_000 {
-        let key = PublicKey(bytes(&mut next));
-        let id = key.id();
+        let key = PublicKey::from_bytes(bytes(&mut next));
+        let id = NodeId::of(&key);
         let subnet = id.subnet();
         for prefix in [Prefix::DEFAULT, yggdrasil] {
             assert_eq!(NodeId::from_address(id.address(prefix), prefix).unwrap(), id);
@@ -204,7 +206,7 @@ fn every_form_converts_back_without_loss() {
     }
 }
 
-/// FR-012: the default is `fd`; an octet whose range has a meaning is refused, naming the range; the
+/// FR-034, FR-035: the default is `fd`; an octet whose range has a meaning is refused, naming the range; the
 /// others are taken.
 #[test]
 fn the_prefix_refuses_ranges_with_a_meaning() {
@@ -220,7 +222,7 @@ fn the_prefix_refuses_ranges_with_a_meaning() {
     assert!(message.contains("0xff") && message.contains("multicast"), "{message}");
 }
 
-/// FR-006, FR-010: an address under another octet names no node and lies in no subnet; one in the
+/// FR-029, FR-032, FR-035: an address under another octet names no node and lies in no subnet; one in the
 /// subnets' half names no node; one in the nodes' half lies in no subnet.
 #[test]
 fn addresses_outside_their_half_are_refused() {
@@ -234,18 +236,18 @@ fn addresses_outside_their_half_are_refused() {
     assert!(subnet("fd80::1").is_ok());
 }
 
-/// FR-007, FR-008: bits whose first is set are a subnet's, and are refused as an identifier's bytes,
+/// FR-030, FR-031: bits whose first is set are a subnet's, and are refused as an identifier's bytes,
 /// text and UUID.
 #[test]
 fn a_node_name_with_its_first_bit_set_is_refused() {
     assert!(matches!(NodeId::from_bytes([0x80; 15]), Err(Error::NotNodeId { .. })));
     assert!(matches!(format!("8{}", "0".repeat(29)).parse::<NodeId>(), Err(Error::Text { .. })));
-    let mut uuid = PublicKey(YGGDRASIL_KEY).id().uuid();
+    let mut uuid = NodeId::of(&PublicKey::from_bytes(YGGDRASIL_KEY)).uuid();
     uuid[0] |= 0x80;
     assert!(matches!(NodeId::from_uuid(uuid), Err(Error::NotCygnusUuid { reason: SUBNET_BITS })));
 }
 
-/// FR-008: a subnet's text is its first address and `/64`, nothing else.
+/// FR-031: a subnet's text is its first address and `/64`, nothing else.
 #[test]
 fn a_subnet_s_text_is_its_first_address_and_64() {
     for text in ["fd80::", "fd80::/48", "fd80::1/64", "fd80::/sixty-four", "not an address/64", "fd00::/64"] {
@@ -254,22 +256,22 @@ fn a_subnet_s_text_is_its_first_address_and_64() {
     assert!(Subnet::from_text("fd80:848a:604f:bb7e::/64", Prefix::DEFAULT).is_ok());
 }
 
-/// FR-007: the UUID is version 8, RFC 9562 variant, with the two spare bits at zero.
+/// FR-030: the UUID is version 8, RFC 9562 variant, with the two spare bits at zero.
 #[test]
 fn the_uuid_has_the_fixed_bits() {
     let mut next = stream(17);
     for _ in 0..1000 {
-        let uuid = PublicKey(bytes(&mut next)).id().uuid();
+        let uuid = NodeId::of(&PublicKey::from_bytes(bytes(&mut next))).uuid();
         assert_eq!(uuid[6] >> 4, 0x8);
         assert_eq!(uuid[8] >> 6, 0b10);
         assert_eq!(uuid[15] & 0b11, 0);
     }
 }
 
-/// FR-007: a UUID of another version, variant, or with spare bits set, is refused.
+/// FR-030, FR-035: a UUID of another version, variant, or with spare bits set, is refused.
 #[test]
 fn foreign_uuids_are_refused() {
-    let good = PublicKey(YGGDRASIL_KEY).id().uuid();
+    let good = NodeId::of(&PublicKey::from_bytes(YGGDRASIL_KEY)).uuid();
     let mut v4 = good;
     v4[6] = (v4[6] & 0x0f) | 0x40;
     assert!(matches!(NodeId::from_uuid(v4), Err(Error::NotCygnusUuid { .. })));
@@ -281,10 +283,10 @@ fn foreign_uuids_are_refused() {
     assert!(matches!(NodeId::from_uuid(spare), Err(Error::NotCygnusUuid { .. })));
 }
 
-/// FR-008: the text forms are 30 hex digits, and the hyphenated UUID.
+/// FR-031: the text forms are 30 hex digits, and the hyphenated UUID.
 #[test]
 fn the_text_forms() {
-    let id = PublicKey(YGGDRASIL_KEY).id();
+    let id = NodeId::of(&PublicKey::from_bytes(YGGDRASIL_KEY));
     assert_eq!(id.to_string(), "00848a604fbb7e438465db8db66895");
     let text = id.uuid_text();
     assert_eq!(text.len(), 36);

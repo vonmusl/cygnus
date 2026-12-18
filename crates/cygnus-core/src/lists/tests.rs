@@ -85,7 +85,7 @@ fn changes_judge_open_connections_again() {
     let verdicts = verdicts.lock().unwrap();
     assert_eq!(verdicts.len(), 2, "regrouped once, revoked once, and never readmitted: {verdicts:?}");
     assert_eq!(verdicts[0], Verdict::Regrouped(Some(group("seven"))));
-    assert!(matches!(&verdicts[1], Verdict::Revoked(refused) if refused.code() == BLOCKED && refused.reason().contains(&key("anchor").id().to_string())));
+    assert!(matches!(&verdicts[1], Verdict::Revoked(refused) if refused.code() == BLOCKED && refused.reason().contains(&key("anchor").to_string())));
 }
 
 /// FR-003: a connection whose hold is dropped is judged no more.
@@ -105,7 +105,7 @@ fn a_dropped_connection_is_judged_no_more() {
 fn a_refusal_names_the_blocked_node() {
     let blocked = key("node-a");
     let text = admit(&lists(Blacklist::new([blocked], [])), "node-a").unwrap_err().to_string();
-    assert!(text.contains(&blocked.id().to_string()), "{text}");
+    assert!(text.contains(&blocked.to_string()), "{text}");
 }
 
 /// FR-006: the lists are an admission policy, judging every version alike, refusing with code 1 a chain

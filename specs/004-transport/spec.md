@@ -18,8 +18,8 @@ application gives, however it found them. It tells where it is to its own networ
 it publishes nothing in a public table, looks no one up in one, and announces nothing on the local
 network.
 
-**In scope**: the endpoint; dialing by key; finding a peer's addresses — given with the dial, or held
-in its network's table (`specs/007-lookup`) — and publishing them in no public table and on no local
+**In scope**: the endpoint; dialing by key; finding where a peer is reached — its locators, given with
+the dial, or held in its network's table (`specs/007-lookup`) — and publishing them in no public table and on no local
 network; asking the local router to open a port, when turned
 on; contacting nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an
 instance may choose, and the interfaces of an application's own; credentials; admission right after
@@ -29,7 +29,8 @@ randomness of the handshake; how a connection ends; what the application sees of
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
 revocations and the access rules (`specs/003-membership`); the options' form
-(`specs/005-configuration`); finding a node's key from its address (`specs/007-lookup`); finding peers
+(`specs/005-configuration`); every name of a node but its key — the IPv6 address and the names
+`cygnus-vpn` derives from a key, and finding a key from an address (`specs/014-vpn`) —; finding peers
 on the local network, which the application does above cygnus and hands to the dial as locators —
 `cygnus-vpn` with egregora's sealed beacon (`specs/014-vpn`); relays and
 the NAT traversal they coordinate (`specs/013-relays`); carrying traffic between two other nodes,
@@ -72,7 +73,7 @@ both connections open, each end seeing the other's proven identity.
 **Acceptance Scenarios**:
 
 1. **Given** two endpoints with chains to a common root, **When** one dials the other by key, **Then**
-   both get a connection with the other's proven key, identifier and address
+   both get a connection with the other's proven key
 2. **Given** a dial to a key, **When** the node at the address proves another key, **Then** the
    handshake ends and no connection exists
 
@@ -219,11 +220,11 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §2.2 · [RFC-9325] §4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-007** `[implemented]` — The system MUST let the dialing end name the node it wants by its public key — its identifier and address following from it —, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
+- **FR-007** `[implemented]` — The system MUST let the dialing end name the node it wants by its public key alone, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/error.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, its identifier, its address and subnet under the endpoint's prefix (`specs/001-keys-and-identity`), the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
@@ -315,12 +316,12 @@ timeout and see the connection end as silent.
 ### Key Entities
 
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
-- **Locator**: the IP address and port a peer is reached at — always both; distinct from the peer's
-  cygnus address, under the endpoint's prefix, which names it (`specs/001-keys-and-identity`).
+- **Locator**: the IP address and port a peer is reached at — always both; never a name of the peer,
+  which its key alone is (`specs/001-keys-and-identity`).
 - **Network**: what a peer asks to be admitted to, named by the network's root key.
 - **Connection**: a proven and admitted peer, an agreed version, streams and datagrams, until it ends.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
-- **Proven peer**: chain, key, identifier, address and group.
+- **Proven peer**: chain, key, network and group.
 - **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
   cygnus's default, those the application chose, or the application's own; the signature scheme is always
   Ed25519.

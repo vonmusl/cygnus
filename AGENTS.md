@@ -36,12 +36,13 @@ It runs the Spec Kit CLI one-off, at the version pinned in `specs/agent-setup.sh
 
 ## What this repository is
 
-**cygnus** is a peer-to-peer VPN and the transfer layer under it, built on iroh and inspired by Yggdrasil. It is a Cargo workspace of two crates:
+**cygnus** is a peer-to-peer VPN and the transfer layer under it, built on iroh and inspired by Yggdrasil. It is a Cargo workspace of three crates:
 
 | Crate | What it is |
 |---|---|
-| `cygnus-core` | The library: identity (a key, and the names Yggdrasil's derivation gives it: a 120-bit identifier, an address under a prefix octet — `fd00::/8` by default —, a /64 subnet and a UUID), chains of links validated against an authority — COSE links with roles and groups, as spec 002 asks —, admission as a policy the application plugs in — the revocations and allow-only access rules its default (spec 003) —, the transport — iroh's protocol, QUIC with mutual TLS 1.3 and raw public keys, the key exchanges and cipher suites the application ranks or plugs in, X25519MLKEM768 and ChaCha20-Poly1305 first by default, contacting nothing the configuration does not name —, the members' signed records, from which a node finds a key from its address (spec 007), and relays the network's owner runs (spec 013). It persists nothing, makes no key and signs no link (constitution, Principle I). |
-| `cygnus-vpn` | An application on `cygnus-core`, built as the binary `cygnus`: its configuration files and the tools that check and explain them, the tunnel device, the routing of packets between cygnus addresses and peers (spec 014). |
+| `cygnus-core` | The library: identity (an Ed25519 key, carried as its 32 bytes — the only name `cygnus-core` gives a node: it maps no key to an address, constitution Principle VII), chains of links validated against an authority — COSE links with roles and groups, as spec 002 asks —, admission as a policy the application plugs in — the revocations and allow-only access rules its default (spec 003) —, the transport — iroh's protocol, QUIC with mutual TLS 1.3 and raw public keys, the key exchanges and cipher suites the application ranks or plugs in, X25519MLKEM768 and ChaCha20-Poly1305 first by default, contacting nothing the configuration does not name —, the members' signed records, kept in a table the application may plug in, from which a node finds a member by its key (spec 007), and a peer's use of the relays the network's owner runs (spec 013). It holds only what a peer does and what peers and relays share; it persists nothing, makes no key and signs no link (constitution, Principle I). |
+| `cygnus-relay` | The relay daemon a network's owner runs — an application on `cygnus-core`, egregora and merkv, speaking of keys alone, never of addresses, and configured by its owner, so that one relay serves `cygnus-vpn` and any other application on the three blocks: it proves its key to its clients, takes their chains, carries between two clients only what its rules allow, judges them again when the rules or the revocations change, and bounds each key (spec 013). Every line of relay code lives here, never in `cygnus-core`. Built with the relays work. |
+| `cygnus-vpn` | An application on `cygnus-core`, egregora and merkv, built as the binary `cygnus`: the IPv6 names of a key — Yggdrasil's derivation: a 120-bit identifier, an address under a prefix octet (`fd00::/8` by default), a /64 subnet and a UUID — and the lookup from an address to a key; its configuration files and the tools that check and explain them, the tunnel device, the routing of packets between cygnus addresses and peers, the members' table as a merkv collection (spec 014). |
 
 The domains, one specification each, are under `specs/`; `README.md` is the introduction; `docs/` has one document per module — the how and the why — and `docs/organization.md` maps every folder and file and holds the rules that cross modules.
 
@@ -77,7 +78,7 @@ mise run agent-setup -- <agent>
 
 **Before every commit that touches code: `mise run test`, `mise run lint` and `mise run clippy`.**
 
-The native suites never run on the host: `tests/native.sh` runs them in the build image (`image/Containerfile`, built on first use), fetches the dependencies once into `.build/test/cargo`, and runs the suites with **no network**, with **throwaway keys and roots**, keeping the build output in `.build/test/target`. `.build/` is ignored by git.
+The native suites never run on the host: `tests/native.sh` runs them in the build image (`image/Containerfile`, built on first use), fetches the dependencies once into `.build/test/cargo`, and runs the suites with **no network**, with **throwaway keys and roots**, keeping the build output in `.build/test/target`. `.build/` is ignored by git. A test that times what a success criterion bounds is marked `#[ignore]` and runs alone, after the others, with nothing beside it: run in parallel, it would measure their load.
 
 ---
 

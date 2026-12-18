@@ -1,9 +1,15 @@
-//! # The members' table, kept (spec 007, FR-001, FR-009 to FR-018, FR-020).
+//! # The members' table, kept (spec 007, FR-001, FR-009 to FR-018, FR-020, FR-021).
 //!
 //! Every member of a network signs a **record** about itself ([`crate::record`]); a **replication** the
 //! application plugs in carries the records between members; this module keeps the node's **table** of
-//! them, from which a lookup by address, by subnet or by key is a read with no message sent.
+//! them, from which a lookup by key is a read with no message sent.
 //!
+//! - **In a store** (FR-021): the table keeps its records in a [`Store`] — [`MemoryStore`] by default,
+//!   or one the application plugs in when it is built ([`crate::transport::Endpoint::bind_with`]). The
+//!   table judges, bounds and follows; the store keeps each record once. A lookup reads only a record the
+//!   table follows, at the order it judged. Every record the store holds when the node starts is judged
+//!   again, as one the replication brings; a refused one is taken out, and the application told
+//!   ([`Members::refused_at_start`]).
 //! - **Judged before kept** (FR-016): a record is taken only when it is for the node's network, newer
 //!   than the one held of its key, its chain reaches the network's root with its key as leaf, its
 //!   signature verifies, and the node's admission policy admits its key as a candidate of the members'
@@ -24,27 +30,26 @@
 //! called with it held, and a policy's holds are dropped after it is released, so that the policy's lock
 //! and the table's are always taken in that order (research R7).
 
-pub(crate) mod table;
+mod store;
 #[cfg(test)]
 pub(crate) mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::net::{Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::{broadcast, watch};
 
 use crate::admission::{self, Admission, Candidate, Hold, OnVerdict, Path, Purpose, Side, Verdict};
 use crate::chain::{self, MAX_CHAIN};
-use crate::identity::{NodeId, Prefix, PublicKey};
+use crate::identity::PublicKey;
 use crate::order::{Order, Ordering};
 use crate::record::{self, Fields, Record, Unverified};
 use crate::tls::Credentials;
-use table::{Found, Table, Unput};
 
 pub use record::{Malformed, MAX_LOCATORS, MAX_RECORD};
-pub use table::MAX_MEMBERS;
+pub use store::{MemoryStore, Store, MAX_MEMBERS};
 
 /// The version of the members' protocol cygnus speaks.
 pub const MEMBERS_VERSION: u16 = 1;
@@ -60,6 +65,8 @@ pub enum Operation {
     Take,
     /// Judging a record for the replication.
     Judge,
+    /// Judging again, as the node starts, a record its store held.
+    Start,
 }
 
 impl fmt::Display for Operation {
@@ -68,12 +75,13 @@ impl fmt::Display for Operation {
         f.write_str(match self {
             Operation::Take => "take",
             Operation::Judge => "judge",
+            Operation::Start => "start",
         })
     }
 }
 
-/// Every failure of the table (FR-014): the operation — take, judge, look up, offer —, the key or the
-/// address, the cause, the bound.
+/// Every failure of the table (FR-014): the operation — take, judge, start, look up, offer —, the key,
+/// the cause, the bound.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum Error {
     /// Bytes that are not a record.
@@ -91,11 +99,11 @@ pub enum Error {
         /// The operation.
         op: Operation,
         /// The member.
-        key: NodeId,
+        key: PublicKey,
         /// The network it names.
-        found: NodeId,
+        found: PublicKey,
         /// The node's.
-        ours: NodeId,
+        ours: PublicKey,
     },
     /// A record not newer than the one held.
     #[error("{op}: the record of node {key} is of order {found}, not newer than the {held} held")]
@@ -103,7 +111,7 @@ pub enum Error {
         /// The operation.
         op: Operation,
         /// The member.
-        key: NodeId,
+        key: PublicKey,
         /// The order held.
         held: Order,
         /// The order brought.
@@ -115,7 +123,7 @@ pub enum Error {
         /// The operation.
         op: Operation,
         /// The member.
-        key: NodeId,
+        key: PublicKey,
         /// Why.
         #[source]
         source: chain::Error,
@@ -126,7 +134,7 @@ pub enum Error {
         /// The operation.
         op: Operation,
         /// The member.
-        key: NodeId,
+        key: PublicKey,
     },
     /// A member the admission policy refuses.
     #[error("{op}: node {key} is refused: {refused}")]
@@ -134,7 +142,7 @@ pub enum Error {
         /// The operation.
         op: Operation,
         /// The member.
-        key: NodeId,
+        key: PublicKey,
         /// The policy's refusal.
         #[source]
         refused: admission::Refused,
@@ -145,31 +153,23 @@ pub enum Error {
         /// The operation.
         op: Operation,
         /// The member.
-        key: NodeId,
+        key: PublicKey,
         /// The bound.
         bound: usize,
     },
-    /// No record holds the address.
-    #[error("look up: no record holds the address {address}")]
-    NoAddress {
-        /// The address sought.
-        address: Ipv6Addr,
+    /// A store that holds, under one key, the record of another.
+    #[error("start: the store holds, under node {key}, the record of node {found}")]
+    Misplaced {
+        /// The key it is held under.
+        key: PublicKey,
+        /// The key the record names.
+        found: PublicKey,
     },
     /// No record of the key.
     #[error("look up: no record of node {key}")]
     NoKey {
         /// The key sought.
-        key: NodeId,
-    },
-    /// Two records match the address.
-    #[error("look up: two records match the address {address}: nodes {one} and {other}")]
-    Ambiguous {
-        /// The address sought.
-        address: Ipv6Addr,
-        /// One key.
-        one: NodeId,
-        /// Another.
-        other: NodeId,
+        key: PublicKey,
     },
     /// No order left to sign under.
     #[error("offer: no order is left past {last}, and the node signs nothing")]
@@ -184,10 +184,6 @@ pub enum Error {
 pub struct Member {
     /// Its key.
     key: PublicKey,
-    /// Its address.
-    address: Ipv6Addr,
-    /// Its /64 subnet's first address.
-    subnet: Ipv6Addr,
     /// Where it is reached.
     locators: Vec<SocketAddr>,
     /// Its record's order.
@@ -195,25 +191,14 @@ pub struct Member {
 }
 
 impl Member {
-    /// The member of `record`, its addresses under `prefix`.
-    fn of(record: &Record, prefix: Prefix) -> Member {
-        let id = record.key().id();
-        Member { key: record.key(), address: id.address(prefix), subnet: id.subnet().network(prefix), locators: record.locators().to_vec(), order: record.order() }
+    /// The member of `record`.
+    fn of(record: &Record) -> Member {
+        Member { key: record.key(), locators: record.locators().to_vec(), order: record.order() }
     }
 
     /// Its key.
     pub fn key(&self) -> PublicKey {
         self.key
-    }
-
-    /// Its address under the network's prefix.
-    pub fn address(&self) -> Ipv6Addr {
-        self.address
-    }
-
-    /// The first address of its /64 subnet under the network's prefix.
-    pub fn subnet(&self) -> Ipv6Addr {
-        self.subnet
     }
 
     /// Where its record says it is reached.
@@ -280,6 +265,18 @@ pub enum Change {
     Unsigned(Error),
 }
 
+/// Why a record was not put in the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unput {
+    /// The table follows a record of the key whose order is not below this one's.
+    NotNewer {
+        /// The order held.
+        held: Order,
+    },
+    /// The table is at its bound, and the key is not in it.
+    Full,
+}
+
 /// What the table keeps beside a record: its order, and the policy's hold of its key.
 struct Kept {
     /// The order of the record held.
@@ -303,10 +300,12 @@ struct Signed {
 }
 
 /// The table's state, behind one lock.
-struct State {
-    /// The records.
-    table: Table,
-    /// The policy's hold of each record but the node's own.
+struct State<S> {
+    /// Where the records are kept.
+    store: S,
+    /// The most records the table holds, the node's own among them.
+    bound: usize,
+    /// The order and the policy's hold of each record the table follows but the node's own.
     kept: BTreeMap<PublicKey, Kept>,
     /// What gives the node's records their order.
     ordering: Box<dyn Ordering>,
@@ -316,20 +315,34 @@ struct State {
     told: BTreeSet<PublicKey>,
     /// The open connections of the members' protocol, by peer.
     links: BTreeMap<PublicKey, usize>,
+    /// The records the judgement at the start refused, each taken out of the store, and why.
+    refused: Vec<(PublicKey, Error)>,
+}
+
+impl<S> State<S> {
+    /// Whether `record` would be put (FR-017): newer than the one the table follows of its key, or of a
+    /// new key with room left — one place always kept for the node's own record. The table, not the
+    /// store, is counted, so that the bound holds whatever the store.
+    fn fits(&self, record: &Record) -> Result<(), Unput> {
+        match self.kept.get(&record.key()) {
+            Some(kept) if kept.order >= record.order() => Err(Unput::NotNewer { held: kept.order }),
+            Some(_) => Ok(()),
+            None if self.kept.len() + 1 >= self.bound => Err(Unput::Full),
+            None => Ok(()),
+        }
+    }
 }
 
 /// What the table's handles share.
-struct Shared {
+struct Shared<S> {
     /// The network's root key.
     network: PublicKey,
     /// The node's credentials: its key signs its record, its chain goes in it.
     credentials: Credentials,
     /// The node's admission policy, which judges every record.
     policy: Arc<dyn Admission>,
-    /// The octet the network's addresses begin with.
-    prefix: Prefix,
     /// The state.
-    state: Mutex<State>,
+    state: Mutex<State<S>>,
     /// Where the changes go.
     changes: broadcast::Sender<Change>,
     /// Where the node's own record goes, each time it is signed.
@@ -348,18 +361,18 @@ struct Judged {
 
 /// The refusal, under `op`, of `record`, whose order is not above `held`.
 fn not_newer(op: Operation, record: &Record, held: Order) -> Error {
-    Error::NotNewer { op, key: record.key().id(), held, found: record.order() }
+    Error::NotNewer { op, key: record.key(), held, found: record.order() }
 }
 
-impl Shared {
+impl<S: Store> Shared<S> {
     /// The state, locked.
-    fn state(&self) -> MutexGuard<'_, State> {
+    fn state(&self) -> MutexGuard<'_, State<S>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Changes the state with `change`, then drops the holds it gave back and publishes the changes it
     /// made, after the lock is released — the one way the state changes (hard rule 7).
-    fn change<T>(&self, change: impl FnOnce(&mut State) -> (T, Vec<Hold>, Vec<Change>)) -> T {
+    fn change<T>(&self, change: impl FnOnce(&mut State<S>) -> (T, Vec<Hold>, Vec<Change>)) -> T {
         let (done, holds, changes) = {
             let mut state = self.state();
             change(&mut state)
@@ -371,17 +384,24 @@ impl Shared {
         done
     }
 
+    /// The record of `key` the table follows, as `state`'s store gives it back: the node's own as last
+    /// signed, or one judged and kept, at the order it was judged; none otherwise (FR-021).
+    fn followed<'a>(&self, state: &'a State<S>, key: &PublicKey) -> Option<S::Held<'a>> {
+        let order = if *key == self.credentials.public_key() { state.own.order? } else { state.kept.get(key)?.order };
+        state.store.get(key).filter(|held| held.order() == order)
+    }
+
     /// Signs the node's record with `locators` under the next order `state`'s ordering gives, puts it in
-    /// the table as the node's own, and offers it: the changes to publish.
-    fn sign(&self, state: &mut State, locators: Vec<SocketAddr>) -> Vec<Change> {
+    /// the store as the node's own, and offers it: the changes to publish.
+    fn sign(&self, state: &mut State<S>, locators: Vec<SocketAddr>) -> Vec<Change> {
         let Some(order) = state.ordering.next() else {
             return vec![Change::Unsigned(Error::Exhausted { last: state.own.order.unwrap_or_default() })];
         };
         let fields = Fields { network: self.network, order, locators, chain: self.credentials.chain().clone() };
         let record = Record::signed(&fields, self.credentials.key());
         let bytes: Arc<[u8]> = record.to_bytes().into();
-        let member = Member::of(&record, self.prefix);
-        state.table.keep(record);
+        let member = Member::of(&record);
+        state.store.keep(record);
         state.own = Signed { order: Some(order), bytes: Some(Arc::clone(&bytes)), locators: fields.locators };
         self.offered.send_replace(Some(bytes));
         vec![Change::Taken(member)]
@@ -408,7 +428,7 @@ impl Shared {
                 return ((), Vec::new(), Vec::new());
             }
             let held = state.kept.remove(&key).map(|kept| kept.hold).into_iter().collect();
-            state.table.remove(&key);
+            state.store.remove(&key);
             state.told.clear();
             ((), held, vec![Change::Dropped { key, why: Dropped::Revoked(refused) }])
         });
@@ -425,7 +445,7 @@ impl Shared {
             }
             state.own.order
         };
-        let key = unverified.record().key().id();
+        let key = unverified.record().key();
         let order = unverified.record().order();
         if let Some(held) = held
             && order < held
@@ -459,64 +479,72 @@ impl Shared {
                 }
             }
         });
-        let (_, hold) = self.policy.admit(&candidate, on).map_err(|refused| Error::Refused { op, key: key.id(), refused })?;
+        let (_, hold) = self.policy.admit(&candidate, on).map_err(|refused| Error::Refused { op, key, refused })?;
         Ok((hold, revoked))
     }
 
     /// The record of `bytes` judged under `op`, in research R5's order: read; for the network; the node's
-    /// own key apart; newer than the one held; its chain to the root — the held record's chain, its
-    /// signatures known, when the links are the same —; its signature; the policy; room in the table.
-    /// `Ok(Err(_))` is a record already held, or the node's own.
+    /// own key apart; newer than the one the table follows — the order judged, whatever the store holds
+    /// —; its chain to the root — the followed record's chain, its signatures known, when the links are
+    /// the same —; its signature; the policy; room in the table. `Ok(Err(_))` is a record already
+    /// followed, or the node's own.
     fn judged(self: &Arc<Self>, op: Operation, bytes: &[u8], taking: bool) -> Result<Result<Judged, Taken>, Error> {
         let unverified = Unverified::read(bytes).map_err(|why| Error::Malformed { op, why })?;
         let record = unverified.record();
         let key = record.key();
         if record.network() != self.network {
-            return Err(Error::Network { op, key: key.id(), found: record.network().id(), ours: self.network.id() });
+            return Err(Error::Network { op, key, found: record.network(), ours: self.network });
         }
         if key == self.credentials.public_key() {
             return self.own(op, unverified, taking).map(Err);
         }
         let mut unverified = unverified;
-        if let Some(held) = self.state().table.get(&key) {
-            if held.to_bytes() == bytes {
-                return Ok(Err(Taken::Same));
+        {
+            let state = self.state();
+            if let Some(kept) = state.kept.get(&key) {
+                let held = self.followed(&state, &key);
+                if held.as_ref().is_some_and(|held| held.to_bytes() == bytes) {
+                    return Ok(Err(Taken::Same));
+                }
+                if kept.order >= unverified.record().order() {
+                    return Err(not_newer(op, unverified.record(), kept.order));
+                }
+                if let Some(held) = held {
+                    unverified = unverified.reusing(held.chain());
+                }
             }
-            if held.order() >= unverified.record().order() {
-                return Err(not_newer(op, unverified.record(), held.order()));
-            }
-            unverified = unverified.reusing(held.chain());
         }
         let record = unverified.record();
         let depth = u8::try_from(MAX_CHAIN).unwrap_or(u8::MAX);
-        record.chain().validate(&key, &self.network, depth).map_err(|source| Error::Chain { op, key: key.id(), source })?;
-        let record = unverified.verified().ok_or(Error::Signature { op, key: key.id() })?;
+        record.chain().validate(&key, &self.network, depth).map_err(|source| Error::Chain { op, key, source })?;
+        let record = unverified.verified().ok_or(Error::Signature { op, key })?;
         let (hold, revoked) = self.admitted(op, &record)?;
         Ok(Ok(Judged { record, hold, revoked }))
     }
 
-    /// `judged` put in the table, as the table allows it now (FR-016, FR-017): the record it replaces
-    /// gives back its hold; a new key at the bound is refused, and told once.
-    fn put(&self, judged: Judged) -> Result<Taken, Error> {
+    /// `judged` put in the table under `op`, as the table allows it now (FR-016, FR-017), and kept in
+    /// the store: the record it replaces gives back its hold; a new key at the bound is refused, and told
+    /// once.
+    fn put(&self, op: Operation, judged: Judged) -> Result<Taken, Error> {
         let Judged { record, hold, revoked } = judged;
         let key = record.key();
-        self.change(|state| match state.table.fits(&record) {
-            Err(Unput::NotNewer { held }) => (Err(not_newer(Operation::Take, &record, held)), vec![hold], Vec::new()),
+        self.change(|state| match state.fits(&record) {
+            Err(Unput::NotNewer { held }) => (Err(not_newer(op, &record, held)), vec![hold], Vec::new()),
             Err(Unput::Full) => {
-                let bound = state.table.bound();
+                let bound = state.bound;
                 let told = if state.told.insert(key) { vec![Change::Full { key, bound }] } else { Vec::new() };
-                (Err(Error::Full { op: Operation::Take, key: key.id(), bound }), vec![hold], told)
+                (Err(Error::Full { op, key, bound }), vec![hold], told)
             }
             Ok(()) => {
-                let member = Member::of(&record, self.prefix);
+                let member = Member::of(&record);
                 let order = record.order();
-                let _ = state.table.put(record);
+                state.store.keep(record);
                 let replaced = state.kept.insert(key, Kept { order, hold }).map(|kept| kept.hold);
                 let mut changes = vec![Change::Taken(member)];
                 let refused = revoked.lock().unwrap_or_else(PoisonError::into_inner).take();
                 if let Some(refused) = refused {
                     let held = state.kept.remove(&key).map(|kept| kept.hold);
-                    state.table.remove(&key);
+                    state.store.remove(&key);
                     changes.push(Change::Dropped { key, why: Dropped::Revoked(refused) });
                     return (Ok(Taken::Kept), replaced.into_iter().chain(held).collect(), changes);
                 }
@@ -525,12 +553,65 @@ impl Shared {
         })
     }
 
-    /// The whole table now.
-    fn whole(&self, state: &State) -> Change {
+    /// The whole table now: every record it follows, by key.
+    fn whole(&self, state: &State<S>) -> Change {
+        let keys: BTreeSet<PublicKey> = state.kept.keys().copied().chain(state.own.order.map(|_| self.credentials.public_key())).collect();
         Change::Whole {
-            members: state.table.records().map(|record| Member::of(record, self.prefix)).collect(),
+            members: keys.iter().filter_map(|key| self.followed(state, key)).map(|record| Member::of(&record)).collect(),
             links: state.links.keys().copied().collect(),
         }
+    }
+
+    /// The record of `bytes`, which the store held under `key` as the node started, judged again
+    /// (FR-021, research R6): one of the node's own key, of its network and signed by it, gives its
+    /// order to the ordering, so that the node signs past it, and stays held until it does; any other is
+    /// judged as one the replication brings, and followed.
+    fn restart(self: &Arc<Self>, key: PublicKey, bytes: &[u8]) -> Result<(), Error> {
+        let op = Operation::Start;
+        let unverified = Unverified::read(bytes).map_err(|why| Error::Malformed { op, why })?;
+        let found = unverified.record().key();
+        if found != key {
+            return Err(Error::Misplaced { key, found });
+        }
+        if key != self.credentials.public_key() {
+            return match self.judged(op, bytes, true)? {
+                Ok(judged) => self.put(op, judged).map(|_| ()),
+                Err(_) => Ok(()),
+            };
+        }
+        let network = unverified.record().network();
+        if network != self.network {
+            return Err(Error::Network { op, key, found: network, ours: self.network });
+        }
+        let record = unverified.verified().ok_or(Error::Signature { op, key })?;
+        self.change(|state| {
+            state.ordering.pass(record.order());
+            ((), Vec::new(), Vec::new())
+        });
+        Ok(())
+    }
+
+    /// Every record the store holds judged again as the node starts (FR-021): each refused one taken out
+    /// of the store, and kept, with why, for the application to read.
+    fn start(self: &Arc<Self>) {
+        let held: Vec<(PublicKey, Vec<u8>)> = {
+            let state = self.state();
+            state.store.keys().filter_map(|key| state.store.get(&key).map(|record| (key, record.to_bytes().to_vec()))).collect()
+        };
+        let mut refused = Vec::new();
+        for (key, bytes) in held {
+            if let Err(why) = self.restart(key, &bytes) {
+                self.change(|state| {
+                    state.store.remove(&key);
+                    ((), Vec::new(), Vec::new())
+                });
+                refused.push((key, why));
+            }
+        }
+        self.change(|state| {
+            state.refused = refused;
+            ((), Vec::new(), Vec::new())
+        });
     }
 }
 
@@ -553,23 +634,23 @@ impl Own {
 
 /// A subscription to the table (FR-013): the whole table first, then each change; the whole table
 /// again, never a gap, when the subscriber fell behind.
-pub struct Watch {
+pub struct Watch<S: Store = MemoryStore> {
     /// The whole table, before any change.
     first: Option<Change>,
     /// The changes.
     changes: broadcast::Receiver<Change>,
     /// The table, to give it whole again.
-    shared: Weak<Shared>,
+    shared: Weak<Shared<S>>,
 }
 
-impl fmt::Debug for Watch {
+impl<S: Store> fmt::Debug for Watch<S> {
     /// Whether the whole table is still to come.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Watch").field("first", &self.first.is_some()).finish_non_exhaustive()
     }
 }
 
-impl Watch {
+impl<S: Store> Watch<S> {
     /// The next change; `None` once the table is gone.
     pub async fn next(&mut self) -> Option<Change> {
         if let Some(first) = self.first.take() {
@@ -588,34 +669,47 @@ impl Watch {
     }
 }
 
-/// The node's table of its network's members, shared by its handles: a clone is the same table.
-#[derive(Clone)]
-pub struct Members(Arc<Shared>);
+/// The node's table of its network's members, kept in the store `S`, shared by its handles: a clone is
+/// the same table.
+pub struct Members<S: Store = MemoryStore>(Arc<Shared<S>>);
 
-impl fmt::Debug for Members {
-    /// The network and how many records.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Members").field("network", &self.0.network.id()).field("records", &self.0.state().table.len()).finish_non_exhaustive()
+impl<S: Store> Clone for Members<S> {
+    /// Another handle on the same table.
+    fn clone(&self) -> Members<S> {
+        Members(Arc::clone(&self.0))
     }
 }
 
-impl Members {
-    /// The table of the network of root `network`, its addresses under `prefix`, holding at most `bound`
-    /// records — [`MAX_MEMBERS`] on an endpoint —, the node proving `credentials`, every record judged by
-    /// `policy`, the node's own ordered by `ordering`. Nothing is signed until the endpoint gives its
-    /// locators.
-    pub(crate) fn new(network: PublicKey, credentials: Credentials, policy: Arc<dyn Admission>, prefix: Prefix, ordering: Box<dyn Ordering>, bound: usize) -> Members {
+impl<S: Store> fmt::Debug for Members<S> {
+    /// The network and how many records the table follows.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = self.0.state();
+        let records = state.kept.len() + usize::from(state.own.order.is_some());
+        f.debug_struct("Members").field("network", &self.0.network).field("records", &records).finish_non_exhaustive()
+    }
+}
+
+impl<S: Store> Members<S> {
+    /// The table of the network of root `network`, holding at most `bound` records — [`MAX_MEMBERS`] on
+    /// an endpoint — in `store`, the node proving `credentials`, every record judged by `policy`, the
+    /// node's own ordered by `ordering`. Every record `store` holds is judged again before it returns, a
+    /// signature or three for each; nothing is signed until the endpoint gives its locators.
+    pub(crate) fn new(network: PublicKey, credentials: Credentials, policy: Arc<dyn Admission>, ordering: Box<dyn Ordering>, bound: usize, store: S) -> Members<S> {
         let state = State {
-            table: Table::new(prefix, bound),
+            store,
+            bound,
             kept: BTreeMap::new(),
             ordering,
             own: Signed { order: None, bytes: None, locators: Vec::new() },
             told: BTreeSet::new(),
             links: BTreeMap::new(),
+            refused: Vec::new(),
         };
         let (changes, _) = broadcast::channel(CHANGES);
         let (offered, _) = watch::channel(None);
-        Members(Arc::new(Shared { network, credentials, policy, prefix, state: Mutex::new(state), changes, offered }))
+        let shared = Arc::new(Shared { network, credentials, policy, state: Mutex::new(state), changes, offered });
+        shared.start();
+        Members(shared)
     }
 
     /// The node's record signed anew when `locators` differ from those it names — the endpoint's way in,
@@ -626,7 +720,8 @@ impl Members {
 
     /// The locators the table holds for `key`, none when it holds no record of it (FR-010).
     pub(crate) fn locators_of(&self, key: &PublicKey) -> Vec<SocketAddr> {
-        self.0.state().table.get(key).map(|record| record.locators().to_vec()).unwrap_or_default()
+        let state = self.0.state();
+        self.0.followed(&state, key).map(|record| record.locators().to_vec()).unwrap_or_default()
     }
 
     /// A connection of the members' protocol opened with `key`, or ended when `open` is false: the
@@ -653,7 +748,7 @@ impl Members {
     /// makes it sign past it.
     pub fn take(&self, bytes: &[u8]) -> Result<Taken, Error> {
         match self.0.judged(Operation::Take, bytes, true)? {
-            Ok(judged) => self.0.put(judged),
+            Ok(judged) => self.0.put(Operation::Take, judged),
             Err(taken) => Ok(taken),
         }
     }
@@ -664,12 +759,15 @@ impl Members {
     pub fn judge(&self, bytes: &[u8]) -> Result<(), Error> {
         match self.0.judged(Operation::Judge, bytes, false)? {
             Ok(judged) => {
-                let fits = self.0.state().table.fits(&judged.record);
+                let (fits, bound) = {
+                    let state = self.0.state();
+                    (state.fits(&judged.record), state.bound)
+                };
                 drop(judged.hold);
                 match fits {
                     Ok(()) => Ok(()),
                     Err(Unput::NotNewer { held }) => Err(not_newer(Operation::Judge, &judged.record, held)),
-                    Err(Unput::Full) => Err(Error::Full { op: Operation::Judge, key: judged.record.key().id(), bound: self.0.state().table.bound() }),
+                    Err(Unput::Full) => Err(Error::Full { op: Operation::Judge, key: judged.record.key(), bound }),
                 }
             }
             Err(Taken::Same) => {
@@ -685,25 +783,20 @@ impl Members {
         Own(self.0.offered.subscribe())
     }
 
-    /// The member whose key gives back `address`, or whose /64 subnet holds it, read from the table
-    /// alone (FR-009).
-    pub fn lookup(&self, address: Ipv6Addr) -> Result<Member, Error> {
-        let state = self.0.state();
-        match state.table.lookup(address) {
-            Found::One(record) => Ok(Member::of(record, self.0.prefix)),
-            Found::None => Err(Error::NoAddress { address }),
-            Found::Two(one, other) => Err(Error::Ambiguous { address, one: one.id(), other: other.id() }),
-        }
-    }
-
-    /// The member whose key is `key`, read from the table alone (FR-009).
+    /// The member whose key is `key`, read from the table alone (FR-009): only a record the table
+    /// follows, at the order it judged.
     pub fn get(&self, key: &PublicKey) -> Result<Member, Error> {
         let state = self.0.state();
-        state.table.get(key).map(|record| Member::of(record, self.0.prefix)).ok_or(Error::NoKey { key: key.id() })
+        self.0.followed(&state, key).map(|record| Member::of(&record)).ok_or(Error::NoKey { key: *key })
+    }
+
+    /// The records the judgement at the start refused, each taken out of the store, and why (FR-021).
+    pub fn refused_at_start(&self) -> Vec<(PublicKey, Error)> {
+        self.0.state().refused.clone()
     }
 
     /// A subscription to the table: the whole of it first, then each change (FR-013).
-    pub fn watch(&self) -> Watch {
+    pub fn watch(&self) -> Watch<S> {
         let state = self.0.state();
         let changes = self.0.changes.subscribe();
         Watch { first: Some(self.0.whole(&state)), changes, shared: Arc::downgrade(&self.0) }

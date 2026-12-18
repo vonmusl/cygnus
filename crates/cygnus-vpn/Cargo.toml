@@ -1,0 +1,20 @@
+# cygnus-vpn — the VPN of cygnus: an application on cygnus-core, and on egregora and merkv once its
+# table is replicated (spec 014). For now, the IPv6 names of a key.
+#
+# Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh (constitution,
+# Principle XI). Not published until the VPN is built.
+[package]
+name = "cygnus-vpn"
+description = "The VPN of cygnus: the IPv6 names of an Ed25519 key, and the tunnel over cygnus-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+# The transfer layer, the workspace's own crate: the key every name is derived from. The version is
+# what crates.io will give once it is published.
+cygnus-core = { path = "../cygnus-core", version = "0.1.0", default-features = false }
+thiserror = { version = "2", default-features = false }
