@@ -64,7 +64,7 @@ Labels:
   twins of the format check now take a harness-less test binary's `main` as a test, which
   `simulated.rs` needed to be a requirement's **Test**; a fixture proves a `main` elsewhere is none.
 - [X] T016 `/speckit-converge`. Then move the plan's documents to `features/023-network-simulation/`.
-- [ ] T017 The PR. Then pause: tell the maintainer `cygnus-core` is ready for crates.io.
+- [X] T017 The PR. Then pause: tell the maintainer `cygnus-core` is ready for crates.io.
 
 ## Dependencies
 
