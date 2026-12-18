@@ -41,7 +41,7 @@ A program seals a sample.
 - **FR-001** `[implemented]` — The system MUST seal the sample with an authenticated cipher [RFC-8439].
   - **Standard**: [RFC-8439] §2.8
   - **Code**: `src/sample.rs`
-  - **Test**: `src/sample.rs`, `tests/sample.sh`
+  - **Test**: `src/sample.rs`, `tests/sample.sh`, `tests/lab.rs`
 - **FR-002** `[pending]` — The system MUST seal the sample before storing it.
   - **Standard**: [ETSI-303-645] §5.4-1 (clause not verified)
   - **Code**: —

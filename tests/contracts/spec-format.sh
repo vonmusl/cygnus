@@ -11,7 +11,8 @@
 #     reader to a document;
 #   - the three trace lines under it — **Standard**, **Code**, **Test** — with
 #     standards from specs/standards.md, paths that exist, a Rust test path
-#     that really holds a test, and "—" only on a [pending] requirement;
+#     that really holds a test — a test function, or the main of a test
+#     binary with no harness —, and "—" only on a [pending] requirement;
 #   - every [field validation] requirement with its item in
 #     checklists/field.md;
 #   - every [pending] requirement with its row in specs/deviations.md, and
@@ -64,8 +65,11 @@ validate_spec() {
 		# escapes itself and reopens.
 		function quoted(text) { gsub(/\047/, "\047\\\047\047", text); return "\047" text "\047" }
 		function exists(path) { return system("test -e " quoted(root "/" path)) == 0 }
+		# A test function, or the main of a test binary with no harness: a
+		# file directly under a tests/ folder, which Cargo builds as a test.
 		function holds_test(path) {
-			return system("grep -qE " quoted("#\\[(tokio::)?test") " " quoted(root "/" path)) == 0
+			if (system("grep -qE " quoted("#\\[(tokio::)?test") " " quoted(root "/" path)) == 0) return 1
+			return path ~ /(^|\/)tests\/[^\/]+\.rs$/ && system("grep -qE " quoted("^fn main\\(") " " quoted(root "/" path)) == 0
 		}
 
 		# The standards a line cites, into cited[1..n]: [ID] outside inline
