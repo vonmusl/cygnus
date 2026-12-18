@@ -144,10 +144,8 @@ impl Relaying {
         let before = known.home();
         let url = known.withdraw(key)?;
         let declared = known.all().contains(&url);
-        if !declared {
-            if let Some(registration) = self.registration.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-                registration.release(&url);
-            }
+        if !declared && let Some(registration) = self.registration.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+            registration.release(&url);
         }
         let after = known.home();
         drop(known);
