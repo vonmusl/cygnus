@@ -28,13 +28,14 @@
 | `specs/branch-number.sh` | The next branch number, one sequence across every branch type |
 | `specs/status.sh` | What the specification still asks for, by domain |
 | `specs/NNN-<domain>/` | One domain: `spec.md`, `checklists/`, and the plans of its features under `features/` |
-| `image/Containerfile` | The one build image: a pinned Alpine and a pinned Rust, nothing cygnus builds |
+| `image/Containerfile` | The one build image: a pinned Alpine with the tools the simulated networks use, and a pinned Rust; nothing cygnus builds |
 | `tests/run.sh` | Every contract, then the native suites |
 | `tests/native.sh` | The native suites, in the build image, with no network |
 | `tests/lint.sh` | ShellCheck over every script, in a pinned container |
 | `tests/contracts/` | The structural contracts, each proven on its fixtures first |
 | `tests/fixtures/` | The fixtures the contracts prove themselves on |
 | `crates/cygnus-core/tests/silence.rs` | The test that an endpoint with only its credentials, an empty relay map and a rule that allows relays sends nothing, a binary of its own |
+| `crates/cygnus-core/tests/simulated.rs` | The simulated networks: NAT routers, firewalls, links and iroh's relay server in Linux network namespaces, built by patchbay, and the scenarios a real network decides — a binary of its own, with no harness |
 | `tests/spec_format.rs` | The Rust twin of `tests/contracts/spec-format.sh`, run by the native suite once the workspace has a crate that holds it |
 | `docs/` | The how and the why, one document per module |
 
