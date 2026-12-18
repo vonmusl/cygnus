@@ -267,9 +267,9 @@ timeout and see the connection end as silent.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-025** `[pending]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives — however the application found them, the local network included — or, when it gives none, at those its network's table holds (`specs/007-lookup`, FR-010) and those the configuration names for that key — at most 4 096 peers named, each with at most 16 locators (`specs/005-configuration`) —; and the dial fails at once, naming the key, when none has any.
+- **FR-025** `[implemented]` — The system MUST publish the node's addresses in no public table and look up no peer in one: a peer dialed by its key alone is reached at the locators the dial gives — however the application found them, the local network included — or, when it gives none, at those its network's table holds (`specs/007-lookup`, FR-010) and those the configuration names for that key — at most 4 096 peers named, each with at most 16 locators (`specs/005-configuration`) —; and the dial fails at once, naming the key, when none has any.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/config/toml.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/config/mod.rs`, `crates/cygnus-core/src/config/toml.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/config/tests.rs`, `crates/cygnus-core/tests/silence.rs`
 - **FR-027** `[field validation]` — The system MUST, only when the instance turns it on — it is off by default —, ask the local router to map the endpoint's port, by the port-mapping protocols routers speak, and offer the mapped address and port as one of the node's own; and ask nothing otherwise.
   - **Standard**: [RFC-6887] (clause not verified)

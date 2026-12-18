@@ -203,62 +203,62 @@ record changes and when a connection of the members' protocol opens.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST keep no links and replicate no record of its own: serve the members' protocol — accept and dial connections under its name, each a connection of `specs/004-transport`, admitted for the direction `control` — only when the instance turns it on, and hand those connections to the replication the application plugs in, which carries records and revocation lists between members; take from that replication every record and list it brought (FR-016, FR-019); and offer it the node's own record each time it signs one (FR-011).
+- **FR-001** `[implemented]` — The system MUST keep no links and replicate no record of its own: serve the members' protocol — accept and dial connections under its name, each a connection of `specs/004-transport`, admitted for the direction `control` — only when the instance turns it on, and hand those connections to the replication the application plugs in, which carries records and revocation lists between members; take from that replication every record and list it brought (FR-016, FR-019); and offer it the node's own record each time it signs one (FR-011).
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-002** `[pending]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name the instance gives, `cygnus-members` by default, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/access/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
+- **FR-002** `[implemented]` — The system MUST name, on every connection of the members' protocol, the protocol and its version — the name the instance gives, `cygnus-members` by default, a slash and the version number —, apart from the application's protocol, so that an application's connection never carries a record and a connection of the members' protocol never carries the application's data; and refuse such a connection with no version in common in the handshake.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-009** `[pending]` — The system MUST answer a lookup — by an address, by an address in a subnet, or by a key — from its table alone, giving the member whose key gives back the address, whose subnet holds it, or that is the key sought, with no message sent to any node for it; fail at once, naming what was sought, when no record matches; and fail a lookup of a subnet that two records match, naming both keys.
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/config/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
+- **FR-009** `[implemented]` — The system MUST answer a lookup — by an address, by an address in a subnet, or by a key — from its table alone, giving the member whose key gives back the address, whose subnet holds it, or that is the key sought, with no message sent to any node for it; fail at once, naming what was sought, when no record matches; and fail a lookup of a subnet that two records match, naming both keys.
   - **Standard**: [LIT-YGGDRASIL] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/members/table.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 - **FR-011** `[pending]` — The system MUST put in its record exactly the claims of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, as a COSE_Sign1 message of the type `cygnus-record-v1`; give it an order from the ordering interface (FR-020); sign a new one whenever its locators, its home relays or its measured distances to relays change, and only then — never to renew one that nothing changed —; and, when the replication brings a record of its own key that is not the one it signed last and whose order is not below its own, move its ordering past that order and sign a new record at once, so that a node that lost its epoch takes its place back in one round.
   - **Standard**: [RFC-8032] §5.1.6 · [RFC-9052] §4.2, §4.4 · [RFC-9596] §2 · [RFC-8949] §4.2.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-012** `[pending]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
+  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/cose/mod.rs`, `crates/cygnus-core/src/cose/cbor.rs`
+  - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
+- **FR-012** `[implemented]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/access/tests.rs`
 - **FR-013** `[pending]` — The system MUST offer the application the lookup by address — a member's address, or one in its subnet —, giving back the whole key, and the table as a subscription — every member known, with its key, address, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — take, offer, judge, look up —, the peer or what was looked up, the cause, and the limit involved.
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-014** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — take, offer, judge, look up —, the peer or what was looked up, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-015** `[pending]` — The system MUST offer the replication the judgement of FR-016 and FR-019 on its own, for a record or a list before the replication keeps it or passes it on, so that no replication need relay what a member would not take; and take records and lists in any order, any number of times, leaving the same table.
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/record/mod.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/record/tests.rs`
+- **FR-015** `[implemented]` — The system MUST offer the replication the judgement of FR-016 and FR-019 on its own, for a record or a list before the replication keeps it or passes it on, so that no replication need relay what a member would not take; and take records and lists in any order, any number of times, leaving the same table.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-016** `[pending]` — The system MUST take a record only when it is for the node's network, its signature verifies strictly under the key it carries, its chain validates to the network's root with that key as its leaf — or is empty, the key the root itself — (`specs/002-chains`), no key or link on that chain is revoked, the access rules allow the key in the direction `control` (`specs/003-membership`) — judged with no path, so that no qualifier of a rule is asked of a record (`specs/003-membership`, FR-011) —, and its order is greater than the one held for that key; ignore any other; and drop a record held when its chain stops validating, or its key or a link of its chain is revoked.
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/access/tests.rs`
+- **FR-016** `[implemented]` — The system MUST take a record only when it is for the node's network, its signature verifies strictly under the key it carries, its chain validates to the network's root with that key as its leaf — or is empty, the key the root itself — (`specs/002-chains`), no key or link on that chain is revoked, the access rules allow the key in the direction `control` (`specs/003-membership`) — judged with no path, so that no qualifier of a rule is asked of a record (`specs/003-membership`, FR-011) —, and its order is greater than the one held for that key; ignore any other; and drop a record held when its chain stops validating, or its key or a link of its chain is revoked.
   - **Standard**: [RFC-8032] §5.1.7 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-017** `[pending]` — The system MUST hold at most the records of the table's bound per network; refuse a record of a new key above it, telling the application, once per key, the key and the bound; and always let a newer record replace one of a key already held.
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/access/rules.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`
+- **FR-017** `[implemented]` — The system MUST hold at most the records of the table's bound per network; refuse a record of a new key above it, telling the application, once per key, the key and the bound; and always let a newer record replace one of a key already held.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-018** `[pending]` — The system MUST end a record only on an event — a newer record of its key replaces it; its chain stops validating, or its key or a link of its chain is revoked, or the access rules stop allowing it (FR-016) —, telling the application of each record dropped; and never for its age, keeping no lifetime and asking no member to renew its record: whether a member is up is not the table's to say.
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`
+- **FR-018** `[implemented]` — The system MUST end a record only on an event — a newer record of its key replaces it; its chain stops validating, or its key or a link of its chain is revoked, or the access rules stop allowing it (FR-016) —, telling the application of each record dropped; and never for its age, keeping no lifetime and asking no member to renew its record: whether a member is up is not the table's to say.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-019** `[pending]` — The system MUST take the network's revocation lists from the replication as it takes records: hand every list it brings to the revocations (`specs/003-membership`, FR-010); offer the replication each newer list the revocations took, whether from it or from the application; and judge a list for the replication before it is passed on (FR-015).
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-019** `[implemented]` — The system MUST take the network's revocation lists from the replication as it takes records: hand every list it brings to the revocations (`specs/003-membership`, FR-010); offer the replication each newer list the revocations took, whether from it or from the application; and judge a list for the replication before it is passed on (FR-015).
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-020** `[pending]` — The system MUST take the order of every record it signs from an ordering interface it declares — one that gives an order greater than every order it gave or was told to pass, and that is told to pass an order —, which the application may implement itself; offer two implementations of it: a timeless one, the default — an epoch the application persists and raises at each start, and a count kept in memory —, and a time-based one — the microseconds since 1970 that a clock the application gives reads, never below a floor fixed in the source and never going back, and a count among equal readings —; and sign nothing, failing with an error, when no greater order exists.
+  - **Code**: `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-020** `[implemented]` — The system MUST take the order of every record it signs from an ordering interface it declares — one that gives an order greater than every order it gave or was told to pass, and that is told to pass an order —, which the application may implement itself; offer two implementations of it: a timeless one, the default — an epoch the application persists and raises at each start, and a count kept in memory —, and a time-based one — the microseconds since 1970 that a clock the application gives reads, never below a floor fixed in the source and never going back, and a count among equal readings —; and sign nothing, failing with an error, when no greater order exists.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/order/mod.rs`, `crates/cygnus-core/src/order/clock.rs`, `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/order/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
 
 ### Limits
 
