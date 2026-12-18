@@ -31,6 +31,7 @@ library="crates/cygnus-core"
 # named: a folder ends in /, a file is named whole.
 rules="
 	iroh=transport/
+	iroh_relay=transport/relayed.rs
 	rustls=tls/
 	sntrup761=tls/kx.rs,tls/kx/
 	curve25519_dalek=tls/kx.rs

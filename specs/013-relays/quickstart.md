@@ -42,11 +42,11 @@ revoked, the relay is left.
 
 ```rust
 let mut events = endpoint.events();
-while let Ok(event) = events.recv().await {
+while let Some(event) = events.next().await {
     match event {
         Event::Home(Some(relay)) => println!("found at {}", relay.url),
-        Event::Path { key, path: Path::Relay(relay) } => println!("{key} through {}", relay.url),
-        Event::Path { key, path: Path::Direct(address) } => println!("{key} direct at {address}"),
+        Event::Path { key, route: Route::Relay(relay) } => println!("{key} through {}", relay.url),
+        Event::Path { key, route: Route::Direct(address) } => println!("{key} direct at {address}"),
         _ => {}
     }
 }

@@ -20,6 +20,8 @@
 mod admit;
 mod endpoint;
 mod error;
+#[cfg(test)]
+mod relayed;
 mod relays;
 mod stream;
 #[cfg(test)]
@@ -130,8 +132,9 @@ pub enum Route {
     Relay(RelayInfo),
 }
 
-/// What happened on an endpoint (FR-021).
+/// What happened on an endpoint (FR-021). New kinds of events may come in a minor release.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Event {
     /// The node is now found at this home relay, or at none (spec 013, FR-002).
     Home(Option<RelayInfo>),

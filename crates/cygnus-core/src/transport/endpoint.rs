@@ -30,7 +30,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
-use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
+use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, NetReportConfig, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
 use iroh::tls::CaTlsConfig;
 use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey, Watcher};
 use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
@@ -259,12 +259,22 @@ fn servers(relaying: &Arc<Relaying>) -> CaTlsConfig {
     }))
 }
 
+/// What the transport probes of its relays: their latency, over HTTPS and QUIC address discovery,
+/// and no captive portal — a check over plain HTTP.
+fn net_report() -> NetReportConfig {
+    let mut config = NetReportConfig::default();
+    config.captive_portal_check = false;
+    config
+}
+
 /// The transport's builder for `options`, proving `credentials`, drawing from `random`, its relays
 /// `relaying`'s: cygnus's provider, offered to peers and to the transport's servers alike, the servers
 /// checked by what the node knows of relays, the ALPNs, no lookup — the empty preset —, a relay map of
-/// the home candidates alone, empty when there is none (spec 013, FR-001), the transport of `options`,
-/// no ticket kept — so no session resumed and no early data sent (spec 004, FR-006, AD-05) —, the bind
-/// addresses, and the port mapping only when `options` turns it on (FR-027, FR-035).
+/// the home candidates alone, empty when there is none (spec 013, FR-001), no captive-portal check —
+/// a plain HTTP request to port 80 of a relay's host, a service the configuration never named, readable
+/// on the wire (spec 013, FR-001; research R9) —, the transport of `options`, no ticket kept — so no
+/// session resumed and no early data sent (spec 004, FR-006, AD-05) —, the bind addresses, and the port
+/// mapping only when `options` turns it on (FR-027, FR-035).
 fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, relaying: &Arc<Relaying>) -> Result<iroh::endpoint::Builder, Error> {
     let address = options.listen;
     let failed = |reason: String| Error::Bind { address, reason };
@@ -274,6 +284,7 @@ fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, 
         .ca_tls_config(servers(relaying))
         .alpns(alpns(options))
         .relay_mode(RelayMode::Custom(relays::map_of(&relaying.home())))
+        .net_report_config(net_report())
         .transport_config(transport(options)?)
         .max_tls_tickets(0)
         .clear_ip_transports();
@@ -341,7 +352,7 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
 
 /// The node's place at the transport's address `address`: its IP addresses and ports, the home relay
 /// it is at as its record names it, and the relay server it runs, `serves`.
-fn place_of(address: &EndpointAddr, relaying: &Relaying, serves: &Option<RelayUrl>) -> Place {
+pub(super) fn place_of(address: &EndpointAddr, relaying: &Relaying, serves: &Option<RelayUrl>) -> Place {
     let locators = address.ip_addrs().copied().collect();
     let relays = address.relay_urls().filter_map(|url| relaying.reference(url)).collect();
     Place { locators, relays, serves: serves.clone() }
@@ -460,7 +471,7 @@ impl<S: Store> Endpoint<S> {
         let first = iroh.addr();
         members.place(&place_of(&first, &relaying, &serves));
         let home = first.relay_urls().next().and_then(|url| relaying.info(url));
-        let announced = Announcing { iroh: iroh.clone(), relaying: Arc::clone(&relaying), members: members.clone(), policy: judge, network, events: events.clone() };
+        let announced = Announcing { iroh: iroh.clone(), relaying: Arc::clone(&relaying), members: members.clone(), policy: judge, network, serves: serves.clone(), events: events.clone() };
         let announcing = tokio::spawn(relays::announce(announced));
         let locating = tokio::spawn(locate(iroh.watch_addr(), Locating { members, relaying, serves, events }, home));
         Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating, announcing })
@@ -543,11 +554,13 @@ impl<S: Store> Endpoint<S> {
         self.linking.lock().await.recv().await
     }
 
-    /// Closes the endpoint: every connection ends, and nothing more is dialed or accepted.
+    /// Closes the endpoint: every connection ends, nothing more is dialed or accepted, and its relays
+    /// are given back to the process (spec 013, FR-012).
     pub async fn close(&self) {
         self.accepting.abort();
         self.locating.abort();
         self.announcing.abort();
+        self.shared.relaying.close();
         self.iroh.close().await;
     }
 
@@ -559,12 +572,13 @@ impl<S: Store> Endpoint<S> {
 }
 
 impl<S: Store> Drop for Endpoint<S> {
-    /// The endpoint gone, its task stops and the transport closes, on the runtime when one is there to
-    /// run it.
+    /// The endpoint gone, its tasks stop, its relays are given back, and the transport closes, on the
+    /// runtime when one is there to run it.
     fn drop(&mut self) {
         self.accepting.abort();
         self.locating.abort();
         self.announcing.abort();
+        self.shared.relaying.close();
         if !self.iroh.is_closed()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {

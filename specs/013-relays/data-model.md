@@ -67,8 +67,9 @@ the place differs from the one its last record names (007 FR-011).
 ## Events and errors
 
 - `Event::Home(Option<RelayInfo>)`: the relay the node is at, when it changes.
-- `Event::Path { key, path }`: a connection's selected path changed. The path is
-  `Path::Direct(SocketAddr)` or `Path::Relay(RelayInfo)`.
+- `Event::Path { key, route }`: a connection's path, at its opening and at each change. The route
+  is `Route::Direct(SocketAddr)` or `Route::Relay(RelayInfo)` (not `Path`: `admission::Path` is the
+  policy's).
 - `Event::Relay { key, change }`: an announced relay taken or left, with why. For example, refused by
   the rules, or held by another endpoint with the same key.
 - `relay::Error` (FR-014) says the operation, the relay and the cause:
@@ -76,4 +77,4 @@ the place differs from the one its last record names (007 FR-011).
   - `Shared { url }`: another endpoint with the same key holds it (FR-012);
   - `Unreachable { key, peer, dial }`: no relay in common, no locator;
   - `Refused { url, why }`: a certificate check failed.
-- `access::Error::OwnPath { entry, what }` (003 FR-015).
+- `access::Error::ListOwnPath { signer, entry, what }` (003 FR-015).

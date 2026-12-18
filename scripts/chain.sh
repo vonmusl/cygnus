@@ -31,6 +31,9 @@
 #                                                         digits each) and links (their identifiers, 32)
 #                                                         named: <out>.revocations, its bytes in
 #                                                         hexadecimal
+#   sh scripts/chain.sh cert    <key> <host>              a self-signed certificate over <key>.key.pem, for
+#                                                         a relay that proves that key at <host>:
+#                                                         <key>.crt.pem; cygnus reads only its key
 #   sh scripts/chain.sh testset <dir>                     the throwaway keys and chains the tests read
 #
 #   options: --roles r,…        the roles the key holds, of member, relay, issuer, lists (member)
@@ -404,6 +407,15 @@ issued() {
 	make_issued "$is_issuer" "$is_out"
 }
 
+# A relay's certificate at $1.crt.pem, self-signed over the key $1.key.pem, for the host $2 (spec 013,
+# FR-001): a relay pinned by its key proves it in TLS, and cygnus reads nothing of the certificate but
+# that key. The name and the dates are what openssl asks for; cygnus reads neither.
+make_cert() {
+	fresh "$1.crt.pem"
+	openssl req -x509 -new -key "$1.key.pem" -subj "/CN=$2" -days 36500 -out "$1.crt.pem" 2>/dev/null ||
+		die "openssl could not make $1.crt.pem"
+}
+
 # A broken variant at $1.chain, alone in its chain: the link $2 (hexadecimal).
 variant() {
 	fresh "$1.chain"
@@ -418,6 +430,11 @@ revocation_set() {
 	# A key of each role: a relay, a member and relay — direct is a member.
 	issued "$rs_dir/root" "$rs_dir/relay" --roles relay
 	issued "$rs_dir/root" "$rs_dir/member-relay" --roles member,relay
+	# Relays the transport's tests run, each proving its key at a loopback address (spec 013).
+	issued "$rs_dir/root" "$rs_dir/relay-b" --roles relay
+	make_cert "$rs_dir/relay" 127.0.0.1
+	make_cert "$rs_dir/relay-b" 127.0.0.2
+	make_cert "$rs_dir/member-relay" 127.0.0.3
 	# Signers: two under the root, one under an issuer that grants the role lists.
 	issued "$rs_dir/root" "$rs_dir/lists-1" --roles lists
 	issued "$rs_dir/root" "$rs_dir/lists-2" --roles lists
@@ -579,6 +596,7 @@ revoke)
 	[ $# -ge 5 ] || usage
 	revocations "$@"
 	;;
+cert) [ $# -eq 2 ] || usage; make_cert "$1" "$2" ;;
 testset) [ $# -eq 1 ] || usage; testset "$1" ;;
 *) usage ;;
 esac

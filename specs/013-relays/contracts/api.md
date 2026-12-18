@@ -72,12 +72,12 @@ impl<S: Store> Endpoint<S> {
     pub fn home(&self) -> Option<RelayInfo>;        // the relay the node is at now
     pub fn relays(&self) -> Vec<RelayInfo>;         // every relay it may use now
 }
-pub enum Path { Direct(SocketAddr), Relay(RelayInfo) }
-impl Connection { pub fn path(&self) -> Option<Path>; }
+pub enum Route { Direct(SocketAddr), Relay(RelayInfo) }   // not `Path`: admission::Path is the policy's
+impl Connection { pub fn route(&self) -> Option<Route>; }
 
-// Event gains (non_exhaustive):
+// Event becomes non_exhaustive, and gains:
 Event::Home(Option<RelayInfo>)
-Event::Path { key: PublicKey, path: Path }
+Event::Path { key: PublicKey, route: Route }
 Event::Relay { key: PublicKey, taken: bool, why: Option<String> }
 
 // Error gains:
@@ -88,5 +88,6 @@ Error::Relay(relay::Error)
 
 ```rust
 // Error gains:
-Error::OwnPath { entry: String, what: &'static str }   // "its signer", "an issuer of its signer", "the root", "a link of its signer's chain"
+Error::ListOwnPath { signer: PublicKey, entry: Revocation, what: &'static str }
+// what: "its own signer", "the network's root", "an issuer on its signer's chain", "a link of its signer's chain"
 ```

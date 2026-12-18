@@ -134,3 +134,36 @@ Read in iroh 1.5.0 and iroh-relay 1.5.0 as released (the sources the lock pins).
   entry: a list that revokes another signer's path still silences that signer's list.
 - **Consequence**: the case the counting rule covered for a list's own path ("silences its own")
   cannot occur any more. The module's documentation says the new rule.
+
+## R9 — No captive-portal check (found while building)
+
+- **Finding**: iroh's report of the network (`net_report`) checks, on its first report, for a captive
+  portal: a GET over plain HTTP to `http://<relay host>/generate_204`, port 80, with the header
+  `X-Iroh-Challenge`. That is a service the configuration never named, readable by anyone on the path,
+  and it says iroh is in use. Stock iroh turns it on by default.
+- **Decision**: the builder sets `NetReportConfig` with `captive_portal_check = false`
+  (`Builder::net_report_config`, stable API). The HTTPS latency probes stay: they go over TLS to the
+  relay's own URL, checked by the verifier of R3, and they are the one way to measure a relay where
+  QUIC is blocked.
+- **Consequence**: behind a captive portal, iroh does not learn it is behind one; it finds out the
+  ordinary way, when its relays do not answer. Nothing else changes.
+- **Rejected**: keeping iroh's default. It sends plain text to a port the owner never named
+  (FR-001; constitution, Principle VI, "nothing cygnus-specific readable on the wire" by analogy).
+
+## R10 — A withdrawn home relay, as iroh as released holds it (found while building)
+
+- **Finding**: `Endpoint::remove_relay` takes the relay out of the map and starts a new report. When
+  the map holds no other candidate, the report prefers none, and iroh keeps its current home relay
+  (`handle_net_report_report` falls back to it). The connection to it stays open until it breaks.
+- **What cygnus does**:
+  - it drops the relay from what it knows, so it names it in the record no more (the record is signed
+    anew at once);
+  - it dials through it no more;
+  - the verifier refuses it at its next handshake (no key is pinned at its host any more).
+- **What stays**: the node's open connection to that relay, until it breaks or another candidate is
+  taken. A peer that still holds the node's older record can reach the node through it until then.
+  When another home candidate remains, iroh moves to it at that report.
+- **Not possible on iroh as released**: closing one relay connection, or clearing the home relay;
+  neither is in its API.
+- **Proposed**: an accepted deviation on FR-001 until cygnus's own implementation, which can close it
+  (Principle XV), or until iroh offers it. Asked of the maintainer in the PR.

@@ -26,12 +26,12 @@ fn options() -> Options {
 }
 
 /// The lists of the tests: the nodes under the root, to depth 2, as the group `regular`.
-fn lists() -> Lists {
+pub(super) fn lists() -> Lists {
     Lists::new(Whitelist::new(vec![Group::new(key("root"), 2, group("regular"))]), Blacklist::default())
 }
 
 /// The endpoint of the throwaway node `name`, with `options`, admitting by `policy`.
-async fn endpoint_with(name: &str, options: Options, policy: Arc<dyn Admission>) -> Endpoint {
+pub(super) async fn endpoint_with(name: &str, options: Options, policy: Arc<dyn Admission>) -> Endpoint {
     let random: SharedRandom = counting();
     Endpoint::bind(options, credentials(name), policy, random, Box::new(Timeless::new(0))).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
 }
@@ -435,7 +435,7 @@ async fn a_key_with_no_locator_fails_at_once() {
 }
 
 /// The default policy of the tests for the test set's root: one rule of each `(direction, selector)`.
-fn access(rules: &[(Direction, &str)]) -> Access {
+pub(super) fn access(rules: &[(Direction, &str)]) -> Access {
     let rules = rules.iter().map(|(direction, selector)| Rule::new(*direction, vec![selector.parse().expect("a selector")], None, Vec::new()).expect("a rule")).collect();
     Access::new(key("root"), Vec::new(), rules, Blacklist::default())
 }
@@ -531,7 +531,7 @@ fn serving() -> Options {
 
 /// A policy for the test set's root that admits anyone asking for it, for every use: the members' table
 /// still asks every record's chain to reach the root.
-fn everyone() -> Access {
+pub(super) fn everyone() -> Access {
     access(&[(Direction::Control, "anyone"), (Direction::In, "anyone"), (Direction::Out, "anyone")])
 }
 
@@ -544,7 +544,7 @@ async fn link(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Connecti
 }
 
 /// Sends `messages` on a new stream of `connection`, and ends it.
-async fn send_all(connection: &Connection, messages: &[Vec<u8>]) {
+pub(super) async fn send_all(connection: &Connection, messages: &[Vec<u8>]) {
     let mut stream = connection.open(0).await.unwrap();
     let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
     stream.send(&messages).await.unwrap();
@@ -552,7 +552,7 @@ async fn send_all(connection: &Connection, messages: &[Vec<u8>]) {
 }
 
 /// Every message of the next stream the peer of `connection` opens, to its end.
-async fn receive_all(connection: &Connection) -> Vec<Vec<u8>> {
+pub(super) async fn receive_all(connection: &Connection) -> Vec<Vec<u8>> {
     let (_, mut stream) = connection.accept().await.unwrap();
     let mut messages = Vec::new();
     while let Some(message) = stream.receive().await.unwrap() {

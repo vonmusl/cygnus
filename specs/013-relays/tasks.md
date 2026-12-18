@@ -17,69 +17,73 @@ Labels:
 
 ## Phase 2: The list that names its own path (L)
 
-- [ ] T003 [L] `access/revocation.rs`: `take` refuses a list naming its signer, an issuer of its chain,
+- [x] T003 [L] `access/revocation.rs`: `take` refuses a list naming its signer, an issuer of its chain,
   the root, or a link of its chain. New `access::Error::OwnPath`. The module's documentation gets the
   rule (003 FR-015).
-- [ ] T004 [L] `access/tests.rs`: one refused list for each of the four, and the scenario of US2 #4.
+- [x] T004 [L] `access/tests.rs`: one refused list for each of the four, and the scenario of US2 #4.
   Revoking another signer's issuer still silences that signer's list.
 
 ## Phase 3: Foundations (R)
 
-- [ ] T005 [R] `relay/mod.rs`: `RelayUrl` (parse, bounds), `Check`, `Relay`, `Relays`, `RelayInfo`,
+- [x] T005 [R] `relay/mod.rs`: `RelayUrl` (parse, bounds), `Check`, `Relay`, `Relays`, `RelayInfo`,
   `relay::Error` (FR-014), and the limits.
-- [ ] T006 [R] `relay/known.rs` (pure): the declared and announced relays; home candidates, declared
+- [x] T006 [R] `relay/known.rs` (pure): the declared and announced relays; home candidates, declared
   first, then by key, at most 4; dial relays; the checks per host; `info`.
-- [ ] T007 [R] `record/mod.rs`: `cy-relays` (keys or URLs, at most 4, none twice) and `cy-serves`, read
+- [x] T007 [R] `record/mod.rs`: `cy-relays` (keys or URLs, at most 4, none twice) and `cy-serves`, read
   strictly and written deterministically. `RelayRef`. `Fields` gains the relays and what it serves
   (007 FR-011).
-- [ ] T008 [R] `config/mod.rs`, `config/toml.rs`: `Options::relays` and `Options::serves`, their
+- [x] T008 [R] `config/mod.rs`, `config/toml.rs`: `Options::relays` and `Options::serves`, their
   validation, and `[[relays.home]]`, `[[relays.dial]]`, `[endpoint] serves` (005 FR-001).
-- [ ] T009 [R] `tls/relay.rs`: the rustls `ServerCertVerifier` over the known relays. A pinned key
+- [x] T009 [R] `tls/relay.rs`: the rustls `ServerCertVerifier` over the known relays. A pinned key
   checks the certificate's key, and its handshake signature through the provider's algorithms; Web PKI
   delegates to rustls's verifier; any other host is refused (FR-001, 004 FR-034).
-- [ ] T010 [R] `relay/registry.rs`: the process-wide set of (key, relay) pairs (FR-012).
+- [x] T010 [R] `relay/registry.rs`: the process-wide set of (key, relay) pairs (FR-012).
 
 ## Phase 4: The endpoint (R)
 
-- [ ] T011 [R] `members/mod.rs`: the place (locators, home relay, serves), signed again when it
+- [x] T011 [R] `members/mod.rs`: the place (locators, home relay, serves), signed again when it
   changes. `Member::relays`, `Member::serves`; both in the subscription (007 FR-011, FR-013).
-- [ ] T012 [R] `transport/endpoint.rs`: the builder gets `RelayMode::Custom` with the home candidates
+- [x] T012 [R] `transport/endpoint.rs`: the builder gets `RelayMode::Custom` with the home candidates
   and `ca_tls_config` with `tls::relay`. The registry is checked at bind. The address watch places
   the home relay. `Endpoint::home`, `Endpoint::relays`. `Event::Home` (FR-002).
-- [ ] T013 [R] `transport/`: a task follows the members' changes. An announced relay (role `relay`,
-  `cy-serves`, `judge_relay`) is taken in and out of the known relays and iroh's map. `Event::Relay`
-  (FR-001, Q3).
-- [ ] T014 [R] `transport/`: a dial by key gets the locators and the relays in common. A record with no
+- [x] T013 [R] `transport/`: a task follows the members' changes. An announced relay (role `relay`,
+  `cy-serves`, judged by the policy as `Purpose::Relay`) is taken in and out of the known relays and
+  iroh's map, and the node's record signed anew. `Event::Relay` (FR-001, Q3).
+- [x] T014 [R] `transport/`: a dial by key gets the locators and the relays in common. A record with no
   locator and no relay in common fails at once with `relay::Error::Unreachable` (007 FR-010, FR-002).
-- [ ] T015 [R] `transport/`: each connection's path from `paths_stream`. `Connection::path` and
-  `Event::Path` on every change of the selected path (FR-013, FR-003).
+- [x] T015 [R] `transport/`: each connection's route from iroh's path events. `Connection::route` and
+  `Event::Path` at the opening and on every change of the selected path (FR-013, FR-003). Named
+  `Route`, since `admission::Path` is the policy's.
 
 ## Phase 5: Tests
 
-- [ ] T016 [R] `crates/cygnus-core/Cargo.toml`: dev-dependency `iroh-relay` 1.5.0 (`server`,
+- [x] T016 [R] `crates/cygnus-core/Cargo.toml`: dev-dependency `iroh-relay` 1.5.0 (`server`,
   `tls-aws-lc-rs`). `tests/contracts/cargo-deps.sh`: a ceiling for test packages (429), and a check
   that `iroh-relay`'s server never enters `cygnus-core`'s own dependencies (Q2).
-- [ ] T017 [R] `scripts/chain.sh cert <key> <host>`: a self-signed certificate over the key. `testset`
+- [x] T017 [R] `scripts/chain.sh cert <key> <host>`: a self-signed certificate over the key. `testset`
   makes two relays' keys and certificates, and a member with the role `relay`.
-- [ ] T018 [P] [R] `relay/tests.rs`:
+- [x] T018 [P] [R] `relay/tests.rs`:
   - URLs refused;
   - the known relays (order, bound, withdrawal);
-  - the verifier: the right key, another key, a host not known, Web PKI against a self-signed
-    certificate.
-- [ ] T019 [P] [R] `record/tests.rs` and `config/tests.rs`:
+  - in `tls/tests.rs`, beside the verifier: the right key, another key, a host not known, the Web
+    PKI asked only where declared. The real Web PKI against a self-signed certificate is in T020.
+- [x] T019 [P] [R] `record/tests.rs` and `config/tests.rs`:
   - `cy-relays` and `cy-serves`, their bounds, a duplicate;
   - the TOML round trip with relays;
   - every refusal naming its path.
-- [ ] T020 [R] `transport/relayed.rs` (tests): two stock relays on loopback.
+- [x] T020 [R] `transport/relayed.rs` (tests): two stock relays on loopback.
   - Two peers with no direct path meet through a pinned relay (FR-003, FR-015, SC-005).
   - A relay the dialer did not declare is refused (FR-001).
   - The move (US4, SC-003): a node with two home candidates loses its relay, moves to the other,
     signs again, and is reached there.
-  - A relayed connection becomes direct, and the events tell it (FR-013).
+  - A relayed connection says its relay, a direct one its address, and the events tell each (FR-013).
+    The move from one to the other is iroh's holepunching, which loopback cannot stage: iroh tries
+    every path it knows at once, and on one host the direct one always opens first.
   - An announced relay is taken, then left on revocation (Q3).
-  - Two endpoints with the same key and one relay: the second is refused (FR-012).
+  - Two endpoints with the same key and one relay: the second is refused, and the relay is free again
+    once the first closes (FR-012).
   - The `rules` mark (FR-011).
-- [ ] T021 [R] `tests/silence.rs`: an endpoint with an empty relay map, and only a `relay` rule, sends
+- [x] T021 [R] `tests/silence.rs`: an endpoint with an empty relay map, and only a `relay` rule, sends
   nothing (004 FR-035).
 
 ## Phase 6: Documents and checks

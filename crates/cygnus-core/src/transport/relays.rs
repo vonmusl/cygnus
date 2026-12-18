@@ -53,8 +53,8 @@ pub(super) struct Relaying {
     key: PublicKey,
     /// The relays declared and announced.
     known: RwLock<Known>,
-    /// The relays the endpoint's key holds in the process.
-    registration: Mutex<Registration>,
+    /// The relays the endpoint's key holds in the process, until the endpoint closes.
+    registration: Mutex<Option<Registration>>,
     /// The policy's holds of the announced relays, by member.
     holds: Mutex<BTreeMap<PublicKey, Hold>>,
 }
@@ -72,7 +72,14 @@ impl Relaying {
     pub(super) fn new(key: PublicKey, declared: Relays) -> Result<Relaying, crate::relay::Error> {
         let known = Known::new(declared);
         let registration = Registration::new(key, &known.all())?;
-        Ok(Relaying { key, known: RwLock::new(known), registration: Mutex::new(registration), holds: Mutex::new(BTreeMap::new()) })
+        Ok(Relaying { key, known: RwLock::new(known), registration: Mutex::new(Some(registration)), holds: Mutex::new(BTreeMap::new()) })
+    }
+
+    /// The endpoint closed: every relay given back to the registry at once — iroh may hold this state a
+    /// while longer, through the certificate check — and every hold of the policy dropped.
+    pub(super) fn close(&self) {
+        drop(self.registration.lock().unwrap_or_else(PoisonError::into_inner).take());
+        drop(core::mem::take(&mut *self.holds.lock().unwrap_or_else(PoisonError::into_inner)));
     }
 
     /// The home candidates now.
@@ -107,8 +114,9 @@ impl Relaying {
         self.known.read().unwrap_or_else(PoisonError::into_inner).dial()
     }
 
-    /// The relay member `key` serves at `url` taken in, when it is new: held in the registry, or refused
-    /// when another endpoint of this key holds it. The home candidates before and after.
+    /// The relay member `key` serves at `url` taken in, when it is new and the endpoint open: held in the
+    /// registry, or refused when another endpoint of this key holds it. The home candidates before and
+    /// after.
     fn announce(&self, key: PublicKey, url: RelayUrl, hold: Hold) -> Result<Option<Moved>, crate::relay::Error> {
         let mut known = self.known.write().unwrap_or_else(PoisonError::into_inner);
         let before = known.home();
@@ -116,6 +124,9 @@ impl Relaying {
             return Ok(None);
         }
         let mut registration = self.registration.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(registration) = registration.as_mut() else {
+            return Ok(None);
+        };
         if let Some(old) = known.withdraw(&key) {
             registration.release(&old);
         }
@@ -134,7 +145,9 @@ impl Relaying {
         let url = known.withdraw(key)?;
         let declared = known.all().contains(&url);
         if !declared {
-            self.registration.lock().unwrap_or_else(PoisonError::into_inner).release(&url);
+            if let Some(registration) = self.registration.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+                registration.release(&url);
+            }
         }
         let after = known.home();
         drop(known);
@@ -143,15 +156,19 @@ impl Relaying {
     }
 }
 
-/// iroh's relay map moved from the home candidates `before` to `after`: each that left removed, each
-/// that joined inserted.
-async fn remap(iroh: &iroh::Endpoint, before: &[RelayUrl], after: &[RelayUrl]) {
+/// iroh's relay map moved from the home candidates `before` to `after` — each that left removed, each
+/// that joined inserted —, and the node's record signed anew where it names a relay no longer known.
+/// iroh as released keeps its home relay when the map holds no other candidate (research R10): cygnus
+/// then names it no more, dials through it no more, and refuses it at its next handshake.
+async fn remap<S: Store>(announcing: &Announcing<S>, before: &[RelayUrl], after: &[RelayUrl]) {
+    let iroh = &announcing.iroh;
     for url in before.iter().filter(|url| !after.contains(url)).filter_map(theirs) {
         iroh.remove_relay(&url).await;
     }
     for url in after.iter().filter(|url| !before.contains(url)).filter_map(theirs) {
         iroh.insert_relay(url.clone(), Arc::new(RelayConfig::from(url))).await;
     }
+    announcing.members.place(&super::endpoint::place_of(&iroh.addr(), &announcing.relaying, &announcing.serves));
 }
 
 /// What the announcing task needs.
@@ -166,6 +183,8 @@ pub(super) struct Announcing<S: Store> {
     pub(super) policy: Arc<dyn Admission>,
     /// The network's root key.
     pub(super) network: PublicKey,
+    /// The relay server the node runs.
+    pub(super) serves: Option<RelayUrl>,
     /// Where the events go.
     pub(super) events: broadcast::Sender<Event>,
 }
@@ -214,7 +233,7 @@ async fn consider<S: Store + 'static>(announcing: &Announcing<S>, verdicts: &tok
     match announcing.relaying.announce(key, url, hold) {
         Ok(None) => {}
         Ok(Some((before, after))) => {
-            remap(&announcing.iroh, &before, &after).await;
+            remap(announcing, &before, &after).await;
             let _ = announcing.events.send(Event::Relay { key, taken: true, why: None });
         }
         Err(refused) => {
@@ -226,7 +245,7 @@ async fn consider<S: Store + 'static>(announcing: &Announcing<S>, verdicts: &tok
 /// Leaves the relay of member `key`, when it was taken, for `why`.
 async fn leave<S: Store>(announcing: &Announcing<S>, key: &PublicKey, why: Option<String>) {
     if let Some((url, before, after)) = announcing.relaying.withdraw(key) {
-        remap(&announcing.iroh, &before, &after).await;
+        remap(announcing, &before, &after).await;
         let why = why.unwrap_or_else(|| alloc::format!("its record no longer announces the relay at {url}"));
         let _ = announcing.events.send(Event::Relay { key: *key, taken: false, why: Some(why) });
     }

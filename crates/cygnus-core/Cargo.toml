@@ -50,6 +50,10 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }
+# iroh's own relay server, run in the tests on loopback so that cygnus is proven against a stock relay
+# (spec 013, FR-015). Test-only, on the maintainer's word (feature 022, Q2): it never reaches a crate
+# that depends on cygnus-core. Its feature `server` turns on `tls-ring`; the peers keep aws-lc-rs.
+iroh-relay = { version = "1.5.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 
 [[test]]
 name = "spec_format"
