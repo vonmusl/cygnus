@@ -15,7 +15,8 @@
 | `LICENSE`, `COPYING` | The terms: the LGPL 3.0 — cygnus is under it or any later version —, and the GPL 3.0 it builds on |
 | `mise.toml` | The repository's tasks |
 | `Cargo.toml`, `Cargo.lock` | The workspace and every locked package |
-| `crates/cygnus-core/` | The library: identity, chains and the COSE envelope they share with revocation lists and members' records, the admission interface, the access rules and revocations that are its default policy, the lists, the orderings of the records a node signs, the members' records and table, the TLS profiles and the interfaces of an application's own cryptography, the transport, the configuration |
+| `crates/cygnus-core/` | The library, which names a node by its key alone: identity, chains and the COSE envelope they share with revocation lists and members' records, the admission interface, the access rules and revocations that are its default policy, the lists, the orderings of the records a node signs, the members' records, their table and the store that keeps them, the TLS profiles and the interfaces of an application's own cryptography, the transport, the configuration |
+| `crates/cygnus-vpn/` | The VPN, an application on the library: for now the IPv6 names of a key — identifier, address, subnet, UUID —, `no_std` |
 | `scripts/chain.sh` | Makes keys, COSE links, chains and revocation lists with openssl in POSIX `sh`, and the tests' throwaway set: good chains and lists, one broken chain per rule, and lists the policy must refuse |
 | `.gitignore` | What git never tracks: build output, agents' folders, Spec Kit's generated scaffold |
 | `.specify/memory/constitution.md` | The constitution: the philosophy, the goals that follow from it, and the principles that follow from both |
