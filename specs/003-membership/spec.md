@@ -180,10 +180,10 @@ and a peer of no group refused.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/mod.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-015** `[pending]` — The system MUST refuse whole, before it is held, a revocation list that names a key or a link identifier on its own signer's path — the signer's key, the key of every issuer on its chain up to the network's root, the root's key, or the identifier of a link of that chain —, saying which entry and why: nothing a list's authority comes from can be revoked by that list; a key above a list key is revoked by a list of another signer, or by the application's blacklist.
+- **FR-015** `[implemented]` — The system MUST refuse whole, before it is held, a revocation list that names a key or a link identifier on its own signer's path — the signer's key, the key of every issuer on its chain up to the network's root, the root's key, or the identifier of a link of that chain —, saying which entry and why: nothing a list's authority comes from can be revoked by that list; a key above a list key is revoked by a list of another signer, or by the application's blacklist.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/access/revocation.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`
 
 ### Directions
 

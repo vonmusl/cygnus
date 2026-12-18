@@ -1,0 +1,73 @@
+# Relays
+
+**How a peer goes through its network's relays: the ones it is told of, checked by their keys, and stock iroh relays as they are.**
+
+---
+
+## 💡 About
+
+🛰️ `crates/cygnus-core/src/relay/` holds what a peer knows of relays, and `transport/relays.rs` joins it to iroh (spec 013). A relay is a hop for two members that cannot reach each other directly: each keeps a connection open to one, and the first packets go through it while iroh punches the direct path beside them. A relay carries ciphertext and nothing else.
+
+🏗️ **The peer's side only.** The relay daemon the network's owner runs, `cygnus-relay`, is a crate of its own: iroh's stock relay, with cygnus's access control and the members' records above it. Everything here is what a peer does, and it works the same against a `cygnus-relay` and against a stock iroh relay (spec 013, FR-015).
+
+🤫 **None by default.** A node with no relay declared and none announced uses no relay: iroh's map is empty and nothing goes out (spec 013, SC-004; the silence test proves it). n0's public relays are never a default, and never named.
+
+## 📋 Declared relays
+
+🧾 The configuration names a node's relays ([config.md](config.md)):
+
+```toml
+[[relays.home]]                      # where the node waits to be reached: at most 4
+url = "https://relay.example:443"
+key = "<the relay's key, 64 hexadecimal digits>"
+
+[[relays.home]]
+url = "https://stock.example"
+webpki = true                         # a relay checked under the Web PKI, as any stock iroh relay
+
+[[relays.dial]]                       # where it may go to reach a peer: at most 16; the home relays when absent
+url = "https://relay.example:443"
+key = "<the relay's key>"
+```
+
+🔗 A URL is read strictly: `https`, a host — a DNS name, an IPv4 address or a bracketed IPv6 address —, a port or none, at most 256 bytes, no user, path, query or fragment. Its canonical form leaves the port out when it is 443. A relay names exactly one check: its key, or `webpki = true`. A URL twice, or two checks, is refused, naming the list.
+
+## 🔑 Checked by its key
+
+🪪 A relay declared by its key proves it in TLS. Its certificate's public key must be exactly that Ed25519 key, and the handshake's signature must verify under it; nothing else of the certificate is read — not its names, its issuer or its dates (constitution, Principle III; `crates/cygnus-core/src/tls/relay.rs`). The operator makes the certificate with any tool:
+
+```sh
+sh scripts/chain.sh cert relay relay.example   # relay.key.pem → relay.crt.pem, self-signed
+```
+
+🌐 A relay declared under the Web PKI is checked as iroh checks any stock relay. A certificate from a host where no relay is known is refused: a node goes through no relay it was not told of, whatever a peer's record names. Every refusal is published as `Event::RelayRefused`, with `relay::Error::Certificate` naming the host and why; iroh tries again in its own time.
+
+## 🏠 One home relay
+
+🧭 The home candidates are the declared ones, then the announced ones in the order of their keys, at most 4. They fill iroh's relay map, and iroh keeps the node at the nearest of them; when it is lost, iroh moves to another at its next report of the network, every 20 to 26 seconds (spec 013, FR-002, US4). Each move is told as `Event::Home`, and the node signs its record anew, naming the relay it is now at (`cy-relays`): by its key, or by its URL for one under the Web PKI ([lookup.md](lookup.md)). `Endpoint::home` says where the node is now.
+
+> 🔭 One home relay at a time is iroh's way. cygnus's own implementation, when iroh leaves, will let an application hold several at once if it chooses to (constitution, Principle XV).
+
+## 📣 Announced relays
+
+📡 A network can announce its own relays. A member whose chain grants it the role `relay` says in its record the URL it serves at (`cy-serves`), and proves there the key that signed that record. Another node takes it as a relay when its record is taken and a rule of the direction `relay` allows it ([access.md](access.md)): it is judged by the node's policy as `Purpose::Relay`, on the path `Path::Record`. A taken relay is a dial relay and a home candidate, listed by `Endpoint::relays` as one that applies the network's rules. `Event::Relay` tells what became of each: `Announced::Taken`; `Refused` with a typed error when the rules do not allow it (`relay::Error::Judged`), its member's chain does not grant it the role (`NotRelay`), or another endpoint of this key holds it (`Shared`); `Left` with why, after it was taken.
+
+🧩 Its record comes in through the members' table like any member's, so the table's own rule — the direction `control` — must admit it too: a chain that grants it both `member` and `relay`, or a rule that names it.
+
+🚪 It is left the moment its record leaves the table or the policy revokes it: unlisted, out of iroh's map, named in the node's record no more — signed anew at once —, and refused at its next handshake.
+
+> ⚠️ **What iroh as released keeps.** When the relay left was the node's home and no other candidate remains, iroh keeps its connection to it open until it breaks: its API can neither close one relay connection nor clear the home relay. A peer that still holds the node's older record can reach it through that relay until then (research R10 of spec 013). The question of accepting this until cygnus's own implementation is open.
+
+## 📞 Dialing by key
+
+🎯 A dial by key alone reads the peer's record: its locators, and the relays it names. It goes through the ones that are also this node's dial relays, at once beside the locators, and iroh punches the direct path while the first packets go through the relay (spec 013, FR-003). When the record names relays and none is in common, and no locator is left, the dial fails at once with `relay::Error::Unreachable`, naming the relays on both sides.
+
+## 🛣️ Routes
+
+🗺️ `Connection::route` says how a connection goes now: `Route::Direct` with the peer's address, or `Route::Relay` with the relay, its key, and whether it applies the network's rules. `Event::Path` publishes it at the opening and at each change. The policy's own view of the path, `admission::Path`, is told of every move as before ([transport.md](transport.md)).
+
+## 🔒 What else holds
+
+- 👥 **One key, one relay, one process.** Two endpoints of one key in one process never hold the same relay: the second is refused, naming the relay and the key (spec 013, FR-012). A relay serves one connection per key.
+- 🙊 **No captive-portal check.** iroh's report of the network would ask a relay's host, over plain HTTP on port 80, whether a captive portal intercepts it. cygnus turns that off: it is a service the configuration never named, readable on the wire. The latency probes stay, over HTTPS to the relay's own URL (research R9).
+- 🧪 **Proven against iroh's own relay.** The tests run iroh's relay server as released, on loopback, with self-signed certificates over throwaway keys, and peers of the default profile meet through it ([`transport/relayed.rs`](../crates/cygnus-core/src/transport/relayed.rs)).

@@ -218,19 +218,19 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
+- **FR-010** `[implemented]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`
-  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-011** `[pending]` — The system MUST put in its record exactly the claims of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, as a COSE_Sign1 message of the type `cygnus-record-v1`; give it an order from the ordering interface (FR-020); sign a new one whenever its locators, the home relay it is at or the URL it serves as a relay change, and only then — never to renew one that nothing changed —; and, when the replication brings a record of its own key that is not the one it signed last and whose order is not below its own, move its ordering past that order and sign a new record at once, so that a node that lost its epoch takes its place back in one round.
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
+- **FR-011** `[implemented]` — The system MUST put in its record exactly the claims of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, as a COSE_Sign1 message of the type `cygnus-record-v1`; give it an order from the ordering interface (FR-020); sign a new one whenever its locators, the home relay it is at or the URL it serves as a relay change, and only then — never to renew one that nothing changed —; and, when the replication brings a record of its own key that is not the one it signed last and whose order is not below its own, move its ordering past that order and sign a new record at once, so that a node that lost its epoch takes its place back in one round.
   - **Standard**: [RFC-8032] §5.1.6 · [RFC-9052] §4.2, §4.4 · [RFC-9596] §2 · [RFC-8949] §4.2.1 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/cose/mod.rs`, `crates/cygnus-core/src/cose/cbor.rs`
-  - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
+  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/relays.rs`
+  - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
 - **FR-012** `[implemented]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/access/revocation.rs`
   - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/access/tests.rs`
-- **FR-013** `[pending]` — The system MUST offer the application the lookup by key, and the table as a subscription — every member known, with its key, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
+- **FR-013** `[implemented]` — The system MUST offer the application the lookup by key, and the table as a subscription — every member known, with its key, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`

@@ -70,11 +70,16 @@ the place differs from the one its last record names (007 FR-011).
 - `Event::Path { key, route }`: a connection's path, at its opening and at each change. The route
   is `Route::Direct(SocketAddr)` or `Route::Relay(RelayInfo)` (not `Path`: `admission::Path` is the
   policy's).
-- `Event::Relay { key, change }`: an announced relay taken or left, with why. For example, refused by
-  the rules, or held by another endpoint with the same key.
+- `Event::Relay { key, url, announced }`: what became of an announced relay — `Announced::Taken`,
+  `Refused(relay::Error)` when it was not taken (the rules, a chain without the role, another
+  endpoint of the same key), or `Left(why)` after it was.
+- `Event::RelayRefused(relay::Error)`: a known relay's certificate refused at its handshake.
 - `relay::Error` (FR-014) says the operation, the relay and the cause:
+  - `Url { url, why }`: reading a URL;
   - `Declare { list, url, why }`;
-  - `Shared { url }`: another endpoint with the same key holds it (FR-012);
-  - `Unreachable { key, peer, dial }`: no relay in common, no locator;
-  - `Refused { url, why }`: a certificate check failed.
+  - `Shared { url, key }`: another endpoint with the same key holds it (FR-012);
+  - `Judged { key, url, refused }`: the policy does not allow an announced relay;
+  - `NotRelay { key, url }`: a member announces a relay its chain does not grant it to serve;
+  - `Certificate { host, why }`: a relay's certificate refused;
+  - `Unreachable { key, peer, dial }`: no relay in common, no locator.
 - `access::Error::ListOwnPath { signer, entry, what }` (003 FR-015).

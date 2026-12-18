@@ -27,10 +27,13 @@ pub struct RelayInfo { pub url: RelayUrl, pub key: Option<PublicKey>, pub rules:
 
 #[non_exhaustive]
 pub enum Error {
-    Declare { list: &'static str, url: String, why: &'static str },
-    Shared { url: RelayUrl },
-    Unreachable { key: PublicKey, peer: Vec<String>, dial: Vec<RelayUrl> },
-    Refused { url: String, why: String },
+    Url { url: String, why: &'static str },                        // reading
+    Declare { list: &'static str, url: String, why: &'static str }, // declaring
+    Shared { url: RelayUrl, key: PublicKey },                       // registering (FR-012)
+    Judged { key: PublicKey, url: RelayUrl, refused: Refused },     // judging an announced relay
+    NotRelay { key: PublicKey, url: RelayUrl },                     // its chain grants no `relay`
+    Certificate { host: String, why: &'static str },                // checking a relay's certificate
+    Unreachable { key: PublicKey, peer: Listed<RelayRef>, dial: Listed<RelayUrl> }, // choosing
 }
 ```
 
@@ -78,7 +81,9 @@ impl Connection { pub fn route(&self) -> Option<Route>; }
 // Event becomes non_exhaustive, and gains:
 Event::Home(Option<RelayInfo>)
 Event::Path { key: PublicKey, route: Route }
-Event::Relay { key: PublicKey, taken: bool, why: Option<String> }
+Event::RelayRefused(relay::Error)                                 // a known relay's certificate refused
+Event::Relay { key: PublicKey, url: RelayUrl, announced: Announced } // an announced relay
+#[non_exhaustive] pub enum Announced { Taken, Refused(relay::Error), Left(String) }
 
 // Error gains:
 Error::Relay(relay::Error)

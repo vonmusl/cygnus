@@ -88,9 +88,9 @@ Labels:
 
 ## Phase 6: Documents and checks
 
-- [ ] T022 [P] `docs/relays.md` (new), `docs/lookup.md`, `docs/transport.md`, `docs/config.md`,
+- [x] T022 [P] `docs/relays.md` (new), `docs/lookup.md`, `docs/transport.md`, `docs/config.md`,
   `docs/access.md`, `docs/organization.md`, `README.md`, the crate's documentation.
-- [ ] T023 Mark `[implemented]` with **Code** and **Test**:
+- [x] T023 Mark `[implemented]` with **Code** and **Test**:
   - 003 FR-015;
   - 004 FR-034;
   - 005 FR-001;

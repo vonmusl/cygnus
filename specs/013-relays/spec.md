@@ -152,14 +152,14 @@ dials it by key reach it there.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST keep two lists of relays: its home relays — at most four: those its configuration declares, then those its network announces (FR-001), in the order of their keys —, the candidates among which the transport keeps it connected at one, the nearest by the transport's own measure, moving to another when that one is lost, and at which it can be reached; its record announces the one it is at (`specs/007-lookup`), and is signed anew when it moves; and its dial relays, through which it may reach others — those its configuration declares, its home relays when it declares none, and those its network announces —; and reach a peer through a relay only when that relay is a home relay the peer's record announces and among its own dial relays.
+- **FR-002** `[implemented]` — The system MUST keep two lists of relays: its home relays — at most four: those its configuration declares, then those its network announces (FR-001), in the order of their keys —, the candidates among which the transport keeps it connected at one, the nearest by the transport's own measure, moving to another when that one is lost, and at which it can be reached; its record announces the one it is at (`specs/007-lookup`), and is signed anew when it moves; and its dial relays, through which it may reach others — those its configuration declares, its home relays when it declares none, and those its network announces —; and reach a peer through a relay only when that relay is a home relay the peer's record announces and among its own dial relays.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-003** `[pending]` — The system MUST open a connection to a peer whose direct path is not known through a relay at once, searching for a direct path at the same time, coordinated over the relay; move the connection to the direct path when it opens; and carry its packets, where the network refuses UDP, inside the relay's own TLS over TCP — the one exception to one cipher on traffic, which adds no secrecy and takes none away.
+  - **Code**: `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
+- **FR-003** `[field validation]` — The system MUST open a connection to a peer whose direct path is not known through a relay at once, searching for a direct path at the same time, coordinated over the relay; move the connection to the direct path when it opens; and carry its packets, where the network refuses UDP, inside the relay's own TLS over TCP — the one exception to one cipher on traffic, which adds no secrecy and takes none away.
   - **Standard**: [LIT-IROH] · [RFC-9308] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`
 - **FR-006** `[pending]` — The system MUST run, when the configuration asks, a relay server on the node, which proves the node's key to its clients, and carries between two clients only what they send each other, untouched — never reading, checking or encrypting it again.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
@@ -180,22 +180,22 @@ dials it by key reach it there.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-011** `[pending]` — The system MUST speak to a stock relay — one that checks no chain — with the peers' key exchanges and suites and its certificate checked under the Web PKI (`specs/004-transport`, FR-034), and mark it, in what it shows the application, as a relay that applies none of the rules of FR-007 to FR-010.
+- **FR-011** `[implemented]` — The system MUST speak to a stock relay — one that checks no chain — with the peers' key exchanges and suites and its certificate checked under the Web PKI (`specs/004-transport`, FR-034), and mark it, in what it shows the application, as a relay that applies none of the rules of FR-007 to FR-010.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-012** `[pending]` — The system MUST keep each network's relays apart: an endpoint is found only at the home relays of the network it is in, its record announces no relay of another network, and two endpoints with the same key never register at the same relay.
+  - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/tls/relay.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
+- **FR-012** `[implemented]` — The system MUST keep each network's relays apart: an endpoint is found only at the home relays of the network it is in, its record announces no relay of another network, and two endpoints with the same key never register at the same relay.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-013** `[pending]` — The system MUST publish, for every connection, whether its path is direct or goes through a relay, and which, when that changes.
+  - **Code**: `crates/cygnus-core/src/relay/registry.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
+- **FR-013** `[implemented]` — The system MUST publish, for every connection, whether its path is direct or goes through a relay, and which, when that changes.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-014** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — register, choose, carry, judge —, the relay or the client, the cause, and the limit involved.
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`
+- **FR-014** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — register, choose, carry, judge —, the relay or the client, the cause, and the limit involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/tls/relay.rs`
+  - **Test**: `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
 - **FR-015** `[pending]` — The system MUST speak iroh's relay protocol as released, unchanged, to every relay and as every relay: a peer of any application on `cygnus-core` uses a stock iroh relay the configuration names as a hop, transparently, with nothing of its own protocol lost but the relay's rules (FR-011); and `cygnus-relay` is iroh's stock relay underneath, with `cygnus-core`'s access control, egregora's spreading and merkv's stores — the members' table among them — above it, so that a stock iroh endpoint speaks to it as to any iroh relay.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
