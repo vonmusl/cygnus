@@ -30,4 +30,4 @@
 
 🧭 **Why not a lookup among nodes.** Yggdrasil finds a key from an address by asking the network: links between nodes, a spanning tree over them, filters of the subnets behind each link, and lookups that travel the tree. That suits a global mesh, where no one can hold every member. A permissioned network knows its members, so each can hold them all: a read of the local table is faster than any round trip, tells no other member what was sought, and leaves no tree for a member to steer.
 
-> 🚧 **Specified, not built yet.** The record's home relays and distances to relays (`cy-relays`, `cy-distances`), and the relays a dial by key takes from the table, come with the relays (spec 013; spec 007, FR-010, FR-011). Until then a record names neither, and one that does is refused.
+> 🚧 **Specified, not built yet.** The record's home relay and the relay a member serves (`cy-relays`, `cy-serves`), and the relays a dial by key takes from the table, come with the relays (spec 013; spec 007, FR-010, FR-011). Until then a record names neither, and one that does is refused.

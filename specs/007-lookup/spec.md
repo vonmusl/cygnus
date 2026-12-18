@@ -222,7 +222,7 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-011** `[pending]` — The system MUST put in its record exactly the claims of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, as a COSE_Sign1 message of the type `cygnus-record-v1`; give it an order from the ordering interface (FR-020); sign a new one whenever its locators, its home relays or its measured distances to relays change, and only then — never to renew one that nothing changed —; and, when the replication brings a record of its own key that is not the one it signed last and whose order is not below its own, move its ordering past that order and sign a new record at once, so that a node that lost its epoch takes its place back in one round.
+- **FR-011** `[pending]` — The system MUST put in its record exactly the claims of the table *The record*, and nothing else — no name, no peer, no group but what its chain grants —; sign it with its identity key, as a COSE_Sign1 message of the type `cygnus-record-v1`; give it an order from the ordering interface (FR-020); sign a new one whenever its locators, the home relay it is at or the URL it serves as a relay change, and only then — never to renew one that nothing changed —; and, when the replication brings a record of its own key that is not the one it signed last and whose order is not below its own, move its ordering past that order and sign a new record at once, so that a node that lost its epoch takes its place back in one round.
   - **Standard**: [RFC-8032] §5.1.6 · [RFC-9052] §4.2, §4.4 · [RFC-9596] §2 · [RFC-8949] §4.2.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/cose/mod.rs`, `crates/cygnus-core/src/cose/cbor.rs`
   - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
@@ -290,8 +290,8 @@ its signature is checked.
 | `cy-key` | 32 bytes | the member's key, which signs the record: its chain's leaf, or the root itself when the chain has no link |
 | `cy-order` | two unsigned integers, `[epoch, count]` | the order the ordering interface gave (FR-020); a greater one, compared first by first, replaces a lesser one |
 | `cy-locators` | at most 16 byte strings, none twice; left out when none | each an IPv4 address and a port (6 bytes) or an IPv6 address and a port (18 bytes) |
-| `cy-relays` | at most 4; left out when none | its home relays, each a relay's key (32 bytes), or its URL (text) for a relay that has none (`specs/013-relays`) |
-| `cy-distances` | at most 8 pairs; left out when none | each a home or dial relay — its key or its URL — and the smoothed round trip to it, in milliseconds |
+| `cy-relays` | at most 4, none twice; left out when none | the home relays it is at — one on iroh as released (`specs/013-relays`, FR-002) —, each a relay's key (32 bytes), or its URL (text) for a relay checked under the Web PKI |
+| `cy-serves` | a URL, text, at most 256 bytes; left out when none | the relay server the member runs, at which it proves the key that signs the record; taken only from a member whose chain grants it the role `relay` (`specs/013-relays`, FR-001) |
 | `cy-chain` | bytes | the member's chain to the network's root (`specs/002-chains`): at most 4 links, none for the root itself |
 | Signature | 64 bytes | Ed25519, by `cy-key`, over COSE's signature structure of the record |
 
@@ -300,7 +300,7 @@ its signature is checked.
 - **Members' protocol**: the protocol name under which admitted connections carry the replication.
 - **Replication**: what the application plugs in to carry records and revocation lists between members
   — merkv over egregora in `cygnus-vpn` (`specs/014-vpn`).
-- **Record**: what a member signs about itself — its locators, its home relays, its distances to relays
+- **Record**: what a member signs about itself — its locators, its home relay, the relay it serves
   and its chain — under an order that grows.
 - **Ordering**: what gives the records a node signs their order — timeless by default, an epoch the
   application persists and a count; by a clock the application gives; or the application's own.
@@ -332,7 +332,7 @@ None.
 
 ## Assumptions
 
-- Every member of a network learns every other member's locators, home relays and distances to relays,
+- Every member of a network learns every other member's locators, home relays and the relays it serves,
   and the roles and groups its chain grants: that is the price of a lookup with no round trip. A node
   that must not be seen by the others belongs in a network of its own.
 - Records reach a member only through the replication the application plugs in; members its

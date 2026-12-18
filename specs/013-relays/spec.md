@@ -9,13 +9,16 @@ connection goes through a relay, and the search for a direct path is coordinated
 the network owner's own: a role a member with a public address takes, running `cygnus-relay`, the
 relay daemon, declared by the owner in the configuration. A relay of anyone else is used only when the
 configuration names it, and the public relays of the transport's operator are never a default. Each
-node keeps two lists: its **home relays**, at which it stays connected and can be found, which its
-record announces; and its **dial relays**, through which it accepts to reach others. For each peer it
-chooses the relay with the shortest round trip through it, from what each end measures. A cygnus relay
+node keeps two lists: its **home relays**, the candidates among which the transport keeps it connected
+at one — the nearest by the transport's own measure —, where it can be found and which its record
+announces; and its **dial relays**, through which it accepts to reach others; it reaches a peer at the
+home relay the peer announces. Several home relays held at once are not possible on iroh as released,
+which holds an endpoint at one; cygnus's own implementation of iroh's protocol makes them possible, at
+the application's choice, when it replaces iroh (constitution, Principle XV). A cygnus relay
 judges, by rules over the chains its clients present, who may stay connected at it and which pairs it
 carries; and it carries only the two ends' cipher, untouched.
 
-The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-005, FR-011 to
+The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-003, FR-011 to
 FR-013 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
 rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 and FR-016 — is
 `cygnus-relay`'s alone: the relay daemon a network's owner runs, an application of its own over
@@ -31,14 +34,13 @@ spreading, merkv's stores — the members' table among them. What it adds, it ad
 protocol, never in it.
 
 **In scope**: a peer's use of relays, in `cygnus-core` — the relays it may use, its home and dial
-relays, the choice of a relay for a peer, the first packets of a connection, the distances it
-measures; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
+relays, the first packets of a connection; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
 per key, judging again when they change, its own configuration; stock relays, which check no chain;
 what a relay learns.
 
 **Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
-member's home relays and distances (`specs/007-lookup`); the selectors and the revocations relay rules
-use (`specs/003-membership`); the files an application names its relays in (`specs/014-vpn`, for
+member's home relay and the relay it serves (`specs/007-lookup`); the selectors and the revocations
+relay rules use (`specs/003-membership`); the files an application names its relays in (`specs/014-vpn`, for
 the VPN); carrying traffic through more than one relay, which cygnus does not do.
 
 ## Normative References
@@ -111,28 +113,29 @@ member kept and the stranger refused; revoke the member and see its relayed conn
 
 ---
 
-### User Story 4 - The relay nearest in time is chosen (Priority: P2)
+### User Story 4 - A member waits at one relay, and moves when it is lost (Priority: P2)
 
-A member reaches a peer through the relay with the shortest round trip through it — its own distance to
-the relay plus the peer's —, and does not switch relays for a gain too small to matter.
+A member declares two home relays. The transport keeps it connected at one of them; when that relay
+stops, the member moves to the other, signs a new record naming it, and its peers reach it there.
 
-**Why this priority**: where the relay stands decides the latency of a relayed connection more than any
-algorithm does.
+**Why this priority**: a member found at a relay that is gone cannot be reached until it moves.
 
-**Independent Test**: give two members two common relays, one close to both and one far; dial; see the
-close one chosen; make the far one slightly faster and see the choice kept.
+**Independent Test**: run two relays; bind a member with both as home relays; see its record name the
+one it is at; stop that relay; see the member move to the other, its record name it, and a peer that
+dials it by key reach it there.
 
 **Acceptance Scenarios**:
 
-1. **Given** two common relays, **When** a member dials a peer, **Then** it goes through the one with
-   the smallest sum of the two round trips
-2. **Given** a chosen relay, **When** another becomes better by less than the margin, **Then** the
-   choice is kept
+1. **Given** a member with two home relays, **When** it binds, **Then** it is connected at one of them,
+   and its record names that one
+2. **Given** the relay a member is at stops, **When** the transport finds it gone, **Then** the member
+   moves to its other home relay, signs a new record naming it, and a peer dialing it by key reaches it
+   there
 
 ### Edge Cases
 
-- A peer whose home relays share none with the node's dial relays cannot be reached through a relay;
-  the dial fails, naming the relays on both sides.
+- A peer whose home relay is not among the node's dial relays cannot be reached through a relay; a dial
+  by key with no locator that answers fails, naming the peer's home relay and the node's dial relays.
 - A relay that the rules no longer allow is left at once, and the connections through it move to
   another relay or a direct path, or end.
 - A stock relay checks no chain and applies none of a cygnus relay's rules: whoever reaches it can use it,
@@ -145,24 +148,16 @@ close one chosen; make the far one slightly faster and see the choice kept.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST use as a relay only one the configuration declares — by its URL and the Ed25519 key it proves, or by its URL alone for a relay checked under the Web PKI — or one the network announces: a member whose chain grants it the role `relay` (`specs/002-chains`), taken only when an access rule of the direction `relay` allows it (`specs/003-membership`); and use no relay at all by default — never the public relays of the transport's operator, nor any other the configuration does not name.
+- **FR-001** `[pending]` — The system MUST use as a relay only one the configuration declares — by its URL and the Ed25519 key it proves, or by its URL alone for a relay checked under the Web PKI — or one the network announces: a member whose chain grants it the role `relay` (`specs/002-chains`), at the URL its record says it serves (`specs/007-lookup`), proving the key that signed that record, taken only when an access rule of the direction `relay` allows it (`specs/003-membership`); and use no relay at all by default — never the public relays of the transport's operator, nor any other the configuration does not name.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST keep two lists of relays: its home relays — at most four —, at which it stays connected, can be reached, and which its record announces (`specs/007-lookup`); and its dial relays, through which it may reach others; and reach a peer through a relay only when that relay is among the peer's home relays and among its own dial relays.
+- **FR-002** `[pending]` — The system MUST keep two lists of relays: its home relays — at most four —, the candidates among which the transport keeps it connected at one, the nearest by the transport's own measure, moving to another when that one is lost, and at which it can be reached; its record announces the one it is at (`specs/007-lookup`), and is signed anew when it moves; and its dial relays, through which it may reach others; and reach a peer through a relay only when that relay is a home relay the peer's record announces and among its own dial relays.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
 - **FR-003** `[pending]` — The system MUST open a connection to a peer whose direct path is not known through a relay at once, searching for a direct path at the same time, coordinated over the relay; move the connection to the direct path when it opens; and carry its packets, where the network refuses UDP, inside the relay's own TLS over TCP — the one exception to one cipher on traffic, which adds no secrecy and takes none away.
   - **Standard**: [LIT-IROH] · [RFC-9308] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-004** `[pending]` — The system MUST choose, for a peer, the relay that gives the smallest sum of its own round trip to the relay and the peer's, among the relays FR-002 allows, the peer's taken from its record; smooth every round trip it measures, as the table *Limits* says; and change a chosen relay only when another is better by more than the margin the table gives.
-  - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-005** `[pending]` — The system MUST measure its round trip to each relay among its home and dial relays, and publish, in its record, at most eight of them, smoothed.
-  - **Standard**: —
   - **Code**: —
   - **Test**: —
 - **FR-006** `[pending]` — The system MUST run, when the configuration asks, a relay server on the node, which proves the node's key to its clients, and carries between two clients only what they send each other, untouched — never reading, checking or encrypting it again.
@@ -214,10 +209,7 @@ close one chosen; make the far one slightly faster and see the choice kept.
 
 | Limit | Value |
 |---|---|
-| Home relays of a node | 4 |
-| Round trips a record carries | 8 |
-| Smoothing of a round trip | each new measure weighs one eighth |
-| Margin before a chosen relay changes | 20% and at least 10 ms better |
+| Home relays a node declares | 4, connected at one at a time |
 | Clients a relay server holds at once | 4 096 |
 | Pairs a relay server carries at once | 16 384 |
 
@@ -239,7 +231,8 @@ sets are those of `specs/003-membership`.
 
 - **Relay**: a server two nodes reach each other through, by its URL and the key it proves, or the Web
   PKI for a stock one.
-- **Home relays**: where a node stays connected and can be found; announced in its record.
+- **Home relays**: the relays a node may be found at; it stays connected at one, which its record
+  announces.
 - **Dial relays**: the relays a node accepts to reach others through.
 - **Relay server**: `cygnus-relay` run on a member — iroh's stock relay, with the network's access
   control above it —, with its own configuration, rules and limits.
@@ -253,8 +246,8 @@ sets are those of `specs/003-membership`.
   under one second, and the first packet arrives within one round trip through it.
 - **SC-002**: A client refused by the relay's rules, or revoked, is refused or cut in under one second,
   in 100% of the tests.
-- **SC-003**: With two common relays, the one with the smaller sum of round trips is chosen in 100% of
-  the tests, and a gain under the margin never changes it.
+- **SC-003**: A member with two home relays whose relay stops moves to the other, and a peer dialing it
+  by key reaches it there, in 100% of the tests.
 - **SC-004**: A node with no relay declared sends no packet to any relay.
 - **SC-005**: A peer of the default profile reaches its peers through a stock iroh relay as released,
   and a stock iroh endpoint registers at a `cygnus-relay` its rules allow, with no change on either
