@@ -62,7 +62,8 @@ What cygnus sets out to do, each because of the tenets it names.
   devices —, from a server down to a microcontroller: a library of mechanisms with pluggable policies,
   free software, on which anyone builds what they need. It is one of three building blocks, beside the
   overlay egregora and the store merkv ([LIT-EGREGORA], [LIT-MERKV]), each usable on its own; the VPN,
-  `cygnus-vpn`, is one composition of the three, and any application may be another. *From T4, T7.*
+  `cygnus-vpn`, is one composition of the three, the relay, `cygnus-relay`, another, and any
+  application may be one more. *From T4, T7.*
 - **G6 — The middleman retired.** The everyday needs that today go through a company's computers —
   reaching one's own machines, keeping one's own files — met by one's own machines, directly.
   *From T1, T2, T3.*
@@ -122,9 +123,18 @@ member of its network from its key, in the records the members sign and share. I
   a node — and takes each policy as an interface the application implements, or as a default cygnus
   ships. Whom to admit is the first such policy: the revocations and the access rules are its default
   implementation (Principle XIV), never the only one.
-- An application built on cygnus — `cygnus-vpn` in this repository among them — may read files, keep
-  state and offer tooling; those are its own, and never reach into the library. `cygnus-vpn` is one
-  composition of `cygnus-core`'s mechanisms and defaults, not the shape every application must take.
+- An application built on cygnus — `cygnus-vpn` and `cygnus-relay` in this repository among them —
+  may read files, keep state and offer tooling; those are its own, and never reach into the library.
+  `cygnus-vpn` is one composition of `cygnus-core`'s mechanisms and defaults, not the shape every
+  application must take.
+- **`cygnus-core` is the peer's, and what peers and relays share.** It holds only what a peer does —
+  its use of relays among it — and what a peer and a relay both need: keys, chains and their roles,
+  the rules and the revocations, the TLS toward a relay. The relay is `cygnus-relay`'s alone: the relay
+  daemon a network's owner runs, an application of its own over `cygnus-core`, egregora and merkv, as
+  `cygnus-vpn` is. It speaks of keys alone, never of addresses, and its owner configures it, so that
+  one relay serves `cygnus-vpn`'s networks and those of any other application built on the three
+  blocks. No line of it lives in `cygnus-core`, so that a peer that serves no relay carries none of its
+  code.
 
 **Why:** a transfer layer that also stores, configures and issues grows three more attack surfaces
 and forces one answer on every application. Each application knows best how to keep its secrets, and
@@ -412,7 +422,7 @@ it can lead to a connection, never stand in for the proof the handshake gives.
   share, with no server at all. It tells where it is to its own network and to no one else: it
   publishes nothing in a public table, and looks no one up in one.
 - **Relays are the owner's.** Rendezvous and relaying are roles a member takes: any member with a
-  public address runs the relay server built into cygnus, and the network's owner declares it. A
+  public address runs the relay daemon, `cygnus-relay`, and the network's owner declares it. A
   network is meant to run on its owner's own relays; no server of a third party — the transport's
   operator's public relays among them — is ever a default, an example or a suggestion of cygnus's, and
   any relay is used only when the configuration names it.
@@ -773,4 +783,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 10.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-17
+**Version**: 10.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-18

@@ -124,7 +124,8 @@
 
 | Crate | What it is |
 |---|---|
-| `cygnus-core` | The library: identity, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records, and relays |
+| `cygnus-core` | The library: a node's key, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records in a table the application may plug in, and a peer's use of relays — what a peer does, and what peers and relays share |
+| `cygnus-relay` | The relay daemon the network's owner runs, on `cygnus-core`, egregora and merkv: it speaks of keys alone, its owner configures it, and one relay serves `cygnus-vpn` and any other application on the three blocks; it carries between two members only what its rules allow, and only their cipher |
 | `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregora |
 
 ---

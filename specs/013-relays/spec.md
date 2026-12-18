@@ -6,8 +6,8 @@
 
 Where no direct path opens between two members — both behind NAT, or UDP refused on the way — their
 connection goes through a relay, and the search for a direct path is coordinated over it. A relay is
-the network owner's own: a role a member with a public address takes, running the relay server cygnus
-carries, declared by the owner in the configuration. A relay of anyone else is used only when the
+the network owner's own: a role a member with a public address takes, running `cygnus-relay`, the
+relay daemon, declared by the owner in the configuration. A relay of anyone else is used only when the
 configuration names it, and the public relays of the transport's operator are never a default. Each
 node keeps two lists: its **home relays**, at which it stays connected and can be found, which its
 record announces; and its **dial relays**, through which it accepts to reach others. For each peer it
@@ -15,10 +15,18 @@ chooses the relay with the shortest round trip through it, from what each end me
 judges, by rules over the chains its clients present, who may stay connected at it and which pairs it
 carries; and it carries only the two ends' cipher, untouched.
 
-**In scope**: the relay client — the relays it may use, its home and dial relays, the choice of a
-relay for a peer, the first packets of a connection, the distances it measures; the relay server — the
-chains its clients present, its rules, its limits per key, judging again when they change; stock
-relays, which check no chain; what a relay learns.
+The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-005, FR-011 to
+FR-013 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
+rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 — is
+`cygnus-relay`'s alone: the relay daemon a network's owner runs, an application of its own over
+`cygnus-core`, egregora and merkv, speaking of keys alone, never of addresses, and configured by its
+owner, so that one relay serves `cygnus-vpn` and any other application on the three blocks; no line of
+it lives in `cygnus-core`. FR-014 holds in both, each crate's errors in its own modules.
+
+**In scope**: a peer's use of relays, in `cygnus-core` — the relays it may use, its home and dial
+relays, the choice of a relay for a peer, the first packets of a connection, the distances it
+measures; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
+per key, judging again when they change; stock relays, which check no chain; what a relay learns.
 
 **Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
 member's home relays and distances (`specs/007-lookup`); the selectors and the revocations relay rules
