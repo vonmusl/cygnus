@@ -244,7 +244,7 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
   runs, the fastest tenth judged, since the suite runs tests side by side):
   - one Ed25519 check: 0.36 ms — the floor no build goes under;
   - the first record of a key, two links: 1.88 ms at first — five checks, the chain checked by the table
-    and again by the policy —, then 1.33 ms mean, 1.25 ms fastest tenth — three checks, 1.06 ms of it;
+    and again by the policy —, then 1.33 ms mean, 1.25 ms fastest tenth — three checks, 1.08 ms of it;
   - a newer record of a key held, the same chain: 0.82 ms mean, 0.69 ms fastest tenth — one check;
   - the first record of four links: 3.41 ms at first, then 2.1 ms;
   - a lookup: 5 µs.

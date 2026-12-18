@@ -87,7 +87,7 @@ contracts run at the end.
 ## Phase 8: Convergence
 
 - [x] T021 Report SC-001 as measured to the maintainer: the first record of a key is taken in 1.25 ms
-  (fastest tenth; 1.33 ms mean) on this host, three Ed25519 checks alone 1.06 ms; four links 2.0 ms; a
+  (fastest tenth; 1.33 ms mean) on this host, three Ed25519 checks alone 1.08 ms; four links 2.0 ms; a
   newer record 0.69 ms, a lookup 5 µs — the criterion not loosened (research R16) per SC-001 (partial)
 - [x] T022 Bring `contracts/api.md` and research R9, R12, R14 to the code: `Endpoint::dial_members` and
   `accept_members`, a replacement told as `Taken`, `Operation` of take and judge, `Own::now` an
