@@ -102,7 +102,7 @@ Labels:
 - [x] T024 `sh tests/native.sh test`, `clippy`, `mise run lint`, `sh specs/status.sh`, contracts, the
   leak check.
 - [x] T025 `/speckit-converge`. Then move the plan's documents to `features/022-relays/`.
-- [ ] T026 The PR. Then pause: tell the maintainer `cygnus-core` is ready for crates.io.
+- [x] T026 The PR. Then pause: tell the maintainer `cygnus-core` is ready for crates.io.
 
 ## Phase 7: Convergence
 
