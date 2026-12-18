@@ -325,8 +325,12 @@ impl Rule {
         &self.underlay
     }
 
-    /// Whether every qualifier of the rule holds on `path`: a path cygnus cannot place satisfies none.
+    /// Whether every qualifier of the rule holds on `path`: a path cygnus cannot place satisfies none; a
+    /// member's record, which no path carries, is asked none (spec 003, FR-011).
     fn qualifies(&self, path: &Path) -> bool {
+        if *path == Path::Record {
+            return true;
+        }
         let via = match (self.via, path) {
             (None, _) => true,
             (Some(Via::Direct), Path::Direct(_)) | (Some(Via::Relay), Path::Relayed) => true,
@@ -335,7 +339,7 @@ impl Rule {
         let underlay = match path {
             _ if self.underlay.is_empty() => true,
             Path::Direct(outer) => self.underlay.iter().any(|prefix| lies_in(prefix, outer.ip())),
-            Path::Relayed | Path::Unknown => false,
+            Path::Relayed | Path::Unknown | Path::Record => false,
         };
         via && underlay
     }

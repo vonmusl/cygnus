@@ -18,6 +18,7 @@ use std::time::Duration;
 use crate::access::Access;
 use crate::identity::{Prefix, PublicKey};
 use crate::lists::Whitelist;
+use crate::members::MAX_LOCATORS;
 use crate::tls::{CipherSuite, Credentials, Profile};
 
 /// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
@@ -91,7 +92,44 @@ pub struct Options {
     /// default none, which asks for the root the endpoint's chain ends at — the issuer of its last link,
     /// or its own key when it has no link.
     pub network: Option<PublicKey>,
+    /// Whether the endpoint serves the members' protocol, which carries its network's records and
+    /// revocation lists for the replication the application plugs in (spec 007, FR-001); off by default.
+    pub members: bool,
+    /// The members' protocol's name, as both ends name it in the handshake with its version (spec 007,
+    /// FR-002); `cygnus-members` by default, never the application protocol's.
+    pub members_alpn: Vec<u8>,
+    /// How the endpoint finds a peer dialed by its key alone (spec 004, FR-025).
+    pub found: Found,
 }
+
+/// How the endpoint finds a peer dialed by its key alone, with no locator given (spec 004, FR-025;
+/// spec 005, FR-001).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// Whether the dial reads the members' table (spec 007, FR-010); on by default.
+    pub records: bool,
+    /// The peers the configuration names, each with its locators; none by default.
+    pub peers: Vec<Named>,
+}
+
+impl Default for Found {
+    /// The members' table read, no peer named.
+    fn default() -> Found {
+        Found { records: true, peers: Vec::new() }
+    }
+}
+
+/// A peer the configuration names: its key, and where it is reached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    /// Its key.
+    pub key: PublicKey,
+    /// Its locators, 1 to [`MAX_LOCATORS`].
+    pub locators: Vec<SocketAddr>,
+}
+
+/// The most peers a configuration names.
+pub const MAX_NAMED: usize = 4096;
 
 impl Default for Options {
     /// The recommended options (research R7 of feature 001).
@@ -112,6 +150,9 @@ impl Default for Options {
             port_mapping: false,
             prefix: Prefix::DEFAULT,
             network: None,
+            members: false,
+            members_alpn: b"cygnus-members".to_vec(),
+            found: Found::default(),
         }
     }
 }
@@ -200,6 +241,28 @@ impl Options {
         Ok(())
     }
 
+    /// Whether the peers named are within their bounds: at most [`MAX_NAMED`], each key once and one
+    /// cygnus accepts, each with 1 to [`MAX_LOCATORS`] locators.
+    fn found_validate(&self) -> Result<(), Error> {
+        let invalid = |value: String, reason| Err(Error::Invalid { path: "found.peers", value, reason });
+        let peers = &self.found.peers;
+        if peers.len() > MAX_NAMED {
+            return invalid(peers.len().to_string(), "at most 4 096 peers");
+        }
+        for (at, peer) in peers.iter().enumerate() {
+            if let Some(reason) = peer.key.refusal() {
+                return invalid(peer.key.to_string(), reason);
+            }
+            if peers[..at].iter().any(|other| other.key == peer.key) {
+                return invalid(peer.key.to_string(), "a peer is named twice");
+            }
+            if peer.locators.is_empty() || peer.locators.len() > MAX_LOCATORS {
+                return invalid(format!("{} locators", peer.locators.len()), "1 to 16 locators");
+            }
+        }
+        Ok(())
+    }
+
     /// Whether every option is within its bounds, naming the first that is not (FR-002).
     pub fn validate(&self) -> Result<(), Error> {
         let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
@@ -236,6 +299,13 @@ impl Options {
         if let Some(reason) = self.network.as_ref().and_then(PublicKey::refusal) {
             return invalid("endpoint.network", self.network.map(|key| key.to_string()).unwrap_or_default(), reason);
         }
+        if self.members_alpn.is_empty() || self.members_alpn.len() > 255 {
+            return invalid("endpoint.members-alpn", String::from_utf8_lossy(&self.members_alpn).into_owned(), "1 to 255 bytes");
+        }
+        if self.members_alpn == self.alpn {
+            return invalid("endpoint.members-alpn", String::from_utf8_lossy(&self.members_alpn).into_owned(), "a name apart from the application protocol's");
+        }
+        self.found_validate()?;
         self.profile_validate(PEERS_PATHS, &self.peers)
     }
 }

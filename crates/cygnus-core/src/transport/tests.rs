@@ -8,12 +8,14 @@ use std::time::Duration;
 
 use super::*;
 use crate::chain::tests::{chain, key};
-use crate::config::Options;
+use crate::config::{Found, Named, Options};
 use crate::access::tests::list;
 use crate::access::{Access, Direction, Rule, NO_RULE, REVOKED};
 use crate::admission::tests::group;
 use crate::admission::{Admission, Judge, Refused, Stack, NO_POLICY};
 use crate::lists::{Blacklist, Group, Lists, Whitelist, BLOCKED, NO_GROUP};
+use crate::members::{Change, Taken};
+use crate::order::Timeless;
 use crate::random::SharedRandom;
 use crate::tls::tests::{counting, credentials, identity, ByHandChaCha, ByHandX25519};
 use crate::tls::{CipherSuite, KeyExchange, Profile};
@@ -31,7 +33,7 @@ fn lists() -> Lists {
 /// The endpoint of the throwaway node `name`, with `options`, admitting by `policy`.
 async fn endpoint_with(name: &str, options: Options, policy: Arc<dyn Admission>) -> Endpoint {
     let random: SharedRandom = counting();
-    Endpoint::bind(options, credentials(name), policy, random).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
+    Endpoint::bind(options, credentials(name), policy, random, Box::new(Timeless::new(0))).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
 }
 
 /// The endpoint of the throwaway node `name`, with the tests' options and lists.
@@ -110,7 +112,7 @@ async fn a_chain_for_another_key_is_refused() {
     let b = endpoint("node-b").await;
     let forged = crate::tls::Credentials::forged(chain("node-c"), identity("node-a"));
     let random: SharedRandom = counting();
-    let a = Endpoint::bind(options(), forged, Arc::new(lists()), random).await.unwrap();
+    let a = Endpoint::bind(options(), forged, Arc::new(lists()), random, Box::new(Timeless::new(0))).await.unwrap();
     let error = a.dial(key("node-b"), &at(&b)).await.unwrap_err();
     assert_eq!(error.refusal(), Some(Refusal::LeafNotProven), "{error}");
 }
@@ -246,7 +248,7 @@ async fn connections_end_as_they_should() {
 async fn the_handshake_draws_from_the_instances_generator() {
     let generator = counting();
     let random: SharedRandom = generator.clone();
-    let a = Endpoint::bind(options(), credentials("node-a"), Arc::new(lists()), random).await.unwrap();
+    let a = Endpoint::bind(options(), credentials("node-a"), Arc::new(lists()), random, Box::new(Timeless::new(0))).await.unwrap();
     let b = endpoint("node-b").await;
     let before = generator.0.load(Ordering::SeqCst);
     let _ = connect(&a, &b, "node-b").await;
@@ -525,4 +527,189 @@ async fn a_change_of_rules_closes_connections_at_once() {
     policy.set_rules(Vec::new());
     let elapsed = all_revoked(&connections, NO_RULE, start).await;
     assert!(elapsed < Duration::from_secs(1), "{elapsed:?}");
+}
+
+/// The tests' options with the members' protocol served.
+fn serving() -> Options {
+    Options { members: true, ..options() }
+}
+
+/// A policy for the test set's root that admits anyone asking for it, for every use: the members' table
+/// still asks every record's chain to reach the root.
+fn everyone() -> Access {
+    access(&[(Direction::Control, "anyone"), (Direction::In, "anyone"), (Direction::Out, "anyone")])
+}
+
+/// `dialing` opens a connection of the members' protocol to `accepting`, the node `name`, and
+/// `accepting` takes it.
+async fn link(dialing: &Endpoint, accepting: &Endpoint, name: &str) -> (Connection, Connection) {
+    let locators = at(accepting);
+    let (dialed, accepted) = tokio::join!(dialing.dial_members(key(name), &locators), accepting.accept_members());
+    (dialed.unwrap_or_else(|error| panic!("linking to {name}: {error}")), accepted.expect("an accepted members' connection"))
+}
+
+/// Sends `messages` on a new stream of `connection`, and ends it.
+async fn send_all(connection: &Connection, messages: &[Vec<u8>]) {
+    let mut stream = connection.open(0).await.unwrap();
+    let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
+    stream.send(&messages).await.unwrap();
+    stream.finish().unwrap();
+}
+
+/// Every message of the next stream the peer of `connection` opens, to its end.
+async fn receive_all(connection: &Connection) -> Vec<Vec<u8>> {
+    let (_, mut stream) = connection.accept().await.unwrap();
+    let mut messages = Vec::new();
+    while let Some(message) = stream.receive().await.unwrap() {
+        messages.push(message);
+    }
+    messages
+}
+
+/// Spec 007 US1, US2, FR-001, FR-010, SC-003: eight members, on loopback, replicate their records
+/// through a replication made for the test — each hands its own to the first over the members'
+/// protocol, the first hands every record back —; then any of them finds another's whole key by its
+/// address, and dials it by its key alone, in under a second. Before the records came, the same dial
+/// had no locator.
+#[tokio::test(flavor = "multi_thread")]
+async fn members_find_and_dial_each_other_by_key_alone() {
+    let names = ["node-a", "node-b", "node-c", "direct", "member-relay", "deep-leaf", "lists-1", "lists-2"];
+    let mut nodes = Vec::new();
+    for name in names {
+        nodes.push(endpoint_with(name, serving(), Arc::new(everyone())).await);
+    }
+    let (hub, last) = (&nodes[0], &nodes[7]);
+    assert!(matches!(last.dial(key("node-b"), &[]).await, Err(Error::NoLocator { .. })));
+    let mut records = vec![hub.members().own().now().expect("signed at bind")];
+    let mut links = Vec::new();
+    for (node, name) in nodes.iter().zip(names).skip(1) {
+        let (dialed, accepted) = link(node, hub, "node-a").await;
+        assert_eq!(dialed.version(), 1);
+        send_all(&dialed, &[node.members().own().now().expect("signed at bind")]).await;
+        let record = receive_all(&accepted).await.remove(0);
+        assert_eq!(hub.members().take(&record), Ok(Taken::Kept), "{name}");
+        records.push(record);
+        links.push((dialed, accepted));
+    }
+    let Some(Change::Whole { members, links: open }) = hub.members().watch().next().await else { panic!("the whole table first") };
+    assert_eq!((members.len(), open.len()), (8, 7));
+    for (node, (dialed, accepted)) in nodes.iter().skip(1).zip(&links) {
+        send_all(accepted, &records).await;
+        for record in receive_all(dialed).await {
+            assert!(matches!(node.members().take(&record), Ok(Taken::Kept | Taken::Same)));
+        }
+    }
+    let address = key("node-b").id().address(Prefix::DEFAULT);
+    let found = last.members().lookup(address).unwrap();
+    assert_eq!(found.key(), key("node-b"));
+    assert!(!found.locators().is_empty(), "the record names where node-b is reached");
+    let accepting = &nodes[1];
+    let start = std::time::Instant::now();
+    let (dialed, accepted) = tokio::join!(last.dial(found.key(), &[]), accepting.accept());
+    let elapsed = start.elapsed();
+    assert_eq!(dialed.unwrap().peer().public_key(), key("node-b"));
+    assert_eq!(accepted.unwrap().peer().public_key(), key("lists-2"));
+    assert!(elapsed < Duration::from_secs(1), "SC-003: {elapsed:?}");
+}
+
+/// Spec 007 US5, FR-019: a revocation list handed to one of five members is offered on, carried over
+/// the members' protocol by a replication made for the test, judged and taken by every other; each of
+/// them closes its connection to the member it revokes as revoked, and drops that member's record.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_reaches_every_member_and_closes_its_connections() {
+    let names = ["direct", "node-a", "node-c", "member-relay"];
+    let (mut nodes, mut policies) = (Vec::new(), Vec::new());
+    for name in names {
+        let policy = three_rules();
+        nodes.push(endpoint_with(name, serving(), Arc::new(policy.clone())).await);
+        policies.push(policy);
+    }
+    let revoked = endpoint_with("node-b", serving(), Arc::new(three_rules())).await;
+    let record = revoked.members().own().now().expect("signed at bind");
+    let mut tunnels = Vec::new();
+    for node in &nodes {
+        assert_eq!(node.members().take(&record), Ok(Taken::Kept));
+        tunnels.push(connect(node, &revoked, "node-b").await);
+    }
+    let mut links = Vec::new();
+    for (node, name) in nodes.iter().zip(names).skip(1) {
+        links.push(link(&nodes[0], node, name).await);
+    }
+    let mut offered = policies[0].offered();
+    policies[0].take_list(&list("revoke-node-b")).expect("taken");
+    let list = offered.next().await.expect("offered on");
+    for (dialed, _) in &links {
+        send_all(dialed, std::slice::from_ref(&list)).await;
+    }
+    for ((_, accepted), policy) in links.iter().zip(&policies[1..]) {
+        for list in receive_all(accepted).await {
+            assert!(policy.judge_list(&list).is_ok());
+            policy.take_list(&list).expect("taken");
+        }
+    }
+    for ((to_b, _), node) in tunnels.iter().zip(&nodes) {
+        let ended = tokio::time::timeout(Duration::from_secs(5), to_b.closed()).await.expect("closed");
+        assert!(matches!(&ended, Ended::Revoked { refused } if refused.code() == REVOKED), "{ended:?}");
+        assert!(node.members().get(&key("node-b")).is_err(), "the record is dropped");
+    }
+}
+
+/// Spec 007 FR-001, FR-002, US6: the members' protocol is served only when the configuration turns it
+/// on; under its own name, so that a node naming it otherwise shares none; admitted for `control`
+/// alone; its connections never handed to the application, nor the application's to it; each told to
+/// the table's subscription as it opens and ends.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_members_protocol_stands_apart() {
+    let off = endpoint_with("direct", options(), Arc::new(three_rules())).await;
+    assert!(matches!(off.dial_members(key("node-b"), &[]).await, Err(Error::Unserved)));
+    assert!(off.accept_members().await.is_none());
+    let b = endpoint_with("node-b", serving(), Arc::new(three_rules())).await;
+    let a = endpoint_with("node-a", serving(), Arc::new(three_rules())).await;
+    let mut watch = b.members().watch();
+    let _ = watch.next().await;
+    let (dialed, accepted) = link(&a, &b, "node-b").await;
+    assert_eq!((dialed.version(), accepted.peer().public_key()), (1, key("node-a")));
+    assert!(tokio::time::timeout(Duration::from_millis(200), b.accept()).await.is_err(), "a members' connection is not the application's");
+    assert_eq!(watch.next().await, Some(Change::Opened(key("node-a"))));
+    let (_, _) = connect(&a, &b, "node-b").await;
+    assert!(tokio::time::timeout(Duration::from_millis(200), b.accept_members()).await.is_err(), "an application's connection is not the members'");
+    dialed.close(0);
+    drop(accepted);
+    let ended = tokio::time::timeout(Duration::from_secs(5), watch.next()).await.expect("told");
+    assert_eq!(ended, Some(Change::Ended(key("node-a"))));
+    // A node naming the protocol otherwise shares no protocol with it: the accepting end refuses in the
+    // handshake, and the dialing end learns it by its alert or at its opening deadline (as for versions).
+    let mut events = b.events();
+    let named = endpoint_with("node-c", Options { members_alpn: b"mine-members".to_vec(), opening: Duration::from_secs(3), ..serving() }, Arc::new(three_rules())).await;
+    let error = named.dial_members(key("node-b"), &at(&b)).await.unwrap_err();
+    assert!(matches!(error, Error::Versions { .. } | Error::Timeout { .. }), "{error}");
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
+            Event::NotAdmitted { refusal, .. } => break assert_eq!(refusal, Some(Refusal::Protocol)),
+            Event::Opened { .. } => panic!("a connection under another protocol's name opened"),
+            _ => {}
+        }
+    }
+    let root = format!("root:{}", key("root"));
+    let no_control = endpoint_with("member-relay", serving(), Arc::new(access(&[(Direction::In, &root), (Direction::Out, &root)]))).await;
+    let error = a.dial_members(key("member-relay"), &at(&no_control)).await.unwrap_err();
+    assert_eq!(error.refusal(), Some(Refusal::Policy(NO_RULE)), "{error}");
+    let error = no_control.dial_members(key("node-b"), &at(&b)).await.unwrap_err();
+    assert!(matches!(&error, Error::Barred { refused, .. } if refused.code() == NO_RULE), "{error}");
+    let (to_b, _) = connect(&no_control, &b, "node-b").await;
+    assert_eq!(to_b.version(), 1);
+}
+
+/// Spec 004, FR-025: a dial by key alone reaches a peer the configuration names; a node told not to read
+/// the members' table finds no locator in it, and fails at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_named_in_the_configuration_is_dialed_by_key_alone() {
+    let b = endpoint_with("node-b", options(), Arc::new(three_rules())).await;
+    let found = Found { records: true, peers: vec![Named { key: key("node-b"), locators: at(&b) }] };
+    let a = endpoint_with("node-a", Options { found, ..options() }, Arc::new(three_rules())).await;
+    let (dialed, accepted) = tokio::join!(a.dial(key("node-b"), &[]), b.accept());
+    assert_eq!((dialed.unwrap().peer().public_key(), accepted.unwrap().peer().public_key()), (key("node-b"), key("node-a")));
+    let blind = endpoint_with("node-c", Options { found: Found { records: false, peers: Vec::new() }, ..options() }, Arc::new(three_rules())).await;
+    assert_eq!(blind.members().take(&b.members().own().now().expect("signed at bind")), Ok(Taken::Kept));
+    assert!(matches!(blind.dial(key("node-b"), &[]).await, Err(Error::NoLocator { .. })));
 }

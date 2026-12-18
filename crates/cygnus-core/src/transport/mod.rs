@@ -445,7 +445,7 @@ fn path_of(quic: &Quic) -> Path {
 fn selected(quic: &Quic) -> Option<SocketAddr> {
     match path_of(quic) {
         Path::Direct(remote) => Some(remote),
-        Path::Relayed | Path::Unknown => None,
+        Path::Relayed | Path::Unknown | Path::Record => None,
     }
 }
 

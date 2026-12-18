@@ -418,6 +418,11 @@ impl Credentials {
         &self.chain
     }
 
+    /// The identity key, which signs the node's own record (spec 007, FR-011).
+    pub(crate) fn key(&self) -> &IdentityKey {
+        &self.key
+    }
+
     /// The public key these credentials prove.
     pub fn public_key(&self) -> PublicKey {
         self.key.public_key()

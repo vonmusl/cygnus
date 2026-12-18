@@ -4,12 +4,15 @@
 //! this file writes and signs itself, which one test proves the same bytes as openssl's.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use super::*;
 use crate::admission::{Purpose, Side};
 use crate::chain::tests::{chain, key, text};
 use crate::chain::LinkId;
 use crate::identity::{hex_bytes, IdentityKey};
+use crate::cose::cbor;
+use crate::order::Order;
 
 /// The names of the throwaway nodes the rules are tried on: a member under an anchor, in `staff`; a
 /// member under the root; a relay; a member and relay; a member of another network.
@@ -70,7 +73,7 @@ fn heard() -> (Arc<Mutex<Vec<String>>>, OnVerdict) {
 }
 
 /// Every order of `items`.
-fn orders<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
+pub(crate) fn orders<T: Clone>(items: &[T]) -> Vec<Vec<T>> {
     if items.len() <= 1 {
         return vec![items.to_vec()];
     }
@@ -284,38 +287,32 @@ fn a_list_is_refused_saying_why() {
     assert!(access.lists().is_empty() && access.revoked().is_empty());
 }
 
-/// The head of a CBOR item of major type `major` and argument `argument`, the shortest that holds it.
+/// The head of an item of type `major` and argument `argument`, alone: an unsigned integer (0), a
+/// negative one (1), or the head of a longer item.
 fn cb_head(major: u8, argument: u64) -> Vec<u8> {
-    let major = major << 5;
-    match argument {
-        0..=23 => vec![major | argument as u8],
-        24..=0xff => vec![major | 24, argument as u8],
-        0x100..=0xffff => [&[major | 25][..], &(argument as u16).to_be_bytes()].concat(),
-        0x1_0000..=0xffff_ffff => [&[major | 26][..], &(argument as u32).to_be_bytes()].concat(),
-        _ => [&[major | 27][..], &argument.to_be_bytes()].concat(),
-    }
+    let mut out = Vec::new();
+    cbor::write_head(&mut out, major, argument);
+    out
 }
 
 /// `bytes` as a CBOR byte string.
 fn cb_bytes(bytes: &[u8]) -> Vec<u8> {
-    [cb_head(2, bytes.len() as u64), bytes.to_vec()].concat()
+    cbor::bytes(bytes)
 }
 
 /// `text` as a CBOR text string.
 fn cb_text(text: &str) -> Vec<u8> {
-    [cb_head(3, text.len() as u64), text.as_bytes().to_vec()].concat()
+    cbor::text(text)
 }
 
 /// `items`, each already CBOR, as a CBOR array.
 fn cb_array(items: &[Vec<u8>]) -> Vec<u8> {
-    [cb_head(4, items.len() as u64), items.concat()].concat()
+    cbor::array(items)
 }
 
-/// The `entries`, each key and value already CBOR, as a CBOR map, its keys in the bytewise order of
-/// their encodings, as the deterministic encoding wants.
-fn cb_map(mut entries: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u8> {
-    entries.sort();
-    [cb_head(5, entries.len() as u64), entries.into_iter().flat_map(|(key, value)| [key, value].concat()).collect()].concat()
+/// The `entries`, each key and value already CBOR, as a CBOR map in the deterministic order.
+fn cb_map(entries: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u8> {
+    cbor::map(entries)
 }
 
 /// The claims of a list for `network`, of `order`, revoking `keys` and `links`, by the signer of
@@ -342,6 +339,37 @@ fn signed(signer: &str, claims: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u8> {
     let structure = cb_array(&[cb_text("Signature1"), cb_bytes(&protected), cb_bytes(&[]), cb_bytes(&payload)]);
     let key = IdentityKey::from_pkcs8_pem(&text(&format!("{signer}.key.pem"))).expect("a key");
     [vec![0xd2], cb_head(4, 4), cb_bytes(&protected), cb_map(Vec::new()), cb_bytes(&payload), cb_bytes(&key.sign(&structure))].concat()
+}
+
+/// Spec 007, FR-015, FR-019: a list is judged as it would be taken, and nothing kept; every list taken
+/// from then on — from the replication or from the application — is offered on, once, in the order
+/// taken, and none refused; a subscriber that falls behind is given every list held again.
+#[tokio::test]
+async fn lists_are_judged_and_offered_on() {
+    let access = policy(vec![rule(Direction::In, &["anyone".to_string()])]);
+    let mut offered = access.offered();
+    assert!(access.judge_list(&list("revoke-node-b")).is_ok());
+    assert!(access.lists().is_empty() && judged(&access, "node-b", Direction::In).is_ok(), "judging keeps nothing");
+    access.take_list(&list("revoke-node-b")).expect("taken");
+    assert!(matches!(access.judge_list(&list("revoke-node-b")), Err(Error::ListNotNewer { .. })));
+    assert!(matches!(access.judge_list(&list("revoke-older")), Err(Error::ListNotNewer { .. })));
+    assert!(matches!(access.judge_list(&list("revoke-elsewhere")), Err(Error::ListNetwork { .. })));
+    assert!(matches!(access.judge_list(&list("revoke-unsigned")), Err(Error::ListSignature { .. })));
+    assert!(access.take_list(&list("revoke-older")).is_err());
+    access.take_list(&list("revoke-node-c")).expect("taken");
+    assert_eq!(offered.next().await, Some(list("revoke-node-b")));
+    assert_eq!(offered.next().await, Some(list("revoke-node-c")));
+    assert!(tokio::time::timeout(Duration::from_millis(50), offered.next()).await.is_err(), "a refused list is not offered");
+    let lists_1 = chain("lists-1");
+    for count in 0..80 {
+        access.take_list(&signed("lists-1", claims(&key("root"), (10, count), &[], &[], &lists_1))).expect("taken");
+    }
+    let mut again = Vec::new();
+    while let Ok(Some(list)) = tokio::time::timeout(Duration::from_millis(50), offered.next()).await {
+        again.push(list);
+    }
+    let held: Vec<Vec<u8>> = access.lists().iter().map(|list| list.to_bytes().to_vec()).collect();
+    assert_eq!(again, held, "every list held, after falling behind");
 }
 
 /// FR-010, US2: a list openssl signed is byte for byte the list ed25519-dalek signs from the same

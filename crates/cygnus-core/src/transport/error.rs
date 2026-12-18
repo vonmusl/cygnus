@@ -174,12 +174,16 @@ pub enum Error {
     /// The endpoint is closed.
     #[error("the endpoint is closed")]
     Closed,
-    /// A dial named a key and no locator, and nothing else holds one for it (spec 004, FR-025).
-    #[error("dialing {key} failed at once: no locator given for it")]
+    /// A dial named a key and no locator, and neither the members' table nor the configuration holds
+    /// one for it (spec 004, FR-025).
+    #[error("dialing {key} failed at once: no locator given for it, none in the members' table or the configuration")]
     NoLocator {
         /// The key dialed.
         key: crate::identity::PublicKey,
     },
+    /// The members' protocol was asked for, and the endpoint does not serve it (spec 007, FR-001).
+    #[error("the members' protocol is not served: the configuration leaves it off")]
+    Unserved,
     /// The dial could not start: the transport refused it.
     #[error("dialing {at} failed: {reason}")]
     Dial {

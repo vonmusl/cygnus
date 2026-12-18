@@ -33,6 +33,7 @@ use crate::cose::cbor::Value;
 use crate::cose::{self, Kind};
 use crate::identity::PublicKey;
 use crate::lists::Blacklist;
+use crate::order::Order;
 
 /// The most keys and links one list may revoke, together.
 pub const MAX_ENTRIES: usize = 1024;
@@ -66,23 +67,6 @@ const KEY: usize = 32;
 
 /// The length of a link's identifier.
 const ID: usize = 16;
-
-/// The order a list's signer states: compared by `epoch`, then by `count`. The names are the timeless
-/// use's — an epoch raised at each start, a count kept in memory —; cygnus gives them no meaning.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Order {
-    /// The first number.
-    pub epoch: u64,
-    /// The second number.
-    pub count: u64,
-}
-
-impl fmt::Display for Order {
-    /// The order as `epoch.count`.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{}", self.epoch, self.count)
-    }
-}
 
 /// A key or a link revoked: what a refusal names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,12 +327,13 @@ impl Held {
         Held::joined(blacklist, self.0.iter().filter(|list| unrevoked(&heard, list)))
     }
 
-    /// Takes `list` for the network of root `network`: refused when it names another network, when its
-    /// signer is not granted `lists` by a chain to the root, when it is not newer than the list its
-    /// signer signed before, or when it would be a seventeenth signer's (FR-010); otherwise it replaces
-    /// its signer's list, or joins the others. Whether its signer is revoked is not asked here but at
-    /// every count ([`Held::in_force`]), so every node holding the same lists counts them alike.
-    pub(crate) fn take(&mut self, list: RevocationList, network: &PublicKey) -> Result<(), Error> {
+    /// Where `list` goes among the lists held for the network of root `network`: in place of its
+    /// signer's held list, or beside the others (`None`). It is refused when it names another network,
+    /// when its signer is not granted `lists` by a chain to the root, when it is not newer than the list
+    /// its signer signed before, or when it would be a seventeenth signer's (FR-010). Whether its signer
+    /// is revoked is not asked here but at every count ([`Held::in_force`]), so every node holding the
+    /// same lists counts them alike.
+    pub(crate) fn place(&self, list: &RevocationList, network: &PublicKey) -> Result<Option<usize>, Error> {
         if list.network != *network {
             return Err(Error::ListNetwork { named: list.network.id(), ours: network.id() });
         }
@@ -362,15 +347,19 @@ impl Held {
         }
         match self.0.iter().position(|held| signer_of(&held.chain) == signer) {
             Some(place) if list.order <= self.0[place].order => Err(Error::ListNotNewer { signer: signer.id(), held: self.0[place].order, given: list.order }),
-            Some(place) => {
-                self.0[place] = list;
-                Ok(())
-            }
+            Some(place) => Ok(Some(place)),
             None if self.0.len() >= MAX_SIGNERS => Err(Error::ListSigners { signer: signer.id() }),
-            None => {
-                self.0.push(list);
-                Ok(())
-            }
+            None => Ok(None),
         }
+    }
+
+    /// Takes `list` for the network of root `network`, where [`Held::place`] puts it: it replaces its
+    /// signer's list, or joins the others.
+    pub(crate) fn take(&mut self, list: RevocationList, network: &PublicKey) -> Result<(), Error> {
+        match self.place(&list, network)? {
+            Some(place) => self.0[place] = list,
+            None => self.0.push(list),
+        }
+        Ok(())
     }
 }

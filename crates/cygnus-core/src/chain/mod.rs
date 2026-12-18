@@ -26,6 +26,7 @@ mod armour;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
+use core::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
 
 use crate::cose::cbor::{self, Value};
 use crate::cose::{self, Kind};
@@ -552,6 +553,45 @@ fn claims_of(value: &Value<'_>) -> Result<Claims, (String, &'static str)> {
     Ok(Claims { id, subject, issuer, roles, groups, depth, grants: grants.unwrap_or_default() })
 }
 
+/// A link's signature not checked yet.
+const UNCHECKED: u8 = 0;
+
+/// A link's signature checked, and the issuer's.
+const SOUND: u8 = 1;
+
+/// A link's signature checked, and not the issuer's.
+const UNSOUND: u8 = 2;
+
+/// What is known of a link's signature — not checked yet, sound, or not —, remembered once checked, so
+/// that a link checked once is never checked again, nor any clone of it: a chain the transport or the
+/// members' table checks is then validated by the admission policy at no cost. The link's bytes never
+/// change once read, so what was found of them stays true. It is no part of what a link is: two links
+/// are equal whatever is known of them.
+struct Checked(AtomicU8);
+
+impl Default for Checked {
+    /// Nothing known yet.
+    fn default() -> Checked {
+        Checked(AtomicU8::new(UNCHECKED))
+    }
+}
+
+impl Clone for Checked {
+    /// What is known now, carried to the clone.
+    fn clone(&self) -> Checked {
+        Checked(AtomicU8::new(self.0.load(AtomicOrdering::Relaxed)))
+    }
+}
+
+impl PartialEq for Checked {
+    /// Always: what is known of a link does not tell two links apart.
+    fn eq(&self, _: &Checked) -> bool {
+        true
+    }
+}
+
+impl Eq for Checked {}
+
 /// One link of a chain: what an issuer's key signs about a subject's key.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Link {
@@ -563,6 +603,8 @@ pub struct Link {
     signed: Vec<u8>,
     /// Its signature.
     signature: [u8; 64],
+    /// What is known of its signature.
+    checked: Checked,
 }
 
 impl Link {
@@ -591,12 +633,21 @@ impl Link {
         if claims.subject == claims.issuer {
             return Err(Error::IssuerItself { place, id: claims.subject.id() });
         }
-        Ok(Link { bytes: bytes.to_vec(), claims, signed: opened.signed(), signature })
+        Ok(Link { bytes: bytes.to_vec(), claims, signed: opened.signed(), signature, checked: Checked::default() })
     }
 
-    /// Whether the signature is the issuer's, strictly, over the signature structure.
+    /// Whether the signature is the issuer's, strictly, over the signature structure: checked the first
+    /// time it is asked, then remembered.
     fn verifies(&self) -> bool {
-        self.claims.issuer.verifies(&self.signed, &self.signature)
+        match self.checked.0.load(AtomicOrdering::Relaxed) {
+            SOUND => true,
+            UNSOUND => false,
+            _ => {
+                let sound = self.claims.issuer.verifies(&self.signed, &self.signature);
+                self.checked.0.store(if sound { SOUND } else { UNSOUND }, AtomicOrdering::Relaxed);
+                sound
+            }
+        }
     }
 
     /// The link of its bytes, read whole and strictly (FR-001, FR-011); its signature is checked with

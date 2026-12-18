@@ -266,6 +266,63 @@ fn write_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
     out.extend_from_slice(bytes);
 }
 
+/// The item of `major` and `argument` alone: a head with nothing after it.
+fn item(major: u8, argument: u64) -> Vec<u8> {
+    let mut out = Vec::with_capacity(9);
+    head_onto(&mut out, major, argument);
+    out
+}
+
+/// The unsigned integer `value`, written.
+pub(crate) fn unsigned(value: u64) -> Vec<u8> {
+    item(UNSIGNED, value)
+}
+
+/// The negative integer −1 − `value`, written.
+pub(crate) fn negative(value: u64) -> Vec<u8> {
+    item(NEGATIVE, value)
+}
+
+/// `bytes` as a byte string, written.
+pub(crate) fn bytes(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len() + 9);
+    write_bytes(&mut out, bytes);
+    out
+}
+
+/// `text` as a text string, written.
+pub(crate) fn text(text: &str) -> Vec<u8> {
+    let mut out = item(TEXT, text.len() as u64);
+    out.extend_from_slice(text.as_bytes());
+    out
+}
+
+/// `items`, each already written, as an array.
+pub(crate) fn array(items: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = item(ARRAY, items.len() as u64);
+    items.iter().for_each(|written| out.extend_from_slice(written));
+    out
+}
+
+/// The `entries`, each key and value already written, as a map, its keys in the bytewise order of their
+/// encodings, as the deterministic encoding wants (RFC 8949, §4.2.1): the order [`read`] asks for.
+pub(crate) fn map(mut entries: Vec<(Vec<u8>, Vec<u8>)>) -> Vec<u8> {
+    entries.sort_unstable_by(|(one, _), (other, _)| one.cmp(other));
+    let mut out = item(MAP, entries.len() as u64);
+    for (key, value) in entries {
+        out.extend_from_slice(&key);
+        out.extend_from_slice(&value);
+    }
+    out
+}
+
+/// `written` under the tag `tag`.
+pub(crate) fn tag(tag: u64, written: &[u8]) -> Vec<u8> {
+    let mut out = item(TAG, tag);
+    out.extend_from_slice(written);
+    out
+}
+
 /// The signature structure a COSE_Sign1 message's signature covers (RFC 9052, §4.4): the array of the text
 /// `Signature1`, the protected header's bytes, an empty byte string for the external data, and the
 /// payload's bytes — the header and the payload exactly as read, so what is verified is what was

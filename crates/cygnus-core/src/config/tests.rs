@@ -38,6 +38,9 @@ fn the_defaults_are_the_recommended_ones() {
     assert_eq!((options.opening, options.idle), (Duration::from_secs(10), Duration::from_secs(30)));
     assert!(!options.port_mapping);
     assert_eq!(options.prefix, Prefix::DEFAULT);
+    assert!(!options.members, "the members' protocol is off unless turned on");
+    assert_eq!(options.members_alpn, b"cygnus-members");
+    assert_eq!(options.found, Found { records: true, peers: Vec::new() });
     assert!(options.validate().is_ok());
 }
 
@@ -63,8 +66,9 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nprefix = 0x02\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
-    let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n", key("node-b")))).unwrap();
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nprefix = 0x02\nmembers = true\nmembers-alpn = \"mine-members\"\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
+    let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n{found}", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
         alpn: b"mine".to_vec(),
@@ -81,6 +85,9 @@ fn the_toml_form_gives_the_same_configuration() {
         port_mapping: true,
         prefix: Prefix::new(0x02).unwrap(),
         network: None,
+        members: true,
+        members_alpn: b"mine-members".to_vec(),
+        found: Found { records: false, peers: vec![Named { key: key("node-c"), locators: vec!["192.0.2.7:7523".parse().unwrap(), "[2001:db8::7]:7523".parse().unwrap()] }] },
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.id(), crate::tls::tests::credentials("node-a").id());
@@ -310,4 +317,49 @@ fn a_bad_rule_is_refused_where_it_stands() {
     assert!(matches!(Config::from_toml(&bad_link), Err(Error::Invalid { path: "blacklist.links", .. })));
     let bad_network = toml_with("[endpoint]\nnetwork = \"zz\"\n", "");
     assert!(matches!(Config::from_toml(&bad_network), Err(Error::Invalid { path: "endpoint.network", .. })));
+}
+
+/// Spec 007, FR-002; spec 004, FR-025: the members' protocol's name is 1 to 255 bytes, apart from the
+/// application's; a peer named is a key cygnus accepts, named once, with 1 to 16 locators, and no more
+/// than 4 096 are named — each refused at its path.
+#[test]
+fn the_members_and_the_peers_named_are_bounded() {
+    let named = |locators: usize| Named { key: key("node-b"), locators: (0..locators).map(|n| SocketAddr::new([192, 0, 2, 7].into(), 7000 + n as u16)).collect() };
+    let many = vec![named(1); MAX_NAMED + 1];
+    let cases: [(Options, &str); 7] = [
+        (Options { members_alpn: Vec::new(), ..Options::default() }, "endpoint.members-alpn"),
+        (Options { members_alpn: vec![b'm'; 256], ..Options::default() }, "endpoint.members-alpn"),
+        (Options { members_alpn: b"cygnus".to_vec(), ..Options::default() }, "endpoint.members-alpn"),
+        (Options { found: Found { records: true, peers: vec![named(0)] }, ..Options::default() }, "found.peers"),
+        (Options { found: Found { records: true, peers: vec![named(MAX_LOCATORS + 1)] }, ..Options::default() }, "found.peers"),
+        (Options { found: Found { records: true, peers: vec![named(1), named(2)] }, ..Options::default() }, "found.peers"),
+        (Options { found: Found { records: true, peers: many }, ..Options::default() }, "found.peers"),
+    ];
+    for (at, (options, expected)) in cases.into_iter().enumerate() {
+        match options.validate() {
+            Err(Error::Invalid { path, .. }) => assert_eq!(path, expected, "case {at}"),
+            other => panic!("case {at}, {expected}: {other:?}"),
+        }
+    }
+    let fine = Options { found: Found { records: false, peers: vec![named(MAX_LOCATORS)] }, ..Options::default() };
+    assert!(fine.validate().is_ok());
+}
+
+/// Spec 004, FR-025: a peer named in TOML whose key or locator does not read is refused where it
+/// stands.
+#[cfg(feature = "toml")]
+#[test]
+fn a_bad_peer_named_is_refused_where_it_stands() {
+    for (peer, path) in [
+        ("key = \"zz\"\nlocators = [\"192.0.2.7:7523\"]".to_string(), "found.peers.key"),
+        (format!("key = \"{}\"\nlocators = [\"192.0.2.7\"]", key("node-b")), "found.peers.locators"),
+        (format!("key = \"{}\"\nlocators = []", key("node-b")), "found.peers"),
+    ] {
+        match Config::from_toml(&toml_with("", &format!("\n[[found.peers]]\n{peer}\n"))) {
+            Err(Error::Invalid { path: found, .. }) => assert_eq!(found, path, "{peer}"),
+            other => panic!("{peer}: {other:?}"),
+        }
+    }
+    let unknown = toml_with("", "\n[found]\nrecord = true\n");
+    assert!(matches!(Config::from_toml(&unknown), Err(Error::Toml { .. })));
 }
