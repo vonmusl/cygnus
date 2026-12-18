@@ -33,7 +33,7 @@ use rustls::{SignatureScheme, SupportedCipherSuite};
 use zeroize::Zeroizing;
 
 use crate::chain::Chain;
-use crate::identity::{IdentityKey, NodeId, PublicKey};
+use crate::identity::{IdentityKey, PublicKey};
 use crate::random::SharedRandom;
 
 pub use custom::{CryptoError, CustomCipherSuite, CustomKeyExchange, Hash, PendingExchange};
@@ -402,7 +402,7 @@ impl Credentials {
         if let Some(leaf) = chain.leaf()
             && leaf != key.public_key()
         {
-            return Err(Error::Credentials { reason: format!("the chain's leaf is node {}, and the key is node {}", leaf.id(), key.public_key().id()) });
+            return Err(Error::Credentials { reason: format!("the chain's leaf is node {}, and the key is node {}", leaf, key.public_key()) });
         }
         Ok(Credentials { chain, key: Arc::new(key) })
     }
@@ -428,11 +428,6 @@ impl Credentials {
         self.key.public_key()
     }
 
-    /// The identifier these credentials prove.
-    pub fn id(&self) -> NodeId {
-        self.public_key().id()
-    }
-
     /// The identity key's seed, for the transport's own key; wiped when dropped.
     pub(crate) fn seed(&self) -> Zeroizing<[u8; 32]> {
         self.key.seed()
@@ -442,7 +437,7 @@ impl Credentials {
 impl fmt::Debug for Credentials {
     /// The identifier and the chain's length; never the key.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Credentials").field("id", &self.id()).field("chain", &self.chain.links().len()).finish()
+        f.debug_struct("Credentials").field("key", &self.public_key()).field("chain", &self.chain.links().len()).finish()
     }
 }
 

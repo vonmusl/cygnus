@@ -214,10 +214,10 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [RFC-7301] §3.2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/config/mod.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
-- **FR-009** `[pending]` — The system MUST answer a lookup by a key from its table alone, giving the member whose key it is, with no message sent to any node for it; and fail at once, naming the key, when no record holds it.
+- **FR-009** `[implemented]` — The system MUST answer a lookup by a key from its table alone, giving the member whose key it is, with no message sent to any node for it; and fail at once, naming the key, when no record holds it.
   - **Standard**: —
-  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`
-  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/members/table.rs`, `crates/cygnus-core/src/transport/tests.rs`
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-010** `[pending]` — The system MUST give the transport the locators and the home relays the table holds for a key, so that a dial by key alone reaches the member at them. What the table holds is a hint: the handshake still proves the key.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`
@@ -228,7 +228,7 @@ record changes and when a connection of the members' protocol opens.
   - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
 - **FR-012** `[implemented]` — The system MUST bound what the replication can make the node do, by the limits of the table below: refuse a record or a revocation list over its size, or that does not form a value of its type, before checking any signature on it; and hold no more records than the table's bound (FR-017).
   - **Standard**: [NIST-800-53] SC-5 · [NIST-800-53] SI-10 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`, `crates/cygnus-core/src/access/revocation.rs`
+  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/access/revocation.rs`
   - **Test**: `crates/cygnus-core/src/record/tests.rs`, `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/access/tests.rs`
 - **FR-013** `[pending]` — The system MUST offer the application the lookup by key, and the table as a subscription — every member known, with its key, locators and home relays, and the connections of the members' protocol, each with its peer's key —, delivering the whole picture first and then each change when it happens; and show no record's bytes or signature.
   - **Standard**: —
@@ -248,7 +248,7 @@ record changes and when a connection of the members' protocol opens.
   - **Test**: `crates/cygnus-core/src/members/tests.rs`
 - **FR-017** `[implemented]` — The system MUST hold at most the records of the table's bound per network; refuse a record of a new key above it, telling the application, once per key, the key and the bound; and always let a newer record replace one of a key already held.
   - **Standard**: [NIST-800-53] SC-5 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/table.rs`
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`
 - **FR-018** `[implemented]` — The system MUST end a record only on an event — a newer record of its key replaces it; its chain stops validating, or its key or a link of its chain is revoked, or the access rules stop allowing it (FR-016) —, telling the application of each record dropped; and never for its age, keeping no lifetime and asking no member to renew its record: whether a member is up is not the table's to say.
   - **Standard**: —
@@ -262,10 +262,10 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/order/mod.rs`, `crates/cygnus-core/src/order/clock.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/order/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
-- **FR-021** `[pending]` — The system MUST keep the table in a store it reaches through an interface it declares — keeping, dropping and reading a record by its key, counting the records and going through them —, the store chosen by the application when it is built: one of `cygnus-core`'s own, in memory, by default, or the application's own — `cygnus-vpn`'s a merkv collection held in memory (`specs/014-vpn`); put into the store only a record it judged and took (FR-016), and take out of it every record it drops (FR-018), so that, whatever the store, it holds no record the node would refuse and never more than the bound (FR-017); and, when the node starts, judge again every record the store already holds, as it judges one the replication brings, taking out each one refused and telling the application why.
+- **FR-021** `[implemented]` — The system MUST keep the table in a store it reaches through an interface it declares — keeping, dropping and reading a record by its key, counting the records and going through them —, the store chosen by the application when it is built: one of `cygnus-core`'s own, in memory, by default, or the application's own — `cygnus-vpn`'s a merkv collection held in memory (`specs/014-vpn`); put into the store only a record it judged and took (FR-016), and take out of it every record it drops (FR-018), so that, whatever the store, it holds no record the node would refuse and never more than the bound (FR-017); and, when the node starts, judge again every record the store already holds, as it judges one the replication brings, taking out each one refused and telling the application why.
   - **Standard**: [NIST-800-53] SC-5, SI-10 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`
 
 ### Limits
 

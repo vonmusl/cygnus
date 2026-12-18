@@ -130,9 +130,10 @@ pub(crate) struct Fields {
     pub(crate) chain: Chain,
 }
 
-/// A record, read: what it says, and its bytes.
+/// A record, read: what it says, and its bytes. A store the application plugs into the members' table
+/// keeps records and gives them back (`crate::members::Store`); only `cygnus-core` judges one.
 #[derive(Clone, PartialEq, Eq)]
-pub(crate) struct Record {
+pub struct Record {
     /// Its bytes, as read.
     bytes: Vec<u8>,
     /// The network's root key.
@@ -151,8 +152,8 @@ impl fmt::Debug for Record {
     /// The network, the key, the order and the locators.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Record")
-            .field("network", &self.network.id())
-            .field("key", &self.key.id())
+            .field("network", &self.network)
+            .field("key", &self.key)
             .field("order", &self.order)
             .field("locators", &self.locators)
             .finish_non_exhaustive()
@@ -382,6 +383,14 @@ impl Unverified {
 }
 
 impl Record {
+    /// The record of `bytes`, which a store kept, read whole and strictly as any record is read, its
+    /// signature not checked: what a store that keeps bytes gives back. The members' table judges every
+    /// record a store holds when the node starts (spec 007, FR-021), and trusts after that only the
+    /// records it put in.
+    pub fn from_stored(bytes: &[u8]) -> Result<Record, Malformed> {
+        Unverified::read(bytes).map(|unverified| unverified.record)
+    }
+
     /// The record of `fields`, signed by `key`: the bytes a node offers (FR-011). Its locators are
     /// written as [`written`] gives them; none is left out.
     pub(crate) fn sign(fields: &Fields, key: &IdentityKey) -> Vec<u8> {
@@ -406,32 +415,32 @@ impl Record {
     }
 
     /// Its bytes, as read.
-    pub(crate) fn to_bytes(&self) -> &[u8] {
+    pub fn to_bytes(&self) -> &[u8] {
         &self.bytes
     }
 
     /// The network's root key it names.
-    pub(crate) fn network(&self) -> PublicKey {
+    pub fn network(&self) -> PublicKey {
         self.network
     }
 
     /// The member's key.
-    pub(crate) fn key(&self) -> PublicKey {
+    pub fn key(&self) -> PublicKey {
         self.key
     }
 
     /// Its order.
-    pub(crate) fn order(&self) -> Order {
+    pub fn order(&self) -> Order {
         self.order
     }
 
     /// Where the member is reached.
-    pub(crate) fn locators(&self) -> &[SocketAddr] {
+    pub fn locators(&self) -> &[SocketAddr] {
         &self.locators
     }
 
     /// The member's chain to the root.
-    pub(crate) fn chain(&self) -> &Chain {
+    pub fn chain(&self) -> &Chain {
         &self.chain
     }
 }

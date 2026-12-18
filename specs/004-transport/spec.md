@@ -220,11 +220,11 @@ timeout and see the connection end as silent.
   - **Standard**: [RFC-8446] §2.2 · [RFC-9325] §4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-007** `[pending]` — The system MUST let the dialing end name the node it wants by its public key alone, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
+- **FR-007** `[implemented]` — The system MUST let the dialing end name the node it wants by its public key alone, and end the handshake, with no connection, when the key the other end proves is not that one, telling the dialing end the key it asked for.
   - **Standard**: [RFC-8446] §6.2 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/error.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-009** `[pending]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
+- **FR-009** `[implemented]` — The system MUST give, of every connection, the peer the handshake proved and admission accepted — the chain it presented, its public key, the network it was admitted to and the group it was admitted into —, the IP address and port it is reached at now, and nothing more about who it is.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`

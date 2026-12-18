@@ -78,7 +78,7 @@ mise run agent-setup -- <agent>
 
 **Before every commit that touches code: `mise run test`, `mise run lint` and `mise run clippy`.**
 
-The native suites never run on the host: `tests/native.sh` runs them in the build image (`image/Containerfile`, built on first use), fetches the dependencies once into `.build/test/cargo`, and runs the suites with **no network**, with **throwaway keys and roots**, keeping the build output in `.build/test/target`. `.build/` is ignored by git.
+The native suites never run on the host: `tests/native.sh` runs them in the build image (`image/Containerfile`, built on first use), fetches the dependencies once into `.build/test/cargo`, and runs the suites with **no network**, with **throwaway keys and roots**, keeping the build output in `.build/test/target`. `.build/` is ignored by git. A test that times what a success criterion bounds is marked `#[ignore]` and runs alone, after the others, with nothing beside it: run in parallel, it would measure their load.
 
 ---
 

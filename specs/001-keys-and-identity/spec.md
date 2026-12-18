@@ -125,14 +125,14 @@ display and debug, and see no key bytes.
   - **Standard**: [NIST-800-57] §8.3.4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/tls/mod.rs`
   - **Test**: `crates/cygnus-core/src/identity/key.rs`
-- **FR-009** `[pending]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — draw, read —, on what, the cause, and the limit or value involved.
+- **FR-009** `[implemented]` — The system MUST report every failure of this domain as a typed error of its module that says the operation — draw, read —, on what, the cause, and the limit or value involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/cygnus-core/src/identity/mod.rs`
-  - **Test**: `crates/cygnus-core/src/identity/tests.rs`, `crates/cygnus-core/src/identity/key.rs`
-- **FR-014** `[pending]` — The system MUST name every node by its Ed25519 public key alone — its 32 bytes, held, compared and carried as those bytes in every structure, event and error it gives —, derive no other name from a key and map no key to an address; and write a key as text — 64 lowercase hexadecimal digits — only where a person reads or writes it.
+  - **Test**: `crates/cygnus-core/src/identity/key.rs`
+- **FR-014** `[implemented]` — The system MUST name every node by its Ed25519 public key alone — its 32 bytes, held, compared and carried as those bytes in every structure, event and error it gives —, derive no other name from a key and map no key to an address; and write a key as text — 64 lowercase hexadecimal digits — only where a person reads or writes it.
   - **Standard**: [RFC-8032] §5.1.5 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/identity/mod.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
 
 ### Key Entities
 

@@ -82,10 +82,10 @@ fn good_chains_give_their_path() {
 #[test]
 fn a_chain_answers_to_its_root_and_depth() {
     let node = chain("node-a");
-    assert_eq!(node.validate(&key("node-a"), &key("other-root"), 4), Err(Error::Unreached { authority: key("other-root").id(), depth: 4 }));
+    assert_eq!(node.validate(&key("node-a"), &key("other-root"), 4), Err(Error::Unreached { authority: key("other-root"), depth: 4 }));
     assert!(matches!(node.validate(&key("node-a"), &key("root"), 1), Err(Error::Unreached { depth: 1, .. })));
     assert_eq!(node.validate(&key("node-a"), &key("anchor"), 1).map(|path| path.keys().len()), Ok(2));
-    assert_eq!(node.validate(&key("node-b"), &key("root"), 4), Err(Error::Leaf { leaf: key("node-a").id(), expected: key("node-b").id() }));
+    assert_eq!(node.validate(&key("node-b"), &key("root"), 4), Err(Error::Leaf { leaf: key("node-a"), expected: key("node-b") }));
     let itself = node.validate(&key("root"), &key("root"), 0).unwrap();
     assert_eq!((itself.keys(), itself.links(), itself.roles(), itself.groups()), (&[key("root")][..], &[][..], Roles::default(), &[][..]));
     assert!(matches!(Chain::empty().validate(&key("node-a"), &key("root"), 4), Err(Error::Unreached { .. })));
@@ -126,7 +126,7 @@ fn another_implementation_signs_the_same_link() {
 /// judged before the grants, so a chain one level too deep names FR-012.
 #[test]
 fn only_an_issuer_signs_within_its_depth() {
-    assert_eq!(invalid("minted", "root"), Error::NotIssuer { place: 0, issuer: key("node-a").id() });
+    assert_eq!(invalid("minted", "root"), Error::NotIssuer { place: 0, issuer: key("node-a") });
     assert_eq!(invalid("too-deep", "root"), Error::TooDeep { place: 2, depth: 1, below: 2 });
     assert!(chain("deep-leaf").validate(&key("deep-leaf"), &key("deep-anchor"), 4).is_ok());
 }
@@ -176,8 +176,22 @@ fn another_encoding_is_refused() {
 /// it is read.
 #[test]
 fn refused_keys_are_refused_as_read() {
-    assert_eq!(refused("issuer-itself"), Error::IssuerItself { place: 0, id: key("root").id() });
+    assert_eq!(refused("issuer-itself"), Error::IssuerItself { place: 0, key: key("root") });
     assert!(matches!(refused("small-order"), Error::Key { place: 0, which: "subject", .. }));
+}
+
+/// FR-001 (spec 001, FR-014): a key whose first 128 bits are zero — one an application may give no
+/// address of its own — is read in a link like any other key; nothing is refused for what an application
+/// might derive from a key.
+#[test]
+fn a_key_with_its_first_half_zero_is_read_in_a_link() {
+    let zeros = crate::identity::zero_half();
+    let mut bytes = link_bytes("node-a");
+    let subject = *key("node-a").as_bytes();
+    let at = bytes.windows(32).position(|window| window == subject).expect("the subject's bytes");
+    bytes[at..at + 32].copy_from_slice(&zeros);
+    let link = Link::from_bytes(&bytes).unwrap();
+    assert_eq!(link.subject().as_bytes(), &zeros);
 }
 
 /// FR-002, FR-010, rules 4 and 8: a link signed by another key than the issuer it names, a signature
@@ -187,7 +201,7 @@ fn refused_keys_are_refused_as_read() {
 fn signatures_verify_strictly() {
     for (name, issuer) in [("forged", "anchor"), ("moved", "anchor2"), ("meant-for-else", "anchor")] {
         let read = Chain::from_text(&text(&format!("{name}.chain"))).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let refusal = Error::Signature { place: 0, issuer: key(issuer).id() };
+        let refusal = Error::Signature { place: 0, issuer: key(issuer) };
         assert_eq!(read.check(), Err(refusal.clone()), "{name}");
         assert_eq!(read.validate(&key("node-a"), &key("root"), 4), Err(refusal), "{name}");
     }
@@ -197,7 +211,7 @@ fn signatures_verify_strictly() {
 /// refused before any signature is checked.
 #[test]
 fn chains_keep_their_bounds() {
-    assert_eq!(refused("broken"), Error::Broken { place: 0, named: key("anchor").id(), next: key("anchor2").id() });
+    assert_eq!(refused("broken"), Error::Broken { place: 0, named: key("anchor"), next: key("anchor2") });
     assert_eq!(refused("five-leaf"), Error::TooLong { found: 5 });
     let links = |names: &[&str]| names.iter().map(|name| Link::from_bytes(&link_bytes(name)).unwrap()).collect::<Vec<_>>();
     assert!(matches!(Chain::new(links(&["node-a", "anchor2"])), Err(Error::Broken { .. })));

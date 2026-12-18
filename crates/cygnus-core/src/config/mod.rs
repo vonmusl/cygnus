@@ -16,7 +16,7 @@ use std::net::{Ipv6Addr, SocketAddr};
 use std::time::Duration;
 
 use crate::access::Access;
-use crate::identity::{Prefix, PublicKey};
+use crate::identity::PublicKey;
 use crate::lists::Whitelist;
 use crate::members::MAX_LOCATORS;
 use crate::tls::{CipherSuite, Credentials, Profile};
@@ -84,10 +84,6 @@ pub struct Options {
     /// Whether the endpoint asks the local router to map its port; off by default, for it tells the
     /// router the node is there (spec 004, FR-027, FR-035).
     pub port_mapping: bool,
-    /// The octet peers' addresses and subnets are named under; `fd`, the Unique Local range, by
-    /// default (spec 001, FR-012). Another octet separates networks, or — `02` — gives Yggdrasil's own
-    /// addresses; one whose range already has a meaning cannot be built.
-    pub prefix: Prefix,
     /// The network the endpoint asks to be admitted to, by its root's key (spec 004, FR-004); by
     /// default none, which asks for the root the endpoint's chain ends at — the issuer of its last link,
     /// or its own key when it has no link.
@@ -148,7 +144,6 @@ impl Default for Options {
             opening: Duration::from_secs(10),
             idle: Duration::from_secs(30),
             port_mapping: false,
-            prefix: Prefix::DEFAULT,
             network: None,
             members: false,
             members_alpn: b"cygnus-members".to_vec(),

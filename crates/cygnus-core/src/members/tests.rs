@@ -1,8 +1,9 @@
-//! Tests of the members' table (spec 007, FR-009, FR-011 to FR-018, FR-020; spec 003, FR-011), over
-//! the throwaway keys and chains `scripts/chain.sh testset` makes: records signed with ed25519-dalek,
-//! judged by the default policy, taken in every order, revoked, bounded, looked up and timed.
+//! Tests of the members' table (spec 007, FR-009, FR-011 to FR-018, FR-020, FR-021; spec 003, FR-011),
+//! over the throwaway keys and chains `scripts/chain.sh testset` makes: records signed with
+//! ed25519-dalek, judged by the default policy, taken in every order, revoked, bounded, looked up by key,
+//! kept in another store, judged again at the start and timed.
 
-use std::net::{Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -32,13 +33,53 @@ fn policy(rules: Vec<Rule>, blacklist: Blacklist) -> Access {
     Access::new(key("root"), Vec::new(), rules, blacklist)
 }
 
+/// A store that keeps the records' bytes alone, as a replicated collection does, and reads them back
+/// each time it is asked (FR-021).
+#[derive(Debug, Default)]
+struct Bytes(BTreeMap<PublicKey, Vec<u8>>);
+
+impl Store for Bytes {
+    type Held<'a> = Box<Record>;
+
+    /// The record of `key`, read back from its bytes.
+    fn get(&self, key: &PublicKey) -> Option<Box<Record>> {
+        self.0.get(key).and_then(|bytes| Record::from_stored(bytes).ok()).map(Box::new)
+    }
+
+    /// The bytes of `record`, under its key.
+    fn keep(&mut self, record: Record) {
+        self.0.insert(record.key(), record.to_bytes().to_vec());
+    }
+
+    /// The bytes under `key` taken out.
+    fn remove(&mut self, key: &PublicKey) {
+        self.0.remove(key);
+    }
+
+    /// How many records' bytes it holds.
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Its keys, in order.
+    fn keys(&self) -> impl Iterator<Item = PublicKey> + '_ {
+        self.0.keys().copied()
+    }
+}
+
 /// The table of the node `name` in the network of `root`, judging by `access`, of at most `bound`
-/// records, its own record signed at [`HOME`].
-fn table_in(name: &str, root: &str, access: &Access, bound: usize) -> Members {
+/// records kept in `store`, its own record signed at [`HOME`].
+fn table_over<S: Store>(name: &str, root: &str, access: &Access, bound: usize, store: S) -> Members<S> {
     let credentials = crate::tls::tests::credentials(name);
-    let members = Members::new(key(root), credentials, Arc::new(access.clone()), Prefix::DEFAULT, Box::new(Timeless::new(0)), bound);
+    let members = Members::new(key(root), credentials, Arc::new(access.clone()), Box::new(Timeless::new(0)), bound, store);
     members.locate(&[at(HOME)]);
     members
+}
+
+/// The table of the node `name` in the network of `root`, judging by `access`, of at most `bound`
+/// records, in memory, its own record signed at [`HOME`].
+fn table_in(name: &str, root: &str, access: &Access, bound: usize) -> Members {
+    table_over(name, root, access, bound, MemoryStore::new())
 }
 
 /// The table of the node `name` in the test set's root's network, judging by `access`.
@@ -53,7 +94,7 @@ fn record(name: &str, (epoch, count): (u64, u64), locators: &[&str]) -> Vec<u8> 
 }
 
 /// Every member of `members`, as the subscription's first change gives them.
-async fn whole(members: &Members) -> Vec<Member> {
+async fn whole<S: Store>(members: &Members<S>) -> Vec<Member> {
     match members.watch().next().await {
         Some(Change::Whole { members, .. }) => members,
         other => panic!("the whole table first, not {other:?}"),
@@ -114,11 +155,11 @@ async fn every_bad_record_is_refused() {
         let judged = members.judge(bytes).map(|()| Taken::Kept);
         let taken = members.take(bytes);
         let fault = match &taken {
-            Err(Error::Signature { op: Operation::Take, key: who }) => *who == key("node-a").id(),
-            Err(Error::Network { found, .. }) => *found == key("other-root").id(),
-            Err(Error::Chain { key: who, .. }) => *who == key("stranger").id(),
-            Err(Error::Refused { refused, key: who, .. }) if *who == key("relay").id() => refused.code() == NO_RULE,
-            Err(Error::Refused { refused, key: who, .. }) if *who == key("node-c").id() => refused.code() == REVOKED,
+            Err(Error::Signature { op: Operation::Take, key: who }) => *who == key("node-a"),
+            Err(Error::Network { found, .. }) => *found == key("other-root"),
+            Err(Error::Chain { key: who, .. }) => *who == key("stranger"),
+            Err(Error::Refused { refused, key: who, .. }) if *who == key("relay") => refused.code() == NO_RULE,
+            Err(Error::Refused { refused, key: who, .. }) if *who == key("node-c") => refused.code() == REVOKED,
             Err(Error::Malformed { why: Malformed::TooLarge { size, limit }, .. }) => (*size, *limit) == (MAX_RECORD + 1, MAX_RECORD),
             _ => false,
         };
@@ -130,7 +171,7 @@ async fn every_bad_record_is_refused() {
     assert_eq!(members.take(&good), Ok(Taken::Kept));
     assert_eq!(members.take(&good), Ok(Taken::Same));
     let older = record("node-a", (1, 0), &[]);
-    assert_eq!(members.take(&older), Err(Error::NotNewer { op: Operation::Take, key: key("node-a").id(), held: Order::new(1, 1), found: Order::new(1, 0) }));
+    assert_eq!(members.take(&older), Err(Error::NotNewer { op: Operation::Take, key: key("node-a"), held: Order::new(1, 1), found: Order::new(1, 0) }));
     assert!(matches!(members.judge(&good), Err(Error::NotNewer { op: Operation::Judge, .. })));
     assert_eq!(whole(&members).await.len(), 2);
 }
@@ -192,10 +233,10 @@ async fn the_bound_refuses_a_new_key_and_tells_once() {
     let _ = watch.next().await;
     assert_eq!(members.take(&record("node-a", (1, 0), &[])), Ok(Taken::Kept));
     assert_eq!(members.take(&record("node-b", (1, 0), &[])), Ok(Taken::Kept));
-    let refused = Err(Error::Full { op: Operation::Take, key: key("node-c").id(), bound: 3 });
+    let refused = Err(Error::Full { op: Operation::Take, key: key("node-c"), bound: 3 });
     assert_eq!(members.take(&record("node-c", (1, 0), &[])), refused);
     assert_eq!(members.take(&record("node-c", (1, 1), &[])), refused);
-    assert_eq!(members.judge(&record("node-c", (1, 2), &[])), Err(Error::Full { op: Operation::Judge, key: key("node-c").id(), bound: 3 }));
+    assert_eq!(members.judge(&record("node-c", (1, 2), &[])), Err(Error::Full { op: Operation::Judge, key: key("node-c"), bound: 3 }));
     assert_eq!(members.take(&record("node-a", (1, 1), &[])), Ok(Taken::Kept));
     let mut changes = Vec::new();
     while let Ok(Some(change)) = tokio::time::timeout(Duration::from_millis(50), watch.next()).await {
@@ -206,45 +247,132 @@ async fn the_bound_refuses_a_new_key_and_tells_once() {
     assert_eq!(whole(&members).await.len(), 3);
 }
 
-/// FR-017: the table of the full bound — 4 096 records, the node's own among them — refuses the 4 097th
-/// key, and still takes a newer record of a key it holds.
+/// FR-017, FR-021: the table of the full bound — 4 096 records, the node's own place among them —
+/// refuses the 4 097th key, and still takes a newer record of a key it follows; the bound counts what
+/// the table follows, never what the store holds beside it.
 #[test]
 fn four_thousand_and_ninety_six_and_one() {
-    let mut table = Table::new(Prefix::DEFAULT, MAX_MEMBERS);
     let sign = |n: u32, order: u64| {
         let mut seed = [7u8; 32];
         seed[..4].copy_from_slice(&n.to_be_bytes());
         let fields = Fields { network: key("root"), order: Order::new(order, 0), locators: Vec::new(), chain: crate::chain::Chain::empty() };
         Record::signed(&fields, &IdentityKey::from_seed(seed))
     };
-    table.keep(sign(0, 1));
-    for n in 1..4096 {
-        assert!(table.put(sign(n, 1)).is_ok(), "record {n}");
+    let mut state = State {
+        store: MemoryStore::new(),
+        bound: MAX_MEMBERS,
+        kept: BTreeMap::new(),
+        ordering: Box::new(Timeless::new(0)),
+        own: Signed { order: None, bytes: None, locators: Vec::new() },
+        told: BTreeSet::new(),
+        links: BTreeMap::new(),
+        refused: Vec::new(),
+    };
+    for n in 9000..9100 {
+        state.store.keep(sign(n, 1));
     }
-    assert_eq!(table.len(), MAX_MEMBERS);
-    assert_eq!(table.put(sign(4096, 1)).err(), Some(Unput::Full));
-    assert!(matches!(table.put(sign(17, 2)), Ok(Some(_))));
-    assert!(table.keep(sign(0, 2)).is_some(), "the node's own place is always kept");
-    assert_eq!(table.len(), MAX_MEMBERS);
+    for n in 1..4096 {
+        let record = sign(n, 1);
+        assert_eq!(state.fits(&record), Ok(()), "record {n}");
+        state.kept.insert(record.key(), Kept { order: record.order(), hold: Hold::none() });
+        state.store.keep(record);
+    }
+    assert_eq!(state.kept.len() + 1, MAX_MEMBERS);
+    assert_eq!(state.fits(&sign(4096, 1)), Err(Unput::Full));
+    assert_eq!(state.fits(&sign(17, 2)), Ok(()));
+    assert_eq!(state.fits(&sign(17, 1)), Err(Unput::NotNewer { held: Order::new(1, 0) }));
 }
 
-/// FR-009, FR-013: a lookup answers from the table alone — by a member's address, by an address in its
-/// subnet, by its key, the node's own among them —, and fails at once, naming what was sought, when no
-/// record matches.
+/// FR-009, FR-013: a lookup by key answers from the table alone — a member's, the node's own among
+/// them —, and fails at once, naming the key, when no record matches.
 #[tokio::test]
 async fn lookups_answer_from_the_table() {
     let members = table("direct", &policy(vec![control()], Blacklist::default()));
     members.take(&record("node-a", (1, 0), &["192.0.2.7:7523"])).unwrap();
-    let id = key("node-a").id();
-    let (address, subnet) = (id.address(Prefix::DEFAULT), id.subnet().network(Prefix::DEFAULT));
-    let found = members.lookup(address).unwrap();
-    assert_eq!((found.key(), found.address(), found.subnet(), found.locators()), (key("node-a"), address, subnet, &[at("192.0.2.7:7523")][..]));
-    assert_eq!(members.lookup(Ipv6Addr::from(u128::from(subnet) + 0x5eed)).unwrap().key(), key("node-a"));
-    assert_eq!(members.get(&key("node-a")).unwrap(), found);
-    assert_eq!(members.lookup(key("direct").id().address(Prefix::DEFAULT)).unwrap().key(), key("direct"));
-    let nowhere = key("node-b").id().address(Prefix::DEFAULT);
-    assert_eq!(members.lookup(nowhere), Err(Error::NoAddress { address: nowhere }));
-    assert_eq!(members.get(&key("node-b")), Err(Error::NoKey { key: key("node-b").id() }));
+    let found = members.get(&key("node-a")).unwrap();
+    assert_eq!((found.key(), found.order(), found.locators()), (key("node-a"), Order::new(1, 0), &[at("192.0.2.7:7523")][..]));
+    assert_eq!(members.get(&key("direct")).unwrap().locators(), &[at(HOME)]);
+    assert_eq!(members.get(&key("node-b")), Err(Error::NoKey { key: key("node-b") }));
+    assert_eq!(Error::NoKey { key: key("node-b") }.to_string(), format!("look up: no record of node {}", key("node-b")));
+}
+
+/// FR-021: a store of the application's own — one that keeps bytes alone and reads them back — holds
+/// the same table as the store in memory, each record once; a record the store holds that the table
+/// did not judge is never given by a lookup.
+#[tokio::test]
+async fn a_store_of_its_own_holds_the_same_table() {
+    let access = policy(vec![control()], Blacklist::default());
+    let records = [
+        record("node-a", (1, 0), &["192.0.2.7:7523"]),
+        record("node-a", (1, 1), &["192.0.2.8:7523"]),
+        record("node-b", (1, 0), &["[2001:db8::2]:7523"]),
+        record("node-c", (2, 0), &[]),
+    ];
+    let memory = table("direct", &access);
+    let bytes = table_over("direct", "root", &access, MAX_MEMBERS, Bytes::default());
+    for record in &records {
+        assert_eq!(memory.take(record), bytes.take(record));
+    }
+    assert_eq!(whole(&memory).await, whole(&bytes).await);
+    assert_eq!(bytes.0.state().store.len(), 4, "node-a, node-b, node-c and the node's own, each once");
+    let unjudged = record("node-a", (1, 2), &["192.0.2.66:7523"]);
+    bytes.0.state().store.0.insert(key("node-a"), unjudged.clone());
+    assert!(matches!(bytes.get(&key("node-a")), Err(Error::NoKey { .. })), "a record the table did not judge is not given");
+    assert_eq!(bytes.take(&unjudged), Ok(Taken::Kept), "taking it judges it");
+    assert_eq!(bytes.get(&key("node-a")).unwrap().order(), Order::new(1, 2));
+}
+
+/// FR-021, User Story 1: every record a store holds as the node starts is judged again — one of another
+/// network, one revoked, one forged and one held under another key are each taken out of the store,
+/// and told with why —; the good one is followed as any record taken.
+#[tokio::test]
+async fn what_a_store_holds_at_start_is_judged_again() {
+    let access = policy(vec![control()], Blacklist::new(vec![key("node-c")], Vec::new()));
+    let mut held = Bytes::default();
+    let good = record("node-a", (1, 0), &["192.0.2.7:7523"]);
+    let mut forged = record("node-b", (1, 0), &[]);
+    let last = forged.len() - 1;
+    forged[last] ^= 1;
+    held.0.insert(key("node-a"), good.clone());
+    held.0.insert(key("node-b"), forged);
+    held.0.insert(key("node-c"), record("node-c", (1, 0), &[]));
+    held.0.insert(key("stranger"), signed("stranger", &fields("stranger", "other-root", Order::new(1, 0), &[])));
+    held.0.insert(key("member-relay"), good.clone());
+    let members = table_over("direct", "root", &access, MAX_MEMBERS, held);
+    let refused = members.refused_at_start();
+    let why = |who: &str| refused.iter().find(|(key, _)| *key == crate::chain::tests::key(who)).map(|(_, why)| why.clone());
+    assert!(matches!(why("node-b"), Some(Error::Signature { op: Operation::Start, .. })), "{refused:?}");
+    assert!(matches!(why("node-c"), Some(Error::Refused { op: Operation::Start, refused, .. }) if refused.code() == REVOKED), "{refused:?}");
+    assert!(matches!(why("stranger"), Some(Error::Network { op: Operation::Start, .. })), "{refused:?}");
+    assert_eq!(why("member-relay"), Some(Error::Misplaced { key: key("member-relay"), found: key("node-a") }));
+    assert_eq!(refused.len(), 4);
+    assert_eq!(members.get(&key("node-a")).unwrap().locators(), &[at("192.0.2.7:7523")]);
+    assert_eq!(members.take(&good), Ok(Taken::Same));
+    let keys: Vec<PublicKey> = members.0.state().store.keys().collect();
+    let mut expected = vec![key("node-a"), key("direct")];
+    expected.sort();
+    assert_eq!(keys, expected);
+}
+
+/// FR-011, FR-021: the node's own record, held by its store as it starts, gives its order: the node
+/// signs past it; one its key did not sign is taken out, and told.
+#[tokio::test]
+async fn the_own_record_held_at_start_is_signed_past() {
+    let access = policy(vec![control()], Blacklist::default());
+    let mut held = Bytes::default();
+    held.0.insert(key("node-a"), record("node-a", (7, 2), &["192.0.2.99:7523"]));
+    let members = table_over("node-a", "root", &access, MAX_MEMBERS, held);
+    assert!(members.refused_at_start().is_empty());
+    let own = members.get(&key("node-a")).unwrap();
+    assert_eq!((own.order(), own.locators()), (Order::new(7, 3), &[at(HOME)][..]));
+    let mut forged = record("node-a", (9, 0), &[]);
+    let last = forged.len() - 1;
+    forged[last] ^= 1;
+    let mut held = Bytes::default();
+    held.0.insert(key("node-a"), forged);
+    let members = table_over("node-a", "root", &access, MAX_MEMBERS, held);
+    assert_eq!(members.refused_at_start(), vec![(key("node-a"), Error::Signature { op: Operation::Start, key: key("node-a") })]);
+    assert_eq!(members.get(&key("node-a")).unwrap().order(), Order::new(0, 1), "the ordering's first order, nothing passed");
 }
 
 /// FR-011, FR-020, research R3: the node signs its record again only when its locators change; a
@@ -274,7 +402,7 @@ async fn the_own_record_is_signed_past_one_brought_back() {
     let mut forged = record("node-a", (9, 0), &[]);
     let last = forged.len() - 1;
     forged[last] ^= 1;
-    assert_eq!(members.take(&forged), Err(Error::Signature { op: Operation::Take, key: key("node-a").id() }));
+    assert_eq!(members.take(&forged), Err(Error::Signature { op: Operation::Take, key: key("node-a") }));
 }
 
 /// FR-013: the subscription gives the whole table first, then each change; one that falls behind is
@@ -322,12 +450,15 @@ fn timed(times: u32, mut run: impl FnMut(u32)) -> (Duration, Duration) {
     (mean, each[each.len() / 10])
 }
 
-/// SC-001, SC-002, research R16: the times of taking a record — the first of its key, whose chain of
-/// two links is checked whole, and a newer one, whose links the table already knows —, of a record of
-/// four links, the longest chain, and of a lookup, over 1 000 runs each, with the time of one signature
-/// check, the floor no build goes under; reported as they are, the mean and the fastest tenth. A newer
-/// record and a lookup take under one millisecond on this host in every build.
+/// SC-001, SC-002, research R16 and R9 of the keys-only work: the times of taking a record — the first
+/// of its key, whose chain of two links is checked whole, and a newer one, whose links the table
+/// already knows —, of a record of four links, the longest chain, and of a lookup by key, over 1 000
+/// runs each; of judging again, at the start, a store of four records, over 250; with the time of one
+/// signature check, the floor no build goes under; reported as they are, the mean and the fastest
+/// tenth. A newer record and a lookup take under one millisecond on this host in every build. Timed
+/// alone, after the rest of the suite: beside it, it would measure the others' load.
 #[tokio::test]
+#[ignore = "timed: tests/native.sh runs it alone, after the rest"]
 async fn taking_and_looking_up_are_timed() {
     let access = policy(vec![control()], Blacklist::default());
     let tables: Vec<Members> = (0..1000).map(|_| table("direct", &access)).collect();
@@ -336,8 +467,17 @@ async fn taking_and_looking_up_are_timed() {
     let members = &tables[0];
     let newer: Vec<Vec<u8>> = (1..=1000).map(|n| record("node-a", (1, n), &["192.0.2.7:7523"])).collect();
     let renewed = timed(1000, |n| assert_eq!(members.take(&newer[n as usize]), Ok(Taken::Kept)));
-    let address = key("node-a").id().address(Prefix::DEFAULT);
-    let looking = timed(1000, |_| assert!(members.lookup(address).is_ok()));
+    let sought = key("node-a");
+    let looking = timed(1000, |_| assert!(members.get(&sought).is_ok()));
+    let mut started = Bytes::default();
+    for name in ["node-a", "node-b", "node-c", "member-relay"] {
+        started.0.insert(key(name), record(name, (1, 0), &["192.0.2.7:7523"]));
+    }
+    let (root, credentials, policy) = (key("root"), crate::tls::tests::credentials("direct"), Arc::new(access.clone()));
+    let starting = timed(250, |_| {
+        let members = Members::new(root, credentials.clone(), policy.clone(), Box::new(Timeless::new(0)), MAX_MEMBERS, Bytes(started.0.clone()));
+        assert!(members.refused_at_start().is_empty());
+    });
     let anyone = Rule::new(Direction::Control, vec!["anyone".parse().unwrap()], None, Vec::new()).unwrap();
     let long_access = Access::new(key("long-root"), Vec::new(), vec![anyone], Blacklist::default());
     let long: Vec<Members> = (0..1000).map(|_| table_in("direct", "long-root", &long_access, MAX_MEMBERS)).collect();
@@ -346,7 +486,7 @@ async fn taking_and_looking_up_are_timed() {
     let signer = crate::record::tests::identity("node-a");
     let signature = signer.sign(b"a message");
     let check = timed(1000, |_| assert!(key("node-a").verifies(b"a message", &signature)));
-    eprintln!("(mean, fastest tenth) SC-001: a first record of two links taken in {seen:?}, a newer one in {renewed:?}, a first of four links in {longest:?}; SC-002: a lookup in {looking:?}; one signature checked in {check:?}");
+    eprintln!("(mean, fastest tenth) SC-001: a first record of two links taken in {seen:?}, a newer one in {renewed:?}, a first of four links in {longest:?}; SC-002: a lookup by key in {looking:?}; FR-021: a start judging four records in {starting:?}; one signature checked in {check:?}");
     assert!(renewed.1 < Duration::from_millis(1), "SC-001, a newer record: {renewed:?}");
     assert!(looking.1 < Duration::from_millis(1), "SC-002: {looking:?}");
 }

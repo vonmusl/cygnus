@@ -11,5 +11,6 @@ unknown = "1"
 sntrup761 = "0.4.0"
 rand = "0.9"
 local = { path = "../local" }
+cygnus-core = { path = "../cygnus-core" }
 
 [patch.crates-io]

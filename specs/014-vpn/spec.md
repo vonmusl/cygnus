@@ -387,38 +387,38 @@ alone and see the connection open directly between the two.
   - **Code**: —
   - **Test**: —
 
-- **FR-028** `[pending]` — The system MUST give, from every Ed25519 public key read as 256 bits — its first byte first, each byte's most significant bit first —, a 120-bit identifier: a zero bit; then the count of the key's leading zero bits, at most 127, in seven bits; then the 112 bits that follow the key's first one bit, each inverted — for a key with 128 leading zero bits or more, the count is 127 and the bits are those after its 128th —; computable by whoever holds only the public key, the same on every machine, and equal, for every key with fewer than 128 leading zero bits, to the last 120 bits of the address Yggdrasil gives the same key.
+- **FR-028** `[implemented]` — The system MUST give, from every Ed25519 public key read as 256 bits — its first byte first, each byte's most significant bit first —, a 120-bit identifier: a zero bit; then the count of the key's leading zero bits, at most 127, in seven bits; then the 112 bits that follow the key's first one bit, each inverted — for a key with 128 leading zero bits or more, the count is 127 and the bits are those after its 128th —; computable by whoever holds only the public key, the same on every machine, and equal, for every key with fewer than 128 leading zero bits, to the last 120 bits of the address Yggdrasil gives the same key.
   - **Standard**: [LIT-YGGDRASIL-ADDRESS] `AddrForKey` (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-029** `[pending]` — The system MUST give, from every identifier, its IPv6 address: the prefix octet followed by the 120 bits of the identifier, in order; and from every address under the prefix whose ninth bit is zero, the identifier it carries; refusing an address under another octet, or whose ninth bit is set, which lies in the subnets' half of the prefix.
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-029** `[implemented]` — The system MUST give, from every identifier, its IPv6 address: the prefix octet followed by the 120 bits of the identifier, in order; and from every address under the prefix whose ninth bit is zero, the identifier it carries; refusing an address under another octet, or whose ninth bit is set, which lies in the subnets' half of the prefix.
   - **Standard**: [RFC-4193] §3.1 · [RFC-4291] §2.2 · [LIT-YGGDRASIL-ADDRESS] `AddrForKey` (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-030** `[pending]` — The system MUST give, from every identifier, its UUID: a version 8, RFC 9562 variant UUID whose 122 free bits hold the 120 bits of the identifier, in order, around the version and variant bits, followed by two bits of zero; and from every such UUID, the identifier it carries; refusing a UUID of another version or variant, whose two last free bits are not zero, or whose first identifier bit is set.
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-030** `[implemented]` — The system MUST give, from every identifier, its UUID: a version 8, RFC 9562 variant UUID whose 122 free bits hold the 120 bits of the identifier, in order, around the version and variant bits, followed by two bits of zero; and from every such UUID, the identifier it carries; refusing a UUID of another version or variant, whose two last free bits are not zero, or whose first identifier bit is set.
   - **Standard**: [RFC-9562] §5.8 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-031** `[pending]` — The system MUST write and read each name in its text form — the address as RFC 4291 text, the subnet as the RFC 4291 text of its first address followed by `/64`, the UUID as lowercase hyphenated text and as `urn:uuid:` followed by it, the identifier as 30 lowercase hexadecimal digits, the first of them below 8 —, and convert between the identifier, the address and the UUID without loss in every direction.
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-031** `[implemented]` — The system MUST write and read each name in its text form — the address as RFC 4291 text, the subnet as the RFC 4291 text of its first address followed by `/64`, the UUID as lowercase hyphenated text and as `urn:uuid:` followed by it, the identifier as 30 lowercase hexadecimal digits, the first of them below 8 —, and convert between the identifier, the address and the UUID without loss in every direction.
   - **Standard**: [RFC-4291] §2.2, §2.3 · [RFC-9562] §4 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-032** `[pending]` — The system MUST give, from every identifier, its subnet: the /64 whose first 64 bits are the prefix octet, a one bit, then the identifier's bits 1 to 55 — its count and the 48 bits after it —; and from every address under the prefix whose ninth bit is set, the subnet it lies in; equal, for every key with fewer than 128 leading zero bits, to the subnet Yggdrasil gives the same key, after its first octet and the bit that tells its subnets apart.
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-032** `[implemented]` — The system MUST give, from every identifier, its subnet: the /64 whose first 64 bits are the prefix octet, a one bit, then the identifier's bits 1 to 55 — its count and the 48 bits after it —; and from every address under the prefix whose ninth bit is set, the subnet it lies in; equal, for every key with fewer than 128 leading zero bits, to the subnet Yggdrasil gives the same key, after its first octet and the bit that tells its subnets apart.
   - **Standard**: [LIT-YGGDRASIL-ADDRESS] `SubnetForKey` · [RFC-4291] §2.3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-033** `[pending]` — The system MUST give, from every identifier and every subnet, the partial key it carries — the count's zero bits, a one bit, then the bits it holds, each inverted back: the count and 113 bits for an identifier, the count and 49 for a subnet — with the number of bits known; and tell whether a public key matches it, that is whether the key's leading bits are exactly those, every other bit of the key left free.
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-033** `[implemented]` — The system MUST give, from every identifier and every subnet, the partial key it carries — the count's zero bits, a one bit, then the bits it holds, each inverted back: the count and 113 bits for an identifier, the count and 49 for a subnet — with the number of bits known; and tell whether a public key matches it, that is whether the key's leading bits are exactly those, every other bit of the key left free.
   - **Standard**: [LIT-YGGDRASIL-ADDRESS] `GetKey` (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-034** `[pending]` — The system MUST take as a network's prefix octet `fd` by default, or another octet the configuration names; refusing an octet whose /8 holds addresses the Internet already gives a meaning to, saying which: `00` (the unspecified, loopback and IPv4-mapped addresses), `01` (the discard prefix), `20` to `3f` (global unicast), `fe` (link-local) and `ff` (multicast).
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-034** `[implemented]` — The system MUST take as a network's prefix octet `fd` by default, or another octet the configuration names; refusing an octet whose /8 holds addresses the Internet already gives a meaning to, saying which: `00` (the unspecified, loopback and IPv4-mapped addresses), `01` (the discard prefix), `20` to `3f` (global unicast), `fe` (link-local) and `ff` (multicast).
   - **Standard**: [RFC-4193] §3.1 · [RFC-4291] §2.4 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-035** `[pending]` — The system MUST report every failure of the names of a key as a typed error of their module that says the operation — derive, read, convert —, on what, the cause, and the value involved.
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
+- **FR-035** `[implemented]` — The system MUST report every failure of the names of a key as a typed error of their module that says the operation — derive, read, convert —, on what, the cause, and the value involved.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-vpn/src/address/mod.rs`
+  - **Test**: `crates/cygnus-vpn/src/address/tests.rs`
 - **FR-036** `[pending]` — The system MUST refuse, wherever a public key enters `cygnus-vpn` — in its configuration, or as the key of a peer or of a member —, a key whose first 128 bits are all zero, which gives no address of its own, saying so.
   - **Standard**: [LIT-YGGDRASIL-ADDRESS] `AddrForKey` (clause not verified)
   - **Code**: —

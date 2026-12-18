@@ -9,16 +9,16 @@ use std::fmt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use crate::identity::NodeId;
 use crate::admission::Refused;
+use crate::identity::PublicKey;
 use crate::tls::Side;
 
 /// Which connection an error is about: the peer, the IP address and port it speaks from, as far as each
 /// is known, and the end this side is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct At {
-    /// The peer's identifier: the one dialed, or the one the handshake proved.
-    pub peer: Option<NodeId>,
+    /// The peer's key: the one dialed, or the one the handshake proved.
+    pub peer: Option<PublicKey>,
     /// The IP address and port the other end speaks from.
     pub remote: Option<SocketAddr>,
     /// The end this side is.
@@ -61,8 +61,8 @@ pub enum Garbled {
     /// Its chain cannot be read (spec 002, FR-011).
     #[error("its chain cannot be read: {why}")]
     Chain {
-        /// Why.
-        why: crate::chain::Error,
+        /// Why: boxed, for a chain's error names whole keys, and the error of every send stays small.
+        why: Box<crate::chain::Error>,
     },
     /// A link of its chain does not verify under the issuer it names (spec 002, FR-010).
     #[error("its link {place} does not verify under the issuer it names")]
@@ -226,7 +226,7 @@ pub enum Error {
         /// The connection.
         at: At,
         /// The node dialed.
-        asked: NodeId,
+        asked: PublicKey,
     },
     /// The two ends speak no version in common (FR-005).
     #[error("{at} has no version in common: this end speaks {ours:?}")]
@@ -245,14 +245,12 @@ pub enum Error {
         why: Garbled,
     },
     /// The leaf of the peer's chain carries another key than the one its handshake proved.
-    #[error("{at} is refused: its chain's leaf is node {leaf}, and the handshake proved node {proven}")]
+    #[error("{at} is refused: its chain's leaf is node {leaf}, not the key its handshake proved")]
     LeafNotProven {
-        /// The connection.
+        /// The connection, its peer the key the handshake proved.
         at: At,
-        /// The node of the leaf's key.
-        leaf: NodeId,
-        /// The node of the proven key.
-        proven: NodeId,
+        /// The leaf's key.
+        leaf: PublicKey,
     },
     /// The admission policy does not admit the proven peer.
     #[error("{at} is refused: {refused}")]

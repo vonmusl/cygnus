@@ -17,7 +17,6 @@
 //! versions = [1]
 //! group = 0xFE31
 //! port-mapping = false       # true asks the local router to map the port
-//! prefix = 0xFD                # the octet of addresses; 0x02 gives Yggdrasil's own
 //! network = "<64 hexadecimal digits>"   # the network's root key; by default the root the chain ends at
 //! members = false              # true serves the members' protocol (spec 007)
 //! members-alpn = "cygnus-members"
@@ -81,7 +80,7 @@ use super::{Config, Error, Found, Named, Options, Window, PEERS_PATHS};
 use crate::access::{Access, Direction, Prefix as Network, Rule, Selector, Via};
 use crate::admission::GroupName;
 use crate::chain::{Chain, LinkId};
-use crate::identity::{hex_bytes, Error as NameError, IdentityKey, Prefix, PublicKey};
+use crate::identity::{hex_bytes, IdentityKey, PublicKey};
 use crate::lists::{Blacklist, Group, Whitelist};
 use crate::tls::{CipherSuite, Credentials, KeyExchange, Profile};
 
@@ -146,8 +145,6 @@ struct Endpoint {
     crypto: CryptoEntry,
     /// Whether to ask the router for a port mapping.
     port_mapping: Option<bool>,
-    /// The octet of addresses.
-    prefix: Option<u8>,
     /// The network's root key, in hexadecimal.
     network: Option<String>,
     /// Whether to serve the members' protocol.
@@ -303,13 +300,6 @@ fn duration(path: &'static str, text: &str) -> Result<Duration, Error> {
     }
 }
 
-/// The prefix of the octet `octet`, read at `endpoint.prefix`, refused with the range it falls in.
-fn prefix_of(octet: u8) -> Result<Prefix, Error> {
-    Prefix::new(octet).map_err(|error| match error {
-        NameError::Prefix { range, .. } => invalid("endpoint.prefix", format!("{octet:#04x}"), range),
-        _ => invalid("endpoint.prefix", format!("{octet:#04x}"), "an octet cygnus can name addresses under"),
-    })
-}
 
 /// The key of 64 hexadecimal digits `text`, read at `path`.
 fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
@@ -358,7 +348,6 @@ fn options(endpoint: Endpoint, found: FoundEntry) -> Result<Options, Error> {
         opening: timed("endpoint.timing.opening", timing.opening, defaults.opening)?,
         idle: timed("endpoint.timing.idle", timing.idle, defaults.idle)?,
         port_mapping: endpoint.port_mapping.unwrap_or(defaults.port_mapping),
-        prefix: endpoint.prefix.map_or(Ok(defaults.prefix), prefix_of)?,
         network: endpoint.network.as_deref().map(|text| key_at("endpoint.network", text)).transpose()?,
         members: endpoint.members.unwrap_or(defaults.members),
         members_alpn: endpoint.members_alpn.map_or(defaults.members_alpn, String::into_bytes),

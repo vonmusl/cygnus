@@ -2,9 +2,11 @@
 #
 # cygnus — the native suites of the workspace, inside the test container.
 #
-#   sh tests/native.sh            cargo test, every crate of the workspace, every feature on
-#   sh tests/native.sh test <f>   the tests whose path holds <f>, one at a time, with their
-#                                 output, killed after five minutes
+#   sh tests/native.sh            cargo test, every crate of the workspace, every feature on;
+#                                 then the timed tests, which that run leaves out, one at a
+#                                 time with nothing beside them, with their output
+#   sh tests/native.sh test <f>   the tests whose path holds <f>, timed ones included, one at a
+#                                 time, with their output, killed after five minutes
 #   sh tests/native.sh check      cargo check, every target with every feature on, and every
 #                                 library with none — the quick compile loop
 #   sh tests/native.sh clippy     cargo clippy, the same targets and features, warnings as
@@ -51,9 +53,11 @@ esac
 case "$mode" in
 test)
 	if [ -n "$filter" ]; then
-		command="timeout -s KILL 300 cargo test --offline --workspace --all-features $filter -- --nocapture --test-threads=1"
+		command="timeout -s KILL 300 cargo test --offline --workspace --all-features $filter -- --nocapture --test-threads=1 --include-ignored"
 	else
-		command="cargo test --offline --workspace --all-features"
+		# A timed test measures a time a criterion bounds; beside a hundred others on a small
+		# host it measures their load instead, so it is marked ignored and run alone after them.
+		command="cargo test --offline --workspace --all-features && cargo test --offline --workspace --all-features -- --ignored --nocapture --test-threads=1"
 	fi
 	;;
 check) command="cargo check --offline --workspace --all-targets --all-features && cargo check --offline --workspace --lib --no-default-features" ;;

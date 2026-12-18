@@ -126,7 +126,7 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, or a key that is not a point Ed25519 accepts or is of small order, naming the length, the position or the reason — and refuse no key for what an application might derive from it (constitution, Principle VII).
+- **FR-001** `[implemented]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, or a key that is not a point Ed25519 accepts or is of small order, naming the length, the position or the reason — and refuse no key for what an application might derive from it (constitution, Principle VII).
   - **Standard**: [RFC-8032] §5.1.3 (clause not verified)
   - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/identity/key.rs`
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/identity/key.rs`

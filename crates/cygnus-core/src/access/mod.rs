@@ -39,7 +39,7 @@ pub use rules::{Direction, Prefix, Rule, Selector, Via};
 
 use crate::admission::{self, Admission, Candidate, Follow, GroupName, Hold, OnVerdict, Path, Verdict};
 use crate::chain::{self, Chain};
-use crate::identity::{NodeId, PublicKey};
+use crate::identity::PublicKey;
 use crate::lists::Blacklist;
 use crate::order::Order;
 use revocation::{revoked_in, Held};
@@ -143,21 +143,21 @@ pub enum Error {
     #[error("taking a revocation list failed: its signature by node {signer} does not verify")]
     ListSignature {
         /// The node of the signer.
-        signer: NodeId,
+        signer: PublicKey,
     },
     /// A list for another network.
     #[error("taking a revocation list failed: it is for the network of root node {named}, and this policy's is node {ours}'s")]
     ListNetwork {
         /// The node of the root it names.
-        named: NodeId,
+        named: PublicKey,
         /// The node of the policy's root.
-        ours: NodeId,
+        ours: PublicKey,
     },
     /// A signer the network's root does not grant `lists`.
     #[error("taking a revocation list failed: its signer, node {signer}, is not granted the role lists by a chain to the network's root: {why}")]
     ListSigner {
         /// The node of the signer.
-        signer: NodeId,
+        signer: PublicKey,
         /// Why.
         why: String,
     },
@@ -165,7 +165,7 @@ pub enum Error {
     #[error("taking a revocation list failed: its order {given} is not newer than {held}, of the list node {signer} signed before")]
     ListNotNewer {
         /// The node of the signer.
-        signer: NodeId,
+        signer: PublicKey,
         /// The order of the list held.
         held: Order,
         /// The order of the list given.
@@ -175,7 +175,7 @@ pub enum Error {
     #[error("taking a revocation list failed: node {signer} would be a signer past the limit of {MAX_SIGNERS}")]
     ListSigners {
         /// The node of the signer.
-        signer: NodeId,
+        signer: PublicKey,
     },
 }
 
@@ -192,9 +192,9 @@ pub enum Refused {
     #[error("it asks for the network of root node {asked}, and this policy admits to node {ours}'s")]
     Network {
         /// The node of the root it asks for.
-        asked: NodeId,
+        asked: PublicKey,
         /// The node of the policy's root.
-        ours: NodeId,
+        ours: PublicKey,
     },
     /// No rule of its direction allows it (code 1).
     #[error("no rule of the direction {direction} allows it")]
@@ -238,7 +238,7 @@ impl State {
             return Err(Refused::Revoked { what });
         }
         if *network != self.network {
-            return Err(Refused::Network { asked: network.id(), ours: self.network.id() });
+            return Err(Refused::Network { asked: *network, ours: self.network });
         }
         let mut facts = Facts::new(key, chain);
         if !facts.allowed(&self.rules, direction, path, &self.network, &self.roots) {
@@ -379,7 +379,7 @@ impl fmt::Debug for Access {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let state = self.0.state.read().unwrap_or_else(PoisonError::into_inner);
         f.debug_struct("Access")
-            .field("network", &state.network.id())
+            .field("network", &state.network)
             .field("roots", &state.roots.len())
             .field("rules", &state.rules.len())
             .field("revoked", &state.blacklist.len())

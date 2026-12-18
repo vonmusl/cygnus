@@ -30,7 +30,7 @@ use core::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
 
 use crate::cose::cbor::{self, Value};
 use crate::cose::{self, Kind};
-use crate::identity::{NodeId, PublicKey};
+use crate::identity::PublicKey;
 
 /// The most links a chain may hold (FR-004).
 pub const MAX_CHAIN: usize = 4;
@@ -160,12 +160,12 @@ pub enum Error {
         reason: &'static str,
     },
     /// A link whose issuer is its own subject.
-    #[error("reading link {place} failed: its issuer, node {id}, is its own subject")]
+    #[error("reading link {place} failed: its issuer, {key}, is its own subject")]
     IssuerItself {
         /// The place of the link.
         place: usize,
-        /// The node of the key.
-        id: NodeId,
+        /// The key.
+        key: PublicKey,
     },
     /// A chain of too many links.
     #[error("reading a chain failed: {found} links, over the limit of {MAX_CHAIN}")]
@@ -179,9 +179,9 @@ pub enum Error {
         /// The place of the link.
         place: usize,
         /// The node it names as its issuer.
-        named: NodeId,
+        named: PublicKey,
         /// The subject of the next link.
-        next: NodeId,
+        next: PublicKey,
     },
     /// A chain's text that is not its armour.
     #[error("reading a chain's text failed: {reason}")]
@@ -193,9 +193,9 @@ pub enum Error {
     #[error("validating a chain failed: its leaf is node {leaf}, and it is validated for node {expected}")]
     Leaf {
         /// The node of the leaf.
-        leaf: NodeId,
+        leaf: PublicKey,
         /// The node it is validated for.
-        expected: NodeId,
+        expected: PublicKey,
     },
     /// A link's signature does not verify, strictly, under its issuer's key (FR-010, rules 4 and 8).
     #[error("validating a chain failed: the signature of link {place} by node {issuer} does not verify")]
@@ -203,7 +203,7 @@ pub enum Error {
         /// The place of the link.
         place: usize,
         /// The node whose signature it claims to be.
-        issuer: NodeId,
+        issuer: PublicKey,
     },
     /// A link signed by a key whose own link does not grant it the role `issuer` (FR-012, rule 1).
     #[error("validating a chain failed: link {place} is signed by node {issuer}, whose own link does not grant it the role issuer")]
@@ -211,7 +211,7 @@ pub enum Error {
         /// The place of the link signed.
         place: usize,
         /// The node that signed it.
-        issuer: NodeId,
+        issuer: PublicKey,
     },
     /// An issuer with more links below it than its depth (FR-012, rule 1).
     #[error("validating a chain failed: link {place} lets {depth} links follow below it, and {below} do")]
@@ -235,7 +235,7 @@ pub enum Error {
     #[error("validating a chain failed: it does not reach the authority, node {authority}, within depth {depth}")]
     Unreached {
         /// The authority's node.
-        authority: NodeId,
+        authority: PublicKey,
         /// The depth allowed.
         depth: u8,
     },
@@ -631,7 +631,7 @@ impl Link {
             return Err(Error::Key { place, which: "issuer", reason });
         }
         if claims.subject == claims.issuer {
-            return Err(Error::IssuerItself { place, id: claims.subject.id() });
+            return Err(Error::IssuerItself { place, key: claims.subject });
         }
         Ok(Link { bytes: bytes.to_vec(), claims, signed: opened.signed(), signature, checked: Checked::default() })
     }
@@ -700,7 +700,7 @@ impl Link {
 impl fmt::Debug for Link {
     /// The link's identifier and the two nodes it joins.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Link").field("id", &self.claims.id).field("subject", &self.claims.subject.id()).field("issuer", &self.claims.issuer.id()).finish()
+        f.debug_struct("Link").field("id", &self.claims.id).field("subject", &self.claims.subject).field("issuer", &self.claims.issuer).finish()
     }
 }
 
@@ -753,7 +753,7 @@ fn chained(links: &[Link]) -> Result<(), Error> {
     }
     for (place, pair) in links.windows(2).enumerate() {
         if pair[0].claims.issuer != pair[1].claims.subject {
-            return Err(Error::Broken { place, named: pair[0].claims.issuer.id(), next: pair[1].claims.subject.id() });
+            return Err(Error::Broken { place, named: pair[0].claims.issuer, next: pair[1].claims.subject });
         }
     }
     let found = 1 + links.iter().map(|link| link.bytes.len()).sum::<usize>();
@@ -781,7 +781,7 @@ fn bytes_of(links: &[Link]) -> Vec<u8> {
 fn judged(place: usize, link: &Link, above: &Link) -> Result<(), Error> {
     let (claims, granting) = (&link.claims, &above.claims);
     if !granting.roles.holds(Role::Issuer) {
-        return Err(Error::NotIssuer { place, issuer: claims.issuer.id() });
+        return Err(Error::NotIssuer { place, issuer: claims.issuer });
     }
     let depth = granting.depth.unwrap_or(0);
     let below = place + 1;
@@ -897,7 +897,7 @@ impl Chain {
     /// sound chain. The links already follow on, or the chain could not have been made.
     pub fn check(&self) -> Result<(), Error> {
         match self.links.iter().position(|link| !link.verifies()) {
-            Some(place) => Err(Error::Signature { place, issuer: self.links[place].claims.issuer.id() }),
+            Some(place) => Err(Error::Signature { place, issuer: self.links[place].claims.issuer }),
             None => Ok(()),
         }
     }
@@ -912,19 +912,19 @@ impl Chain {
         if leaf == authority {
             return Ok(ValidatedPath { keys: vec![*leaf], links: Vec::new(), roles: Roles::default(), groups: Vec::new() });
         }
-        let unreached = Error::Unreached { authority: authority.id(), depth };
+        let unreached = Error::Unreached { authority: *authority, depth };
         let Some(first) = self.links.first() else {
             return Err(unreached);
         };
         if first.claims.subject != *leaf {
-            return Err(Error::Leaf { leaf: first.claims.subject.id(), expected: leaf.id() });
+            return Err(Error::Leaf { leaf: first.claims.subject, expected: *leaf });
         }
         let Some(top) = self.links.iter().take(usize::from(depth)).position(|link| link.claims.issuer == *authority) else {
             return Err(unreached);
         };
         let path = &self.links[..=top];
         if let Some(place) = path.iter().position(|link| !link.verifies()) {
-            return Err(Error::Signature { place, issuer: path[place].claims.issuer.id() });
+            return Err(Error::Signature { place, issuer: path[place].claims.issuer });
         }
         for (place, pair) in path.windows(2).enumerate() {
             judged(place, &pair[0], &pair[1])?;

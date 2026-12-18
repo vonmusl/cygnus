@@ -26,7 +26,7 @@ use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadE
 use super::{path_of, At, Error, Garbled, Judged, Peer, Refusal, Side};
 use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose};
 use crate::chain::{Chain, MAX_CHAIN_BYTES};
-use crate::identity::{Prefix, PublicKey};
+use crate::identity::PublicKey;
 
 /// The first byte of an admission message.
 const ADMISSION: u8 = 0x01;
@@ -54,8 +54,6 @@ pub(crate) struct Admission {
     pub(crate) versions: Vec<u16>,
     /// This end's admission message.
     pub(crate) own: Arc<[u8]>,
-    /// The octet the endpoint names its peers' addresses and subnets under.
-    pub(crate) prefix: Prefix,
     /// Whether it admits peers to the members' protocol rather than the application's (spec 007,
     /// FR-001).
     pub(crate) members: bool,
@@ -158,7 +156,7 @@ fn presented(bytes: &[u8]) -> Result<Presented, Garbled> {
     if let Some(reason) = network.refusal() {
         return Err(Garbled::Network { reason });
     }
-    let chain = Chain::from_bytes(&bytes[HEAD..]).map_err(|why| Garbled::Chain { why })?;
+    let chain = Chain::from_bytes(&bytes[HEAD..]).map_err(|why| Garbled::Chain { why: Box::new(why) })?;
     Ok(Presented { network, chain })
 }
 
@@ -285,7 +283,7 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, p
         && leaf != proven
     {
         close(quic, Refusal::LeafNotProven);
-        return Err(Error::LeafNotProven { at: *at, leaf: leaf.id(), proven: proven.id() });
+        return Err(Error::LeafNotProven { at: *at, leaf });
     }
     let purpose = if admission.members { Purpose::Members } else { Purpose::Application { version } };
     let candidate = Candidate::new(proven, chain, network, purpose, at.side, path_of(quic));
@@ -293,7 +291,7 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, p
         close(quic, Refusal::Policy(refused.code()));
         Error::Barred { at: *at, refused }
     })?;
-    Ok((Peer::new(proven, candidate.chain().clone(), network, group, admission.prefix), hold))
+    Ok((Peer::new(proven, candidate.chain().clone(), network, group), hold))
 }
 
 /// The peer that `presented` its chain and network on `quic`, admitted ([`admitted`]) and followed by
@@ -319,7 +317,7 @@ fn watched(at: &At, admission: &Admission, quic: &Quic, presented: Presented, pr
 /// messages exchanged, the peer admitted and followed by the policy.
 pub(super) async fn open(at: &mut At, admission: &Admission, quic: Quic) -> Result<Opened, Error> {
     let proven = PublicKey::from_bytes(*quic.remote_id().as_bytes());
-    at.peer = Some(proven.id());
+    at.peer = Some(proven);
     let Some(version) = version_of(&admission.alpn, quic.alpn(), &admission.versions) else {
         quic.close(VarInt::from_u32(0), &[]);
         return Err(Error::Versions { at: *at, ours: admission.versions.clone() });
