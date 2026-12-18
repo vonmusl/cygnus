@@ -17,7 +17,7 @@ carries; and it carries only the two ends' cipher, untouched.
 
 The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-005, FR-011 to
 FR-013 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
-rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 — is
+rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 and FR-016 — is
 `cygnus-relay`'s alone: the relay daemon a network's owner runs, an application of its own over
 `cygnus-core`, egregora and merkv, speaking of keys alone, never of addresses, and configured by its
 owner, so that one relay serves `cygnus-vpn` and any other application on the three blocks; no line of
@@ -33,12 +33,13 @@ protocol, never in it.
 **In scope**: a peer's use of relays, in `cygnus-core` — the relays it may use, its home and dial
 relays, the choice of a relay for a peer, the first packets of a connection, the distances it
 measures; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
-per key, judging again when they change; stock relays, which check no chain; what a relay learns.
+per key, judging again when they change, its own configuration; stock relays, which check no chain;
+what a relay learns.
 
 **Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
 member's home relays and distances (`specs/007-lookup`); the selectors and the revocations relay rules
-use (`specs/003-membership`); the files the relays and the relay server are written in
-(`specs/014-vpn`); carrying traffic through more than one relay, which cygnus does not do.
+use (`specs/003-membership`); the files an application names its relays in (`specs/014-vpn`, for
+the VPN); carrying traffic through more than one relay, which cygnus does not do.
 
 ## Normative References
 
@@ -204,6 +205,10 @@ close one chosen; make the far one slightly faster and see the choice kept.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
+- **FR-016** `[pending]` — The system MUST read the relay server's configuration from files of its own, apart from any application's — its identity and the chain it presents, where it listens, the networks it serves by their roots, its rules `register` and `forward` (FR-007, FR-008) and its limits per key (FR-010), in the words of the table *The relay server's configuration* —; refuse one with any error before it serves, naming the file, the line and why; and take one changed while it runs as a change of rules, as FR-009 says.
+  - **Standard**: [NIST-800-53] CM-6 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Limits
 
@@ -216,13 +221,28 @@ close one chosen; make the far one slightly faster and see the choice kept.
 | Clients a relay server holds at once | 4 096 |
 | Pairs a relay server carries at once | 16 384 |
 
+### The relay server's configuration
+
+What `cygnus-relay`'s own files hold (FR-016); its grammar comes with `cygnus-relay`. The selectors and
+sets are those of `specs/003-membership`.
+
+| Words | What they give |
+|---|---|
+| `identity <path>`, `chain <path>` | The key the relay server proves and the chain it presents |
+| `listen <address:port>` | Where it serves |
+| `network <root>` | A network it serves, by its root key; one or more |
+| `allow register from <sel>` | Who may stay connected at it (FR-007) |
+| `allow forward from <sel> to <sel>`, `allow forward between same-root in <set>` | Which pairs it carries (FR-008) |
+| `limit per-key bandwidth <rate> [burst <size>]`, `limit per-key new-pairs <count>/<unit>` | Its limits per client key (FR-010) |
+
 ### Key Entities
 
 - **Relay**: a server two nodes reach each other through, by its URL and the key it proves, or the Web
   PKI for a stock one.
 - **Home relays**: where a node stays connected and can be found; announced in its record.
 - **Dial relays**: the relays a node accepts to reach others through.
-- **Relay server**: the relay cygnus carries, run on a member, with its rules and limits.
+- **Relay server**: `cygnus-relay` run on a member — iroh's stock relay, with the network's access
+  control above it —, with its own configuration, rules and limits.
 - **Pair**: two clients a relay server carries packets between, judged as one.
 
 ## Success Criteria *(mandatory)*

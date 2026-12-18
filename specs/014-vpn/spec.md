@@ -24,7 +24,7 @@ key's own leading bits, convert into one another without loss, and each give tho
 partial key; and it finds a member's whole key from its address in the network's table.
 
 **In scope**: the configuration files — their grammar, includes, named objects and collections, the
-levels relays and rules are given at, the relay server's block —; key files; the command line —
+levels relays and rules are given at —; key files; the command line —
 `init`, `check`, `show`, `fmt`, `explain`, `chain inspect`, `run` —; reloading; the log of refusals;
 an endpoint per member; prefix octets per network; the tunnel device; forwarding by exact match;
 routes behind a peer; checking every packet's source; the packet size, the answer to a packet too big
@@ -35,7 +35,8 @@ and the conversions between them, the prefix octet addresses are placed under, a
 key from its address.
 
 **Out of scope**: the mechanisms of `cygnus-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
-merkv's and egregora's own mechanisms, each specified in its own repository;
+merkv's and egregora's own mechanisms, each specified in its own repository; the relay server, which is
+`cygnus-relay`'s and configured in its own files (`specs/013-relays`, FR-016);
 filtering by port or protocol, which is the host firewall's; private keys sealed under a passphrase;
 other operating systems than Linux.
 
@@ -282,7 +283,7 @@ alone and see the connection open directly between the two.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST read a configuration split over any number of files as it reads the same configuration in one: an `include` takes a path or a pattern of paths; a named object — a network, a member, a peer, a relay, a relay server, a definition — is defined once, and one defined twice is refused, naming both places; members, peers and rules add up from wherever they are written; the order files are read in changes nothing but the order of messages; and a file's name carries no meaning.
+- **FR-002** `[pending]` — The system MUST read a configuration split over any number of files as it reads the same configuration in one: an `include` takes a path or a pattern of paths; a named object — a network, a member, a peer, a relay, a definition — is defined once, and one defined twice is refused, naming both places; members, peers and rules add up from wherever they are written; the order files are read in changes nothing but the order of messages; and a file's name carries no meaning.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -326,7 +327,7 @@ alone and see the connection open directly between the two.
   - **Standard**: [RFC-4291] §2.4 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-013** `[pending]` — The system MUST run, for a `relay-server` block, the relay server of `specs/013-relays` with the identity, the chain, the address, the rules and the limits the block gives.
+- **FR-013** `[pending]` — The system MUST run no relay server and read no relay server's configuration: a host that relays for its network runs `cygnus-relay`, configured in its own files (`specs/013-relays`, FR-016); `cygnus-vpn`'s configuration names only the relays its nodes use (`relay`, `home-relays`, `dial-relays`, `exclude-relays`).
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -438,7 +439,7 @@ alone and see the connection open directly between the two.
 | `cygnus fmt` | Writes a configuration file in its canonical form |
 | `cygnus explain <key> <direction>` | Names the rule that allows that key in that direction, or says that none does and why |
 | `cygnus chain inspect <file>` | Shows a chain in readable form: every link's issuer, subject, time, identifier, roles, groups and grants |
-| `cygnus run` | Runs the endpoints, the relay server when one is configured, and the tunnel |
+| `cygnus run` | Runs the endpoints and the tunnel |
 
 ### Grammar
 
@@ -446,11 +447,10 @@ The words a person types. A statement ends at the end of its line or at `;`; `#`
 
 ```text
 file          = { statement } ;
-statement     = include | define | relay | relay-server | network | member | peer | rules ;
+statement     = include | define | relay | network | member | peer | rules ;
 include       = "include" string ;
 define        = "define" name "=" sel ;
 relay         = "relay" name "{" { relay-prop } "}" ;
-relay-server  = "relay-server" name "{" { server-prop | server-rule | limit } "}" ;
 network       = "network" name "{" { network-prop | member | peer | rule } "}" ;
 member        = "member" name [ "in" name ] "{" { member-prop | rule } "}" ;
 peer          = "peer" name [ "in" name ] "{" { peer-prop } "}" ;
@@ -458,10 +458,7 @@ rules         = "rules" name "{" { rule } "}" ;
 
 rule          = "allow" ( "control" "from" sel | "in" "from" sel | "out" "to" sel
                         | "relay" "from" sel ) { qualifier } ;
-server-rule   = "allow" ( "register" "from" sel | "forward" "from" sel "to" sel
-                        | "forward" "between" "same-root" "in" set ) ;
 qualifier     = "via" ( "direct" | "relay" ) | "underlay" cidr ;
-limit         = "limit" "per-key" ( "bandwidth" rate [ "burst" size ] | "new-pairs" count "/" unit ) ;
 
 sel           = "$" name | selector | set | "any-root" | "anyone" ;
 selector      = "root:" hex64 | "key:" hex64 | "authority:" hex64 "depth" digit | "group:" name ;
@@ -474,7 +471,6 @@ member-prop   = "identity" path | "chain" path | "listen" sockaddr | "home-relay
               | "dial-relays" names | "exclude-relays" names | "inherit-rules" ( "yes" | "no" ) ;
 peer-prop     = "key" sel | "endpoint" sockaddr | "routes" cidr { cidr } ;
 relay-prop    = "url" string | "key" hex64 | "webpki" ;
-server-prop   = "identity" path | "chain" path | "listen" sockaddr ;
 names         = name { name } | "none" ;
 ```
 
@@ -513,7 +509,6 @@ Yggdrasil's: 112 after the count in an address, 48 in a subnet.
 - **Peer**: a node of a network named in the configuration — its key, where it is reached, and the
   routes behind it.
 - **Relay**: a relay the configuration declares, by its URL and its key or the Web PKI.
-- **Relay server**: the relay a host runs, its identity, its rules and its limits.
 - **Definition**: a name for a selector or a set of them.
 - **Replicated table**: a network's members' records and its revocation list, kept as merkv
   collections and carried among its members by egregora; the records' collection is the store

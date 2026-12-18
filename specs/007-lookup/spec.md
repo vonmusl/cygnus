@@ -313,7 +313,10 @@ its signature is checked.
 ### Measurable Outcomes
 
 - **SC-001**: A record or a revocation list the replication hands in is in the table, or refused, in
-  under one millisecond on a small host.
+  under one millisecond on a small host — save a member's first record, whose chain is checked whole,
+  which takes the time of its signature checks and under 0.2 ms more. Accepted as measured by the
+  maintainer (2026-12-18): 1.23 ms on a Raspberry Pi 4 for a chain of two links, of which its three
+  Ed25519 checks take 1.06 ms; a newer record takes 0.67 ms there.
 - **SC-002**: A lookup by key answers from the table in under one millisecond,
   with no message sent.
 - **SC-003**: A member dialed by its key alone, whose record the table holds, is connected in under one
