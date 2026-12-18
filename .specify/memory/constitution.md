@@ -426,6 +426,13 @@ it can lead to a connection, never stand in for the proof the handshake gives.
   network is meant to run on its owner's own relays; no server of a third party — the transport's
   operator's public relays among them — is ever a default, an example or a suggestion of cygnus's, and
   any relay is used only when the configuration names it.
+- **Stock iroh on the wire.** cygnus's network layer is iroh's protocol, unchanged: any application on
+  `cygnus-core` — on egregora and merkv too — speaks to any stock iroh relay, and takes one as a hop
+  when its configuration names it, transparently, losing nothing but that relay's lack of rules.
+  `cygnus-relay` is iroh's stock relay underneath, with an application layer above it —
+  `cygnus-core`'s access control, egregora's spreading, merkv's stores, the members' table among them —
+  and changes nothing on the wire: a stock iroh endpoint speaks to it as to any iroh relay. An
+  implementation of iroh's protocol of cygnus's own, when it comes, stays as compatible.
 
 **Why:** a direct path is the fastest, the cheapest and the one with the fewest parties in it; a
 network that needs one operator's server stops when that server does; and every contact the
