@@ -79,7 +79,8 @@ Answered by the maintainer on 2026-12-18.
   - `Endpoint::home` and the `Home` event tell where the node is.
 - `access/`:
   - `revocation.rs`: a list that names its own path is refused (003 FR-015).
-  - `judge_relay` and the role `relay` decide announced relays.
+  - the role `relay` and a rule of the direction `relay` decide announced relays, asked of the
+    policy for `Purpose::Relay` (`admission/`) and kept watched while the relay is taken.
 - `config/`: `Options::relays`, `Options::serves`, the TOML form of both, and validation.
 
 **Language**: Rust 2024, as pinned.

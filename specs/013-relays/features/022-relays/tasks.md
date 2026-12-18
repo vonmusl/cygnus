@@ -99,7 +99,16 @@ Labels:
 
   Their rows leave `specs/deviations.md` in the same commit. 013 FR-015's row narrows to
   `cygnus-relay`.
-- [ ] T024 `sh tests/native.sh test`, `clippy`, `mise run lint`, `sh specs/status.sh`, contracts, the
+- [x] T024 `sh tests/native.sh test`, `clippy`, `mise run lint`, `sh specs/status.sh`, contracts, the
   leak check.
-- [ ] T025 `/speckit-converge`. Then move the plan's documents to `features/022-relays/`.
+- [x] T025 `/speckit-converge`. Then move the plan's documents to `features/022-relays/`.
 - [ ] T026 The PR. Then pause: tell the maintainer `cygnus-core` is ready for crates.io.
+
+## Phase 7: Convergence
+
+- [x] T027 [R] `transport/relays.rs`: each function after every function it calls (`consider` calls
+  `refuse` and `leave`, written after it) — AGENTS.md, coding conventions.
+- [x] T028 [R] Edge case 1, FR-002, FR-014: a dial by key whose locators do not answer within the
+  opening time, to a peer whose record names relays none of which is among this node's dial relays,
+  fails with `relay::Error::Unreachable`, naming the peer's relays and the node's dial relays —
+  today only a record with no locator at all does. Test in `transport/relayed.rs`.

@@ -157,7 +157,7 @@ fn one_key_holds_a_relay_once() {
 #[test]
 fn relay_errors_say_what_failed() {
     let unreachable = Error::Unreachable { key: key(5), peer: Listed(vec![RelayRef::Key(key(6))]), dial: Listed(Vec::new()) }.to_string();
-    assert!(unreachable.starts_with("choosing a relay to reach node 0505") && unreachable.contains("the relay of node 0606") && unreachable.ends_with("(none)"), "{unreachable}");
+    assert!(unreachable.starts_with("choosing a relay to reach node 0505") && unreachable.contains("the relay of node 0606") && unreachable.contains("(none)") && unreachable.ends_with("no locator of it answered"), "{unreachable}");
     let shared = Error::Shared { url: url("https://r.example"), key: key(5) }.to_string();
     assert!(shared.starts_with("registering node 0505") && shared.contains("https://r.example"), "{shared}");
 }

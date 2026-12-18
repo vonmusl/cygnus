@@ -285,3 +285,20 @@ async fn an_announced_relay_not_allowed_is_refused() {
     assert!(refused.iter().any(|error| matches!(error, crate::relay::Error::NotRelay { key: k, .. } if *k == key("node-b"))), "{refused:?}");
     assert!(node.relays().is_empty());
 }
+
+/// Edge case 1, FR-002, FR-014: a peer at home at a relay that is none of this node's dial relays, whose
+/// locators do not answer — it listens on IPv4 alone, this node on IPv6 alone —, is not reached: the dial
+/// fails when the opening time is up, naming the peer's relays and this node's dial relays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_with_no_relay_in_common_is_unreachable() {
+    let relay = stock("relay", "127.0.0.12").await;
+    let b = endpoint_with("node-b", homed("127.0.0.1:0", vec![pinned(&relay, "relay")]), Arc::new(lists())).await;
+    let alone = Options { listen: "[::1]:0".parse().unwrap(), opening: Duration::from_secs(2), ..Options::default() };
+    let a = endpoint_with("node-a", alone, Arc::new(lists())).await;
+    home_at(&b, &relay.url, Duration::from_secs(10)).await;
+    hand_over(&b, "node-b", &a, &RelayRef::Key(key("relay"))).await;
+    let error = within(Duration::from_secs(10), "the dial's end", a.dial(key("node-b"), &[])).await.expect_err("no path to node-b");
+    let named = [RelayRef::Key(key("relay"))];
+    assert!(matches!(&error, Error::Relay(crate::relay::Error::Unreachable { key: peer, peer: relays, dial }) if *peer == key("node-b") && relays.0 == named && dial.0.is_empty()), "{error}");
+    assert!(!relay.served.saw("node-a"), "node-a went through no relay");
+}

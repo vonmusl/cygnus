@@ -367,8 +367,9 @@ pub enum Error {
         /// Why.
         why: &'static str,
     },
-    /// A peer whose record names no locator, and no relay this node may dial.
-    #[error("choosing a relay to reach node {key} failed: its record names no locator, and its relays ({peer}) are none of this node's dial relays ({dial})")]
+    /// A peer no locator of which answered — or with none —, and whose relays are none this node may
+    /// dial through.
+    #[error("choosing a relay to reach node {key} failed: its relays ({peer}) are none of this node's dial relays ({dial}), and no locator of it answered")]
     Unreachable {
         /// The peer.
         key: PublicKey,

@@ -56,11 +56,11 @@ sh scripts/chain.sh cert relay relay.example   # relay.key.pem → relay.crt.pem
 
 🚪 It is left the moment its record leaves the table or the policy revokes it: unlisted, out of iroh's map, named in the node's record no more — signed anew at once —, and refused at its next handshake.
 
-> ⚠️ **What iroh as released keeps.** When the relay left was the node's home and no other candidate remains, iroh keeps its connection to it open until it breaks: its API can neither close one relay connection nor clear the home relay. A peer that still holds the node's older record can reach it through that relay until then (research R10 of spec 013). The question of accepting this until cygnus's own implementation is open.
+> ⚠️ **What iroh as released keeps.** When the relay left was the node's home and no other candidate remains, iroh keeps its connection to it open until it breaks: its API can neither close one relay connection nor clear the home relay. A peer that still holds the node's older record can reach it through that relay until then (research R10 of feature 022). The question of accepting this until cygnus's own implementation is open.
 
 ## 📞 Dialing by key
 
-🎯 A dial by key alone reads the peer's record: its locators, and the relays it names. It goes through the ones that are also this node's dial relays, at once beside the locators, and iroh punches the direct path while the first packets go through the relay (spec 013, FR-003). When the record names relays and none is in common, and no locator is left, the dial fails at once with `relay::Error::Unreachable`, naming the relays on both sides.
+🎯 A dial by key alone reads the peer's record: its locators, and the relays it names. It goes through the ones that are also this node's dial relays, at once beside the locators, and iroh punches the direct path while the first packets go through the relay (spec 013, FR-003). When the record names relays and none is in common, a dial that cannot go — at once when the record names no locator, or when no locator answered within the opening time — fails with `relay::Error::Unreachable`, naming the relays on both sides.
 
 ## 🛣️ Routes
 
@@ -69,5 +69,5 @@ sh scripts/chain.sh cert relay relay.example   # relay.key.pem → relay.crt.pem
 ## 🔒 What else holds
 
 - 👥 **One key, one relay, one process.** Two endpoints of one key in one process never hold the same relay: the second is refused, naming the relay and the key (spec 013, FR-012). A relay serves one connection per key.
-- 🙊 **No captive-portal check.** iroh's report of the network would ask a relay's host, over plain HTTP on port 80, whether a captive portal intercepts it. cygnus turns that off: it is a service the configuration never named, readable on the wire. The latency probes stay, over HTTPS to the relay's own URL (research R9).
+- 🙊 **No captive-portal check.** iroh's report of the network would ask a relay's host, over plain HTTP on port 80, whether a captive portal intercepts it. cygnus turns that off: it is a service the configuration never named, readable on the wire. The latency probes stay, over HTTPS to the relay's own URL (research R9 of feature 022).
 - 🧪 **Proven against iroh's own relay.** The tests run iroh's relay server as released, on loopback, with self-signed certificates over throwaway keys, and peers of the default profile meet through it ([`transport/relayed.rs`](../crates/cygnus-core/src/transport/relayed.rs)).

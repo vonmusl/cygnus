@@ -100,10 +100,11 @@ Read in iroh 1.5.0 and iroh-relay 1.5.0 as released (the sources the lock pins).
 - **Finding**: `Connection::paths_stream` gives the open paths now, then on every change. Each
   `PathInfo` tells `is_selected`, `is_relay` and its `remote_addr` (an IP address, or a relay URL).
   These are stable in 1.5.
-- **Decision**: the task that already follows a connection's paths to judge again what a path
-  qualifies (`Hold::following`) also publishes `Event::Path`: the peer's key, and the selected path,
-  direct (its address) or relayed (its `RelayInfo`). It publishes on a change of the selected path,
-  and only then (FR-013).
+- **Decision**: the task that already follows a connection's path events (`path_events`) to judge
+  again what a path qualifies (`Hold::following`) also publishes `Event::Path`: the peer's key, and
+  the selected path as a `Route`, direct (its address) or relayed (its `RelayInfo`) — not `Path`,
+  which `admission::Path` already names. It publishes at the opening, and on a change of the
+  selected path, and only then (FR-013).
 
 ## R7 — A stock relay in the tests
 

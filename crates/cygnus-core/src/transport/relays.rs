@@ -3,11 +3,11 @@
 //! What a node knows of relays ([`crate::relay::known`]), kept behind one lock beside the process-wide
 //! registry, and joined to the transport:
 //! - iroh's relay map holds the home candidates; iroh keeps the node at the nearest of them and moves
-//!   it when that one is lost (research R1);
+//!   it when that one is lost (research R1 of feature 022);
 //! - the certificate of every relay is checked by what the node knows ([`crate::tls::relay`]);
 //! - a relay the network announces — a member whose chain grants it the role `relay`, whose record says
 //!   where it serves, and which the admission policy allows in the direction `relay` — is taken in when
-//!   its record is taken, and left when the record is dropped or the policy revokes it (research R2).
+//!   its record is taken, and left when the record is dropped or the policy revokes it (research R2 of feature 022).
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
@@ -163,7 +163,7 @@ impl Relaying {
 
 /// iroh's relay map moved from the home candidates `before` to `after` — each that left removed, each
 /// that joined inserted —, and the node's record signed anew where it names a relay no longer known.
-/// iroh as released keeps its home relay when the map holds no other candidate (research R10): cygnus
+/// iroh as released keeps its home relay when the map holds no other candidate (research R10 of feature 022): cygnus
 /// then names it no more, dials through it no more, and refuses it at its next handshake.
 async fn remap<S: Store>(announcing: &Announcing<S>, before: &[RelayUrl], after: &[RelayUrl]) {
     let iroh = &announcing.iroh;
@@ -212,6 +212,28 @@ fn tell<S: Store>(announcing: &Announcing<S>, key: PublicKey, url: RelayUrl, wha
     let _ = announcing.events.send(Event::Relay { key, url, announced: what });
 }
 
+/// Leaves the relay of member `key`, when it was taken, for `why`, and says whether it was.
+async fn leave<S: Store>(announcing: &Announcing<S>, key: &PublicKey, why: Option<String>) -> bool {
+    let Some((url, before, after)) = announcing.relaying.withdraw(key) else {
+        return false;
+    };
+    remap(announcing, &before, &after).await;
+    let why = why.unwrap_or_else(|| alloc::format!("its record no longer announces the relay at {url}"));
+    tell(announcing, *key, url, Announced::Left(why));
+    true
+}
+
+/// A relay the node may not take, for `error`: left, when it was taken; told as refused otherwise.
+async fn refuse<S: Store>(announcing: &Announcing<S>, error: crate::relay::Error) {
+    let (key, url) = match &error {
+        crate::relay::Error::Judged { key, url, .. } | crate::relay::Error::NotRelay { key, url } => (*key, url.clone()),
+        _ => return,
+    };
+    if !leave(announcing, &key, Some(error.to_string())).await {
+        tell(announcing, key, url, Announced::Refused(error));
+    }
+}
+
 /// Takes or leaves the relay of `member`, as its record and the policy say (FR-001), and moves iroh's
 /// map when the home candidates change. A relay refused — by the policy, for a chain without the role,
 /// or held by another endpoint of this key — is told as refused when it was not taken, and as left when
@@ -254,28 +276,6 @@ async fn consider<S: Store + 'static>(announcing: &Announcing<S>, verdicts: &tok
         }
         Err(error) => tell(announcing, key, url, Announced::Refused(error)),
     }
-}
-
-/// A relay the node may not take, for `error`: left, when it was taken; told as refused otherwise.
-async fn refuse<S: Store>(announcing: &Announcing<S>, error: crate::relay::Error) {
-    let (key, url) = match &error {
-        crate::relay::Error::Judged { key, url, .. } | crate::relay::Error::NotRelay { key, url } => (*key, url.clone()),
-        _ => return,
-    };
-    if !leave(announcing, &key, Some(error.to_string())).await {
-        tell(announcing, key, url, Announced::Refused(error));
-    }
-}
-
-/// Leaves the relay of member `key`, when it was taken, for `why`, and says whether it was.
-async fn leave<S: Store>(announcing: &Announcing<S>, key: &PublicKey, why: Option<String>) -> bool {
-    let Some((url, before, after)) = announcing.relaying.withdraw(key) else {
-        return false;
-    };
-    remap(announcing, &before, &after).await;
-    let why = why.unwrap_or_else(|| alloc::format!("its record no longer announces the relay at {url}"));
-    tell(announcing, *key, url, Announced::Left(why));
-    true
 }
 
 /// Follows the members' table and the policy's verdicts, each member's relay taken or left as they say;

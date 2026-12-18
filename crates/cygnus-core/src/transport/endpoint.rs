@@ -272,7 +272,7 @@ fn net_report() -> NetReportConfig {
 /// checked by what the node knows of relays, the ALPNs, no lookup — the empty preset —, a relay map of
 /// the home candidates alone, empty when there is none (spec 013, FR-001), no captive-portal check —
 /// a plain HTTP request to port 80 of a relay's host, a service the configuration never named, readable
-/// on the wire (spec 013, FR-001; research R9) —, the transport of `options`, no ticket kept — so no
+/// on the wire (spec 013, FR-001; research R9 of feature 022) —, the transport of `options`, no ticket kept — so no
 /// session resumed and no early data sent (spec 004, FR-006, AD-05) —, the bind addresses, and the port
 /// mapping only when `options` turns it on (FR-027, FR-035).
 fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, relaying: &Arc<Relaying>) -> Result<iroh::endpoint::Builder, Error> {
@@ -312,8 +312,10 @@ pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: b
 /// searching for a direct path the while (spec 013, FR-003) —, which ends with no connection when the
 /// node there proves another key, then admission, all within the opening time; its messages are
 /// `message` bytes at most. With no locator and no relay it fails at once, before it takes a place or
-/// sends anything, and publishes nothing, since no peer was reached (FR-025): naming the relays on both
-/// sides when the peer's record names some this node may not dial through. A refusal is published.
+/// sends anything, and publishes nothing, since no peer was reached (FR-025); and when the peer's
+/// record names relays none of which this node may dial through, a dial that fails so — at once, or
+/// when no locator answered within the opening time — names the relays on both sides (spec 013, edge
+/// case 1). A refusal is published.
 async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, reach: &Reach, admission: &Admission, message: usize) -> Result<Connection, Error> {
     let locators = &reach.locators;
     if locators.is_empty() && reach.relays.is_empty() {
@@ -345,7 +347,10 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
         Ok((opened, at)) => Ok(Connection::new(opened, at, message, shared.options.opening, place, Arc::clone(&shared.relaying))),
         Err(error) => {
             shared.refused(&error, at);
-            Err(error)
+            match error {
+                Error::Timeout { .. } if reach.relays.is_empty() && !reach.named.is_empty() => Err(crate::relay::Error::Unreachable { key, peer: Listed(reach.named.clone()), dial: Listed(shared.relaying.dial()) }.into()),
+                error => Err(error),
+            }
         }
     }
 }
