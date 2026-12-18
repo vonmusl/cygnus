@@ -32,6 +32,7 @@ use cygnus_core::config::Options;
 use cygnus_core::identity::IdentityKey;
 use cygnus_core::access::Access;
 use cygnus_core::lists::Blacklist;
+use cygnus_core::order::Timeless;
 use cygnus_core::random::OsRandom;
 use cygnus_core::tls::Credentials;
 use cygnus_core::transport::{Endpoint, Error};
@@ -135,7 +136,7 @@ async fn an_endpoint_with_only_its_credentials_sends_nothing() {
     let access = Access::new(public, Vec::new(), Vec::new(), Blacklist::default());
     let before = sent();
     assert!(before.len() >= 10, "the kernel keeps too few of the counters: {before:?}");
-    let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(access), Arc::new(OsRandom)).await.expect("binding the endpoint");
+    let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(access), Arc::new(OsRandom), Box::new(Timeless::new(0))).await.expect("binding the endpoint");
     tokio::time::sleep(WATCHED / 2).await;
     let stranger = IdentityKey::from_seed([8; 32]).public_key();
     match endpoint.dial(stranger, &[]).await {

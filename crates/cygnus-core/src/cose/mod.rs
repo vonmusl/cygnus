@@ -1,11 +1,12 @@
 //! # COSE_Sign1 — the envelope cygnus's signed formats share (RFC 9052).
 //!
-//! A link (spec 002) and a revocation list (spec 003) are each a COSE_Sign1 message: the tag 18 over an
-//! array of the protected header, an empty unprotected header, the payload — the format's claims — and
-//! an Ed25519 signature over COSE's signature structure. The protected header names EdDSA and the
+//! A link (spec 002), a revocation list (spec 003) and a member's record (spec 007) are each a
+//! COSE_Sign1 message: the tag 18 over an array of the protected header, an empty unprotected header,
+//! the payload — the format's claims — and an Ed25519 signature over COSE's signature structure. The protected header names EdDSA and the
 //! format's own type (RFC 9596), so a signature made for one format never verifies as another's, even
 //! under a key that signs both. This module opens a message of a given type, strictly and in one order,
-//! and leaves reading the claims and checking the signature to the format.
+//! and leaves reading the claims and checking the signature to the format; it also writes one, in the
+//! one form it reads, for the record a node signs.
 //!
 //! Pure: it reads bytes and allocates only what it hands back, on `core` and `alloc` (constitution,
 //! Principle XV).
@@ -17,6 +18,8 @@ pub(crate) mod cbor;
 use alloc::vec::Vec;
 
 use cbor::Value;
+
+use crate::identity::IdentityKey;
 
 /// The tag of a COSE_Sign1 message.
 const COSE_SIGN1: u64 = 18;
@@ -77,6 +80,18 @@ impl Opened<'_> {
     pub(crate) fn signed(&self) -> Vec<u8> {
         cbor::signature_structure(self.protected, self.payload)
     }
+}
+
+/// The COSE_Sign1 message of type `kind` whose payload is the map of `claims`, each key and value already
+/// written, signed by `key`: the protected header `{1: -8, 16: kind}`, the unprotected header empty, the
+/// claims in the deterministic encoding, and the Ed25519 signature over the signature structure — the
+/// message [`open`] reads back, and the only form cygnus writes (spec 007, FR-011).
+pub(crate) fn sign(kind: &Kind, claims: Vec<(Vec<u8>, Vec<u8>)>, key: &IdentityKey) -> Vec<u8> {
+    let protected = cbor::map(alloc::vec![(cbor::unsigned(ALGORITHM), cbor::negative(EDDSA)), (cbor::unsigned(KIND), cbor::text(kind.name))]);
+    let payload = cbor::map(claims);
+    let signature = key.sign(&cbor::signature_structure(&protected, &payload));
+    let parts = [cbor::bytes(&protected), cbor::map(Vec::new()), cbor::bytes(&payload), cbor::bytes(&signature)];
+    cbor::tag(COSE_SIGN1, &cbor::array(&parts))
 }
 
 /// Whether the protected header `value` is exactly `{1: -8, 16: kind}`.

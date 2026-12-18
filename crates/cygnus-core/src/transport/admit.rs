@@ -56,6 +56,9 @@ pub(crate) struct Admission {
     pub(crate) own: Arc<[u8]>,
     /// The octet the endpoint names its peers' addresses and subnets under.
     pub(crate) prefix: Prefix,
+    /// Whether it admits peers to the members' protocol rather than the application's (spec 007,
+    /// FR-001).
+    pub(crate) members: bool,
 }
 
 /// A connection that has opened: the transport's connection, the peer it proved, the version agreed,
@@ -86,6 +89,11 @@ fn version_of(name: &[u8], alpn: &[u8], ours: &[u16]) -> Option<u16> {
     let rest = alpn.strip_prefix(name)?.strip_prefix(b"/")?;
     let version = std::str::from_utf8(rest).ok()?.parse::<u16>().ok()?;
     ours.contains(&version).then_some(version)
+}
+
+/// Whether `alpn`, as a handshake agreed it, names a version `admission`'s protocol speaks.
+pub(super) fn speaks(admission: &Admission, alpn: &[u8]) -> bool {
+    version_of(&admission.alpn, alpn, &admission.versions).is_some()
 }
 
 /// The length of a network's root key in an admission message.
@@ -279,7 +287,7 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, p
         close(quic, Refusal::LeafNotProven);
         return Err(Error::LeafNotProven { at: *at, leaf: leaf.id(), proven: proven.id() });
     }
-    let purpose = Purpose::Application { version };
+    let purpose = if admission.members { Purpose::Members } else { Purpose::Application { version } };
     let candidate = Candidate::new(proven, chain, network, purpose, at.side, path_of(quic));
     let (group, hold) = admission.policy.admit(&candidate, on).map_err(|refused| {
         close(quic, Refusal::Policy(refused.code()));

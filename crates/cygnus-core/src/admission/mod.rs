@@ -83,6 +83,9 @@ pub enum Path {
     Relayed,
     /// Not known.
     Unknown,
+    /// No connection: a member's record, judged for the members' table (spec 007, FR-016). A rule's
+    /// qualifiers are not asked of it; the connections of the members' protocol are.
+    Record,
 }
 
 /// What a connection is for: the application's protocol at a version, or the members' protocol, which

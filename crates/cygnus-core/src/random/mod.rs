@@ -51,7 +51,7 @@ impl Random for OsRandom {
 }
 
 /// A shared handle on the application's generator, as the modules of cygnus hold it.
-pub type SharedRandom = std::sync::Arc<dyn Random>;
+pub type SharedRandom = alloc::sync::Arc<dyn Random>;
 
 #[cfg(test)]
 mod tests {

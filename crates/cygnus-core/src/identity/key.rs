@@ -2,8 +2,9 @@
 //!
 //! cygnus makes no key pair: the application gives it the private key of its node, made externally —
 //! as a PKCS #8 Ed25519 key, in DER or in PEM (what `openssl genpkey -algorithm ed25519` writes), or
-//! as the bare 32-byte seed. The key is checked, held as a signer, and wiped from memory when it goes;
-//! neither display nor debug formatting ever writes a byte of it.
+//! as the bare 32-byte seed. The key is checked, held as a signer — it signs the node's own record and
+//! nothing else —, and wiped from memory when it goes; neither display nor debug formatting ever writes
+//! a byte of it.
 
 use std::fmt;
 
@@ -167,10 +168,9 @@ impl IdentityKey {
         Zeroizing::new(self.signing.to_bytes())
     }
 
-    /// The key's Ed25519 signature over `message` — for the tests alone, which show that another
-    /// implementation signs a link's bytes exactly as openssl does (spec 002, User Story 2). cygnus
-    /// itself signs no link: this is never built into the library.
-    #[cfg(test)]
+    /// The key's Ed25519 signature over `message` (RFC 8032 §5.1.6, deterministic): how a node signs
+    /// its own record (spec 007, FR-011). cygnus signs no link and no revocation list; the tests sign
+    /// them with it too, to show that another implementation writes exactly what openssl does.
     pub(crate) fn sign(&self, message: &[u8]) -> [u8; 64] {
         use ed25519_dalek::Signer;
         self.signing.sign(message).to_bytes()

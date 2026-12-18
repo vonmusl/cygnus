@@ -19,6 +19,8 @@
 //! port-mapping = false       # true asks the local router to map the port
 //! prefix = 0xFD                # the octet of addresses; 0x02 gives Yggdrasil's own
 //! network = "<64 hexadecimal digits>"   # the network's root key; by default the root the chain ends at
+//! members = false              # true serves the members' protocol (spec 007)
+//! members-alpn = "cygnus-members"
 //!
 //! [endpoint.limits]
 //! message = 4194304
@@ -60,6 +62,13 @@
 //! name = "staff"
 //! depth = 2
 //! authority = "<64 hexadecimal digits of the authority's Ed25519 public key>"
+//!
+//! [found]
+//! records = true               # a dial with no locator reads the members' table
+//!
+//! [[found.peers]]
+//! key = "<64 hexadecimal digits of a peer's Ed25519 public key>"
+//! locators = ["192.0.2.7:7523", "[2001:db8::7]:7523"]
 //! ```
 
 use std::net::SocketAddr;
@@ -68,7 +77,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, Options, Window, PEERS_PATHS};
+use super::{Config, Error, Found, Named, Options, Window, PEERS_PATHS};
 use crate::access::{Access, Direction, Prefix as Network, Rule, Selector, Via};
 use crate::admission::GroupName;
 use crate::chain::{Chain, LinkId};
@@ -94,6 +103,30 @@ struct File {
     /// The whitelist's groups.
     #[serde(default)]
     whitelist: Vec<GroupEntry>,
+    /// How a peer dialed by its key alone is found.
+    #[serde(default)]
+    found: FoundEntry,
+}
+
+/// `[found]`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct FoundEntry {
+    /// Whether a dial reads the members' table.
+    records: Option<bool>,
+    /// `[[found.peers]]`.
+    #[serde(default)]
+    peers: Vec<PeerEntry>,
+}
+
+/// `[[found.peers]]`: a peer the configuration names.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PeerEntry {
+    /// Its key, in hexadecimal.
+    key: String,
+    /// Its locators, each an IP address and a port.
+    locators: Vec<String>,
 }
 
 /// `[endpoint]`.
@@ -117,6 +150,10 @@ struct Endpoint {
     prefix: Option<u8>,
     /// The network's root key, in hexadecimal.
     network: Option<String>,
+    /// Whether to serve the members' protocol.
+    members: Option<bool>,
+    /// The members' protocol's name.
+    members_alpn: Option<String>,
     /// `[endpoint.limits]`.
     #[serde(default)]
     limits: Limits,
@@ -279,8 +316,24 @@ fn key_at(path: &'static str, text: &str) -> Result<PublicKey, Error> {
     PublicKey::from_text(text).map_err(|_| invalid(path, text, "an Ed25519 public key, 64 hexadecimal digits"))
 }
 
-/// The options of `[endpoint]`, each left out taking its default.
-fn options(endpoint: Endpoint) -> Result<Options, Error> {
+/// The locator `text`, read at `found.peers.locators`.
+fn locator_at(text: &str) -> Result<SocketAddr, Error> {
+    text.parse::<SocketAddr>().map_err(|_| invalid("found.peers.locators", text, "an IP address and a port, such as 192.0.2.7:7523"))
+}
+
+/// What `[found]` says, its peers each read.
+fn found_of(entry: FoundEntry) -> Result<Found, Error> {
+    let defaults = Found::default();
+    let peers = entry
+        .peers
+        .iter()
+        .map(|peer| Ok(Named { key: key_at("found.peers.key", &peer.key)?, locators: peer.locators.iter().map(|text| locator_at(text)).collect::<Result<Vec<_>, Error>>()? }))
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(Found { records: entry.records.unwrap_or(defaults.records), peers })
+}
+
+/// The options of `[endpoint]` and `[found]`, each left out taking its default.
+fn options(endpoint: Endpoint, found: FoundEntry) -> Result<Options, Error> {
     let defaults = Options::default();
     let listen = match endpoint.listen {
         Some(text) => text.parse::<SocketAddr>().map_err(|_| invalid("endpoint.listen", text, "an IP address and a port, such as [::]:7523"))?,
@@ -307,6 +360,9 @@ fn options(endpoint: Endpoint) -> Result<Options, Error> {
         port_mapping: endpoint.port_mapping.unwrap_or(defaults.port_mapping),
         prefix: endpoint.prefix.map_or(Ok(defaults.prefix), prefix_of)?,
         network: endpoint.network.as_deref().map(|text| key_at("endpoint.network", text)).transpose()?,
+        members: endpoint.members.unwrap_or(defaults.members),
+        members_alpn: endpoint.members_alpn.map_or(defaults.members_alpn, String::into_bytes),
+        found: found_of(found)?,
     };
     options.validate()?;
     Ok(options)
@@ -347,7 +403,7 @@ impl Config {
             line: error.span().map_or(0, |span| line_of(text, span.start)),
             reason: error.message().to_string(),
         })?;
-        let options = options(file.endpoint)?;
+        let options = options(file.endpoint, file.found)?;
         let key_text = Zeroizing::new(file.identity.key);
         let key = IdentityKey::from_pkcs8_pem(&key_text).map_err(|_| invalid("identity.key", "(not shown)", "a PKCS #8 Ed25519 private key in PEM"))?;
         let chain = chain_of(file.identity.chain.as_deref())?;

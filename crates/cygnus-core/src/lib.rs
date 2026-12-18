@@ -8,13 +8,18 @@
 //! default, rules that only allow, after the revocations, which always win — the application's own and
 //! the network's signed revocation lists ([`access`]); a whitelist of groups and a blacklist are offered
 //! too ([`lists`]). Connections run on iroh's protocol: QUIC whose handshake is mutual TLS 1.3 with raw
-//! public keys, X25519MLKEM768 and ChaCha20-Poly1305 first by default ([`tls`], [`transport`]). An
-//! endpoint contacts nothing its configuration does not name: a peer is dialed at the locators the
-//! application gives, and nothing is published or announced anywhere.
+//! public keys, X25519MLKEM768 and ChaCha20-Poly1305 first by default ([`tls`], [`transport`]). Every
+//! member signs a record of where it is reached, and every member holds its network's records in a
+//! table: a lookup by address, by subnet or by key reads it, and a dial by key alone takes the locators
+//! it holds ([`members`]), the records carried between members by a replication the application plugs
+//! in, over the members' protocol, and ordered by the ordering it picks ([`order`]). An endpoint
+//! contacts nothing its configuration does not name: a peer is dialed at the locators the application
+//! gives, its network's records hold, or its configuration names, and nothing is published or
+//! announced anywhere.
 //!
-//! cygnus persists nothing, makes no key and signs no link: the application hands it its configuration
-//! ([`config`]), its key and its chain, made externally, and the generator every random byte comes from
-//! ([`random`]).
+//! cygnus persists nothing, makes no key and signs no link or list — only the node's own record —: the
+//! application hands it its configuration ([`config`]), its key and its chain, made externally, and the
+//! generator every random byte comes from ([`random`]).
 
 extern crate alloc;
 
@@ -25,6 +30,9 @@ pub mod config;
 mod cose;
 pub mod identity;
 pub mod lists;
+pub mod members;
+pub mod order;
 pub mod random;
+mod record;
 pub mod tls;
 pub mod transport;

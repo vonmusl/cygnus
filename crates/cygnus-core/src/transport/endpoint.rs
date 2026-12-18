@@ -1,34 +1,43 @@
 //! # The endpoint — bind, dial, accept, close (spec 004, FR-001, FR-007, FR-013, FR-021, FR-025, FR-027,
-//! FR-035, FR-036).
+//! FR-035, FR-036; spec 007, FR-001, FR-002, FR-010, FR-011).
 //!
 //! One endpoint per node, on one UDP port, speaking iroh's protocol: it dials peers by their key and
 //! accepts them there. Its TLS is cygnus's narrowed provider ([`crate::tls`]) under the identity's key,
 //! with no session ever resumed and no relay; its ALPNs are the application protocol's name with each
-//! version spoken (`name/version`). It contacts nothing its configuration does not name: it is given no
-//! lookup, so a peer is dialed at the locators the dial gives, and a dial with none fails at once; it
-//! publishes its addresses in no public table and announces nothing on the local network; and it asks
-//! the local router to map its port only when the `portmapper` feature and the option are both on.
+//! version spoken (`name/version`), and — when the configuration turns it on — the members' protocol's
+//! (`crate::members`), whose connections the replication the application plugs in takes apart from the
+//! application's. It contacts nothing its configuration does not name: a peer is dialed at the locators
+//! the dial gives, or, when it gives none, at those the members' table and the configuration hold for
+//! its key, and a dial with none at all fails at once; it publishes its addresses in no public table and
+//! announces nothing on the local network; and it asks the local router to map its port only when the
+//! `portmapper` feature and the option are both on.
+//!
+//! The endpoint keeps its network's members' table, and signs the node's own record in it at bind and
+//! again each time the transport's addresses change.
 //!
 //! The endpoint accepts on a task of its own: each connection that arrives takes a place of the ceiling
 //! — or is refused before its handshake — and opens on a task of its own, within the opening time, so a
-//! slow peer holds up no other. Only admitted connections are handed on; every refusal is published as
-//! an event, as is every application connection that opens or ends.
+//! slow peer holds up no other. Only admitted connections are handed on, each to the queue of its
+//! protocol; every refusal is published as an event, as is every application connection that opens or
+//! ends, and the members' table tells of every connection of its protocol.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
 use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
 use iroh::tls::CaTlsConfig;
-use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey};
+use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey, Watcher};
 use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::admit::{self, Admission};
 use super::{At, Connection, Ended, Error, Event, Events, Places, Side, EVENTS};
+use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
-use crate::admission::Admission as Policy;
+use crate::members::{Members, MAX_MEMBERS, MEMBERS_VERSION};
+use crate::order::Ordering;
 use crate::random::SharedRandom;
 use crate::tls::{self, Credentials};
 
@@ -39,6 +48,10 @@ const WAITING: usize = 64;
 struct Shared {
     /// The admission of the application's peers.
     admission: Admission,
+    /// The admission of the members' protocol's peers, when the endpoint serves it.
+    served: Option<Admission>,
+    /// The network's members' table.
+    members: Members,
     /// The options.
     options: Options,
     /// The places of the ceiling.
@@ -65,6 +78,32 @@ impl Shared {
         });
     }
 
+    /// Tells the members' table that `connection`, one of the members' protocol, opened, and spawns the
+    /// watch that tells it when it ends and the one that tells the policy every move of its path.
+    fn linked(self: &Arc<Self>, connection: &Connection) {
+        let key = connection.peer().public_key();
+        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events()));
+        self.members.linked(key, true);
+        let (members, link) = (self.members.clone(), Arc::clone(&connection.live.link));
+        tokio::spawn(async move {
+            link.quic.closed().await;
+            members.linked(key, false);
+        });
+    }
+
+    /// The locators to dial `key` at when the dial gives none (FR-025): those the members' table holds
+    /// for it, when the configuration reads the table, then those the configuration names, each once.
+    fn found(&self, key: &PublicKey) -> Vec<SocketAddr> {
+        let found = &self.options.found;
+        let mut locators = if found.records { self.members.locators_of(key) } else { Vec::new() };
+        for locator in found.peers.iter().filter(|named| named.key == *key).flat_map(|named| named.locators.iter()) {
+            if !locators.contains(locator) {
+                locators.push(*locator);
+            }
+        }
+        locators
+    }
+
     /// Publishes that the opening of `at` failed with `error`, when it was a refusal either way.
     fn refused(&self, error: &Error, at: At) {
         let refusal = error.refusal();
@@ -88,24 +127,40 @@ async fn open(admission: &Admission, at: At, quic: iroh::endpoint::Connection) -
     Ok((opened, at))
 }
 
-/// Opens one connection that arrived, on its place, within the opening time, and hands it to `waiting`
-/// once admitted.
-async fn open_accepted(shared: Arc<Shared>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, waiting: mpsc::Sender<Connection>) {
+/// Where the connections accepted and admitted go, by protocol.
+#[derive(Clone)]
+struct Queues {
+    /// The application's.
+    application: mpsc::Sender<Connection>,
+    /// The members' protocol's.
+    members: mpsc::Sender<Connection>,
+}
+
+/// Opens one connection that arrived, on its place, within the opening time — admitted for the protocol
+/// its handshake agreed —, and hands it to that protocol's queue in `queues` once admitted.
+async fn open_accepted(shared: Arc<Shared>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, queues: Queues) {
     let options = &shared.options;
     let opening = async {
         let accepting = incoming.accept_with(Arc::clone(&shared.server)).map_err(|error| Error::Handshake { at, refusal: None, by_peer: false, reason: error.to_string() })?;
         let quic = accepting.await.map_err(|error| admit::handshake_failed(&at, error, &options.versions))?;
-        open(&shared.admission, at, quic).await
+        let served = shared.served.as_ref().filter(|served| admit::speaks(served, quic.alpn()));
+        let (opened, at) = open(served.unwrap_or(&shared.admission), at, quic).await?;
+        Ok((opened, at, served.is_some()))
     };
     let result = match timeout(options.opening, opening).await {
         Ok(result) => result,
         Err(_) => Err(Error::Timeout { at, limit: options.opening }),
     };
     match result {
-        Ok((opened, at)) => {
+        Ok((opened, at, members)) => {
             let connection = Connection::new(opened, at, options.message, options.opening, place);
-            shared.opened(&connection);
-            let _ = waiting.send(connection).await;
+            if members {
+                shared.linked(&connection);
+                let _ = queues.members.send(connection).await;
+            } else {
+                shared.opened(&connection);
+                let _ = queues.application.send(connection).await;
+            }
         }
         Err(error) => shared.refused(&error, at),
     }
@@ -114,7 +169,7 @@ async fn open_accepted(shared: Arc<Shared>, at: At, incoming: iroh::endpoint::In
 /// Takes every connection that arrives on `iroh`: on a place of the ceiling, opened on a task of its
 /// own and handed on once admitted; with no place left, refused before its handshake, and the refusal
 /// published.
-async fn accept_all(iroh: iroh::Endpoint, shared: Arc<Shared>, waiting: mpsc::Sender<Connection>) {
+async fn accept_all(iroh: iroh::Endpoint, shared: Arc<Shared>, queues: Queues) {
     while let Some(incoming) = iroh.accept().await {
         let remote = match incoming.remote_addr() {
             IncomingAddr::Ip(remote) => Some(plain(remote)),
@@ -123,7 +178,7 @@ async fn accept_all(iroh: iroh::Endpoint, shared: Arc<Shared>, waiting: mpsc::Se
         let at = At { peer: None, remote, side: Side::Accepting };
         match shared.places.take() {
             Some(place) => {
-                tokio::spawn(open_accepted(Arc::clone(&shared), at, incoming, place, waiting.clone()));
+                tokio::spawn(open_accepted(Arc::clone(&shared), at, incoming, place, queues.clone()));
             }
             None => {
                 incoming.refuse();
@@ -157,9 +212,14 @@ fn binds(listen: SocketAddr) -> Vec<SocketAddr> {
     }
 }
 
-/// The ALPNs the endpoint speaks: the application protocol's of every version, newest first.
+/// The ALPNs the endpoint speaks: the application protocol's of every version, newest first, then the
+/// members' protocol's when the endpoint serves it.
 fn alpns(options: &Options) -> Vec<Vec<u8>> {
-    options.versions.iter().map(|version| admit::alpn(&options.alpn, *version)).collect()
+    let mut alpns: Vec<Vec<u8>> = options.versions.iter().map(|version| admit::alpn(&options.alpn, *version)).collect();
+    if options.members {
+        alpns.push(admit::alpn(&options.members_alpn, MEMBERS_VERSION));
+    }
+    alpns
 }
 
 /// How the transport's servers' certificates are checked (spec 004, FR-034): under the Web PKI's
@@ -240,16 +300,33 @@ async fn dial_with(iroh: &iroh::Endpoint, shared: &Arc<Shared>, key: PublicKey, 
     }
 }
 
+/// Signs the node's record in `members` at the transport's addresses, now and each time they change,
+/// until the endpoint is gone (spec 007, FR-011): the table signs anew only when the locators differ
+/// from those its last record names.
+async fn locate(mut addresses: impl Watcher<Value = EndpointAddr>, members: Members) {
+    loop {
+        let locators: Vec<SocketAddr> = addresses.get().ip_addrs().copied().collect();
+        members.locate(&locators);
+        if addresses.updated().await.is_err() {
+            return;
+        }
+    }
+}
+
 /// A node's endpoint: one UDP port, both ways.
 pub struct Endpoint {
     /// The transport's endpoint.
     iroh: iroh::Endpoint,
     /// What the endpoint and its tasks share.
     shared: Arc<Shared>,
-    /// The connections accepted, admitted and not yet taken.
+    /// The application's connections accepted, admitted and not yet taken.
     waiting: AsyncMutex<mpsc::Receiver<Connection>>,
+    /// The members' protocol's connections accepted, admitted and not yet taken.
+    linking: AsyncMutex<mpsc::Receiver<Connection>>,
     /// The accepting task.
     accepting: JoinHandle<()>,
+    /// The task that signs the node's record anew when its addresses change.
+    locating: JoinHandle<()>,
 }
 
 impl std::fmt::Debug for Endpoint {
@@ -264,8 +341,9 @@ impl Endpoint {
     /// unspecified IPv6 address —, proving `credentials`, asking to be admitted to the network of
     /// `options.network` — or the root its chain ends at —, admitting peers by `policy` — the
     /// revocations and the access rules by default (`crate::access`) —, drawing every TLS random byte
-    /// from `random`. Runs on the current tokio runtime.
-    pub async fn bind(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom) -> Result<Endpoint, Error> {
+    /// from `random`, its own records ordered by `ordering` (`crate::order`; spec 007, FR-020). Its
+    /// record is signed before it returns. Runs on the current tokio runtime.
+    pub async fn bind(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom, ordering: Box<dyn Ordering>) -> Result<Endpoint, Error> {
         options.validate()?;
         let address = options.listen;
         let transport = transport(&options)?;
@@ -274,14 +352,26 @@ impl Endpoint {
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(transport).set_validation_token_config(tokens).build());
         let network = crate::config::Config::network(&options, &credentials);
-        let own = admit::message(&network, credentials.chain()).into();
-        let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, prefix: options.prefix };
+        let own: Arc<[u8]> = admit::message(&network, credentials.chain()).into();
+        let members = Members::new(network, credentials.clone(), Arc::clone(&policy), options.prefix, ordering, MAX_MEMBERS);
+        let served = options.members.then(|| Admission {
+            policy: Arc::clone(&policy),
+            alpn: options.members_alpn.clone(),
+            versions: vec![MEMBERS_VERSION],
+            own: Arc::clone(&own),
+            prefix: options.prefix,
+            members: true,
+        });
+        let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, prefix: options.prefix, members: false };
         let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));
-        let shared = Arc::new(Shared { admission, options, places, server, events });
-        let (sender, waiting) = mpsc::channel(WAITING);
-        let accepting = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), sender));
-        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), accepting })
+        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events });
+        let (application, waiting) = mpsc::channel(WAITING);
+        let (linked, linking) = mpsc::channel(WAITING);
+        let accepting = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), Queues { application, members: linked }));
+        members.locate(&iroh.addr().ip_addrs().copied().collect::<Vec<_>>());
+        let locating = tokio::spawn(locate(iroh.watch_addr(), members));
+        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating })
     }
 
     /// The key of the node the endpoint proves.
@@ -310,14 +400,34 @@ impl Endpoint {
         Events(self.shared.events.subscribe())
     }
 
+    /// The network's members' table, which the endpoint keeps and signs the node's record in (spec 007).
+    pub fn members(&self) -> &Members {
+        &self.shared.members
+    }
+
     /// Dials the node whose key is `key` (FR-001, FR-007, FR-025): at `locators` — IP addresses and
-    /// ports, always both, however the application found them —; with none, the dial fails at once,
-    /// naming the key. The handshake ends with no connection when the node there proves another key;
-    /// admission follows; all within the opening time.
+    /// ports, always both, however the application found them —, or, when the dial gives none, at those
+    /// the members' table holds for the key — unless the configuration says not to read it — and those
+    /// the configuration names for it; with none at all, the dial fails at once, naming the key. The
+    /// handshake ends with no connection when the node there proves another key; admission follows;
+    /// all within the opening time.
     pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
         let shared = &self.shared;
-        let connection = dial_with(&self.iroh, shared, key, locators, &shared.admission, shared.options.message).await?;
+        let found = if locators.is_empty() { shared.found(&key) } else { locators.to_vec() };
+        let connection = dial_with(&self.iroh, shared, key, &found, &shared.admission, shared.options.message).await?;
         shared.opened(&connection);
+        Ok(connection)
+    }
+
+    /// Dials the node whose key is `key` on the members' protocol (spec 007, FR-001), at its locators as
+    /// [`Endpoint::dial`] finds them, for the replication the application plugs in; fails at once when
+    /// the endpoint does not serve the protocol.
+    pub async fn dial_members(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
+        let shared = &self.shared;
+        let served = shared.served.as_ref().ok_or(Error::Unserved)?;
+        let found = if locators.is_empty() { shared.found(&key) } else { locators.to_vec() };
+        let connection = dial_with(&self.iroh, shared, key, &found, served, shared.options.message).await?;
+        shared.linked(&connection);
         Ok(connection)
     }
 
@@ -327,9 +437,18 @@ impl Endpoint {
         self.waiting.lock().await.recv().await
     }
 
+    /// The next connection a peer opened on the members' protocol — proven and admitted —, for the
+    /// replication (spec 007, FR-001); `None` at once when the endpoint does not serve the protocol, and
+    /// once it is closed.
+    pub async fn accept_members(&self) -> Option<Connection> {
+        self.shared.served.as_ref()?;
+        self.linking.lock().await.recv().await
+    }
+
     /// Closes the endpoint: every connection ends, and nothing more is dialed or accepted.
     pub async fn close(&self) {
         self.accepting.abort();
+        self.locating.abort();
         self.iroh.close().await;
     }
 
@@ -345,6 +464,7 @@ impl Drop for Endpoint {
     /// run it.
     fn drop(&mut self) {
         self.accepting.abort();
+        self.locating.abort();
         if !self.iroh.is_closed()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {

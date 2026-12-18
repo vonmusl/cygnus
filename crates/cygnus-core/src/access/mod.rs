@@ -18,22 +18,30 @@
 //! the application hands them, and a revocation list only once it verifies (FR-010). The judgement
 //! itself is pure (`rules`, `revocation`); this module holds the live state, its locks and the watched
 //! connections.
+//!
+//! For a replication that carries the network's lists between members (spec 007, FR-015, FR-019),
+//! [`Access::judge_list`] says whether a list would be taken, keeping nothing, and [`Access::offered`]
+//! gives every list taken from then on — from the replication or from the application —, to offer on.
 
 mod revocation;
 mod rules;
 #[cfg(test)]
 pub(crate) mod tests;
 
+use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, Weak};
 
-pub use revocation::{Order, Revocation, RevocationList, MAX_ENTRIES, MAX_LIST, MAX_SIGNERS};
+use tokio::sync::broadcast;
+
+pub use revocation::{Revocation, RevocationList, MAX_ENTRIES, MAX_LIST, MAX_SIGNERS};
 pub use rules::{Direction, Prefix, Rule, Selector, Via};
 
 use crate::admission::{self, Admission, Candidate, Follow, GroupName, Hold, OnVerdict, Path, Verdict};
 use crate::chain::{self, Chain};
 use crate::identity::{NodeId, PublicKey};
 use crate::lists::Blacklist;
+use crate::order::Order;
 use revocation::{revoked_in, Held};
 use rules::Facts;
 
@@ -296,6 +304,51 @@ struct Shared {
     state: RwLock<State>,
     /// The open connections, held weakly.
     watches: Mutex<Vec<Weak<Watch>>>,
+    /// Where every list taken goes, to be offered on.
+    taken: broadcast::Sender<Arc<[u8]>>,
+}
+
+/// The lists a subscriber to [`Access::offered`] may fall behind by before it is given every list held
+/// again.
+const OFFERED: usize = 64;
+
+/// The lists the policy takes, to offer on (spec 007, FR-019): each list taken from now on; every list
+/// held again, never a gap, when the subscriber fell behind.
+pub struct Offered {
+    /// The lists to give before any new one.
+    pending: VecDeque<Arc<[u8]>>,
+    /// The lists taken.
+    taken: broadcast::Receiver<Arc<[u8]>>,
+    /// The policy, to give its lists again.
+    shared: Weak<Shared>,
+}
+
+impl fmt::Debug for Offered {
+    /// How many lists wait.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Offered").field("pending", &self.pending.len()).finish_non_exhaustive()
+    }
+}
+
+impl Offered {
+    /// The next list to offer; `None` once the policy is gone.
+    pub async fn next(&mut self) -> Option<Vec<u8>> {
+        loop {
+            if let Some(list) = self.pending.pop_front() {
+                return Some(list.to_vec());
+            }
+            match self.taken.recv().await {
+                Ok(list) => return Some(list.to_vec()),
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    let shared = self.shared.upgrade()?;
+                    let state = shared.state.read().unwrap_or_else(PoisonError::into_inner);
+                    self.taken = shared.taken.subscribe();
+                    self.pending = state.held.lists().iter().map(|list| Arc::from(list.to_bytes())).collect();
+                }
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    }
 }
 
 /// What the transport holds for one connection: its watch, told of the path's moves.
@@ -342,7 +395,8 @@ impl Access {
         let held = Held::default();
         let revoked = held.in_force(&blacklist);
         let state = State { network, roots, rules, blacklist, held, revoked };
-        Access(Arc::new(Shared { state: RwLock::new(state), watches: Mutex::new(Vec::new()) }))
+        let (taken, _) = broadcast::channel(OFFERED);
+        Access(Arc::new(Shared { state: RwLock::new(state), watches: Mutex::new(Vec::new()), taken }))
     }
 
     /// The policy as it is now.
@@ -430,7 +484,24 @@ impl Access {
     /// when it is taken, every open connection is judged again. A list refused changes nothing.
     pub fn take_list(&self, bytes: &[u8]) -> Result<(), Error> {
         let list = RevocationList::from_bytes(bytes)?;
-        self.change(|state| state.held.take(list, &state.network))
+        self.change(|state| state.held.take(list, &state.network))?;
+        let _ = self.0.taken.send(Arc::from(bytes));
+        Ok(())
+    }
+
+    /// Whether the revocation list of `bytes` would be taken now, judged as [`Access::take_list`] judges
+    /// it and nothing kept: what a replication asks before it keeps or passes a list on (spec 007,
+    /// FR-015).
+    pub fn judge_list(&self, bytes: &[u8]) -> Result<(), Error> {
+        let list = RevocationList::from_bytes(bytes)?;
+        let state = self.state();
+        state.held.place(&list, &state.network).map(|_| ())
+    }
+
+    /// The lists the policy takes from now on, from the replication or from the application, to offer
+    /// on (spec 007, FR-019).
+    pub fn offered(&self) -> Offered {
+        Offered { pending: VecDeque::new(), taken: self.0.taken.subscribe(), shared: Arc::downgrade(&self.0) }
     }
 
     /// Whether the relay of `key`, presenting `chain`, is one the node accepts to go through (FR-008,
