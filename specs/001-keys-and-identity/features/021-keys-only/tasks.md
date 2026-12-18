@@ -50,7 +50,7 @@ around it.
 - [x] T015 001 FR-009, FR-014, 002 FR-001, 004 FR-007, FR-009, 007 FR-009, FR-021, 014 FR-028 to
   FR-035 `[implemented]`, with **Code** and **Test**; their rows leave `specs/deviations.md` in the same
   commit; 005 FR-001's and 007 FR-013's rows narrow to the relays
-- [ ] T016 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`
-- [ ] T017 `/speckit-converge`
-- [ ] T018 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and `tasks.md`
+- [x] T016 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`
+- [x] T017 `/speckit-converge`
+- [x] T018 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and `tasks.md`
   to `features/021-keys-only/`

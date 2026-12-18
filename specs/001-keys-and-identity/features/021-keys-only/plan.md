@@ -123,6 +123,13 @@ FR-021 new, User Story 1), 014 (FR-028 to FR-037, User Stories 6 to 9, SC-008 to
 end of this work, the rows this plan fixes leave, and 005 FR-001's and 007 FR-013's narrow to the
 relays.
 
+Added while the work ran, on the maintainer's word (2026-12-18): constitution 10.1.0 — `cygnus-relay` a
+crate of its own, and Principle VIII's "Stock iroh on the wire" —, with spec 013 split between
+`cygnus-core` and `cygnus-relay`, FR-007's chain kept off the relay protocol, and FR-015 and SC-005
+new, with one row. Built otherwise as planned; two errors of the transport were trimmed, since keys in
+place of identifiers took its error past Clippy's `result_large_err`: `LeafNotProven` no longer repeats
+the proven key its connection already names, and `Garbled::Chain` boxes the chain's error.
+
 ## Project Structure
 
 ### Documents of this feature
