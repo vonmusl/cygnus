@@ -152,7 +152,7 @@ dials it by key reach it there.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-002** `[pending]` — The system MUST keep two lists of relays: its home relays — at most four —, the candidates among which the transport keeps it connected at one, the nearest by the transport's own measure, moving to another when that one is lost, and at which it can be reached; its record announces the one it is at (`specs/007-lookup`), and is signed anew when it moves; and its dial relays, through which it may reach others; and reach a peer through a relay only when that relay is a home relay the peer's record announces and among its own dial relays.
+- **FR-002** `[pending]` — The system MUST keep two lists of relays: its home relays — at most four: those its configuration declares, then those its network announces (FR-001), in the order of their keys —, the candidates among which the transport keeps it connected at one, the nearest by the transport's own measure, moving to another when that one is lost, and at which it can be reached; its record announces the one it is at (`specs/007-lookup`), and is signed anew when it moves; and its dial relays, through which it may reach others — those its configuration declares, its home relays when it declares none, and those its network announces —; and reach a peer through a relay only when that relay is a home relay the peer's record announces and among its own dial relays.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -209,7 +209,9 @@ dials it by key reach it there.
 
 | Limit | Value |
 |---|---|
-| Home relays a node declares | 4, connected at one at a time |
+| Home relays a node takes, declared or announced | 4, connected at one at a time |
+| Dial relays a node declares | 16 |
+| A relay's URL | 256 bytes |
 | Clients a relay server holds at once | 4 096 |
 | Pairs a relay server carries at once | 16 384 |
 

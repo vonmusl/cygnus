@@ -212,7 +212,10 @@ not touch identity. The default profile:
   that are public anyway. It offers the peers' key exchanges and suites — the transport takes one
   provider for both — and checks a server's certificate under the Web PKI, with every signature scheme
   the backend implements, where a peer's proof is Ed25519 alone; so cygnus works with the transport's
-  stock servers, which agree X25519 where they have no post-quantum group ([LIT-IROH]).
+  stock servers, which agree X25519 where they have no post-quantum group ([LIT-IROH]). A relay the
+  configuration declares by its Ed25519 key, or the network announces, is checked by that key alone:
+  its certificate's key must be it and must sign the handshake, and nothing else the certificate says
+  is read — its names, its issuer, its dates —, since cygnus reads no clock and a key is the name.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
   as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
   QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values
