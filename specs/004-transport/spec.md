@@ -247,11 +247,11 @@ timeout and see the connection end as silent.
 - **FR-014** `[implemented]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-015** `[field validation]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/tests/simulated.rs`
+- **FR-015** `[implemented]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: no test
+  - **Test**: `crates/cygnus-core/tests/simulated.rs`
 - **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares and encapsulation of cygnus's own sntrup761 + X25519 group — from the randomness interface (`specs/001-keys-and-identity`); the key shares of the backend's own groups come from the backend's generator (AD-07), those of an application's own key exchange from whatever it draws from, and the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
