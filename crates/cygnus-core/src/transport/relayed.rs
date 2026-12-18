@@ -221,11 +221,11 @@ async fn an_announced_relay_is_taken_and_left() {
     assert!(relay.members().get(&key("member-relay")).is_ok_and(|member| member.serves() == Some(&served.url)));
     assert!(matches!(node.members().take(&record), Ok(Taken::Kept)));
     let taken = event(&mut events, Duration::from_secs(5), "the relay taken", |event| match event {
-        Event::Relay { key: member, taken, why } if member == key("member-relay") => Some((taken, why)),
+        Event::Relay { key: member, url, announced } if member == key("member-relay") => Some((url, announced)),
         _ => None,
     })
     .await;
-    assert_eq!(taken, (true, None));
+    assert_eq!(taken, (served.url.clone(), Announced::Taken));
     let info = RelayInfo { url: served.url.clone(), key: Some(key("member-relay")), rules: true };
     assert_eq!(node.relays(), vec![info.clone()]);
     home_at(&node, &served.url, Duration::from_secs(10)).await;
@@ -234,7 +234,7 @@ async fn an_announced_relay_is_taken_and_left() {
     until(Duration::from_secs(5), "the record names the announced relay", || node.members().get(&key("node-c")).is_ok_and(|member| member.relays() == [RelayRef::Key(key("member-relay"))])).await;
     policy.set_rules(rules[..3].iter().map(|(direction, selector)| access(&[(*direction, selector)]).rules().remove(0)).collect());
     let left = event(&mut events, Duration::from_secs(5), "the relay left", |event| match event {
-        Event::Relay { key: member, taken: false, why } if member == key("member-relay") => why,
+        Event::Relay { key: member, announced: Announced::Left(why), .. } if member == key("member-relay") => Some(why),
         _ => None,
     })
     .await;
@@ -257,4 +257,31 @@ async fn one_key_holds_a_relay_once() {
     first.close().await;
     drop(first);
     bind().await.expect("the relay given back");
+}
+
+/// FR-001, FR-014: an announced relay is refused, typed, when no rule of the direction `relay` allows
+/// it, and when its member's chain does not grant it the role `relay`; neither is listed or used.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_announced_relay_not_allowed_is_refused() {
+    let serving = |url: &str| Options { listen: "127.0.0.1:0".parse().unwrap(), serves: Some(RelayUrl::parse(url).expect("a URL")), ..Options::default() };
+    let relay = endpoint_with("member-relay", serving("https://127.0.0.10:1"), Arc::new(everyone())).await;
+    let member = endpoint_with("node-b", serving("https://127.0.0.11:1"), Arc::new(everyone())).await;
+    let node = endpoint_with("node-c", homed("127.0.0.1:0", Vec::new()), Arc::new(everyone())).await;
+    let mut events = node.events();
+    for from in [&relay, &member] {
+        assert!(matches!(node.members().take(&from.members().own().now().expect("signed")), Ok(Taken::Kept)));
+    }
+    let mut refused = Vec::new();
+    while refused.len() < 2 {
+        refused.push(
+            event(&mut events, Duration::from_secs(5), "a relay refused", |event| match event {
+                Event::Relay { announced: Announced::Refused(error), .. } => Some(error),
+                _ => None,
+            })
+            .await,
+        );
+    }
+    assert!(refused.iter().any(|error| matches!(error, crate::relay::Error::Judged { key: k, refused, .. } if *k == key("member-relay") && refused.code() == crate::access::NO_RULE)), "{refused:?}");
+    assert!(refused.iter().any(|error| matches!(error, crate::relay::Error::NotRelay { key: k, .. } if *k == key("node-b"))), "{refused:?}");
+    assert!(node.relays().is_empty());
 }

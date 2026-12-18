@@ -435,6 +435,28 @@ async fn the_subscription_gives_the_whole_then_changes() {
     }
 }
 
+/// FR-011, FR-013: the node's place names the home relay it is at and the relay server it runs; a
+/// change of either is signed anew, the same place is not; the subscription shows both.
+#[tokio::test]
+async fn the_place_names_relays_and_the_subscription_shows_them() {
+    let members = table("direct", &policy(vec![control()], Blacklist::default()));
+    let (relay, serves) = (crate::relay::RelayRef::Key(key("relay")), crate::relay::RelayUrl::parse("https://relay.example").unwrap());
+    let place = Place { locators: vec![at("192.0.2.1:7523")], relays: vec![relay.clone()], serves: Some(serves.clone()) };
+    let mut watch = members.watch();
+    assert!(matches!(watch.next().await, Some(Change::Whole { .. })));
+    members.place(&place);
+    let Some(Change::Taken(own)) = watch.next().await else { panic!("the own record signed anew") };
+    assert_eq!((own.relays(), own.serves()), (std::slice::from_ref(&relay), Some(&serves)));
+    let order = members.get(&key("direct")).unwrap().order();
+    members.place(&place);
+    assert_eq!(members.get(&key("direct")).unwrap().order(), order, "the same place is not signed again");
+    members.place(&Place { relays: Vec::new(), ..place.clone() });
+    let moved = members.get(&key("direct")).unwrap();
+    assert!(moved.relays().is_empty() && moved.order() > order, "a move off the relay is signed anew");
+    members.place(&Place { relays: Vec::new(), serves: None, ..place });
+    assert_eq!(members.get(&key("direct")).unwrap().serves(), None, "a server stopped is signed anew");
+}
+
 /// The times of `run` over `times` runs: the mean, and the slowest of the fastest tenth — what the host
 /// can do, which a busy scheduler running the other tests beside it cannot hide.
 fn timed(times: u32, mut run: impl FnMut(u32)) -> (Duration, Duration) {

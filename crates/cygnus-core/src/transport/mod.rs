@@ -132,6 +132,20 @@ pub enum Route {
     Relay(RelayInfo),
 }
 
+/// What became of a relay the network announces (spec 013, FR-001).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Announced {
+    /// Taken: listed, a dial relay and a home candidate.
+    Taken,
+    /// Not taken, and why: the policy's rules, a chain that does not grant the role `relay`, or another
+    /// endpoint of this key that holds it (FR-012).
+    Refused(crate::relay::Error),
+    /// Left after it was taken, and why: its record left the table or no longer announces it, or the
+    /// policy refused it.
+    Left(String),
+}
+
 /// What happened on an endpoint (FR-021). New kinds of events may come in a minor release.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -145,14 +159,17 @@ pub enum Event {
         /// The path.
         route: Route,
     },
-    /// A relay the network announces was taken, or left, and why (spec 013, FR-001).
+    /// A relay the node knows could not be used, and why: its certificate refused (spec 013, FR-001,
+    /// FR-014). iroh tries it again in its own time, and each refusal is told.
+    RelayRefused(crate::relay::Error),
+    /// What became of a relay the network announces (spec 013, FR-001, FR-014).
     Relay {
         /// The member that serves it.
         key: PublicKey,
-        /// Whether the node took it.
-        taken: bool,
-        /// Why it was left or refused.
-        why: Option<String>,
+        /// Where.
+        url: crate::relay::RelayUrl,
+        /// Taken, refused or left.
+        announced: Announced,
     },
     /// A connection opened, to or from this peer.
     Opened {

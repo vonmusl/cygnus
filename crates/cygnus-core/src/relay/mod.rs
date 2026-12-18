@@ -340,6 +340,33 @@ pub enum Error {
         /// The key.
         key: PublicKey,
     },
+    /// A relay the network announces that the node's policy does not allow (FR-001).
+    #[error("judging the relay {url} that node {key} announces failed: {refused}")]
+    Judged {
+        /// The member that serves it.
+        key: PublicKey,
+        /// Where.
+        url: RelayUrl,
+        /// The policy's refusal.
+        #[source]
+        refused: crate::admission::Refused,
+    },
+    /// A member that announces a relay its chain does not grant it to serve (FR-001).
+    #[error("taking the relay {url} that node {key} announces failed: its chain does not grant it the role relay")]
+    NotRelay {
+        /// The member.
+        key: PublicKey,
+        /// Where it says it serves.
+        url: RelayUrl,
+    },
+    /// A relay's certificate refused at its handshake (FR-001, FR-014): the node does not go through it.
+    #[error("checking the certificate of the relay at {host} failed: {why}")]
+    Certificate {
+        /// The host it was reached at.
+        host: String,
+        /// Why.
+        why: &'static str,
+    },
     /// A peer whose record names no locator, and no relay this node may dial.
     #[error("choosing a relay to reach node {key} failed: its record names no locator, and its relays ({peer}) are none of this node's dial relays ({dial})")]
     Unreachable {

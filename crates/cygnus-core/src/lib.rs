@@ -13,10 +13,13 @@
 //! member signs a record of where it is reached, and every member holds its network's records in a
 //! table, kept in a store of its own or one the application plugs in: a lookup by key reads it, and a
 //! dial by key alone takes the locators it holds ([`members`], [`record`]), the records carried between members by a replication the application plugs
-//! in, over the members' protocol, and ordered by the ordering it picks ([`order`]). An endpoint
+//! in, over the members' protocol, and ordered by the ordering it picks ([`order`]). Where no direct
+//! path opens, a peer goes through its network's relays — those its configuration declares, each
+//! checked by its key or under the Web PKI, and those its network announces —, at home at one of them,
+//! on iroh's relay protocol unchanged, so a stock iroh relay serves it too ([`relay`]). An endpoint
 //! contacts nothing its configuration does not name: a peer is dialed at the locators the application
-//! gives, its network's records hold, or its configuration names, and nothing is published or
-//! announced anywhere.
+//! gives, its network's records hold, or its configuration names, through the relays both sides know,
+//! and nothing is published or announced anywhere.
 //!
 //! cygnus persists nothing, makes no key and signs no link or list — only the node's own record —: the
 //! application hands it its configuration ([`config`]), its key and its chain, made externally, and the

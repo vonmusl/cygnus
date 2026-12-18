@@ -263,13 +263,18 @@ pub(crate) fn relay_server_config(name: &str) -> rustls::ServerConfig {
         .expect("the relay's certificate and key")
 }
 
-/// What a relay check is told of the relays a node knows: fixed.
-struct Fixed(crate::relay::known::Pinned);
+/// What a relay check is told of the relays a node knows: fixed. It writes down every refusal.
+struct Fixed(crate::relay::known::Pinned, std::sync::Mutex<Vec<&'static str>>);
 
 impl relay::Pins for Fixed {
     /// The same for every host.
     fn pinned(&self, _: &crate::relay::Host) -> crate::relay::known::Pinned {
         self.0.clone()
+    }
+
+    /// Written down.
+    fn refused(&self, _: &crate::relay::Host, why: &'static str) {
+        self.1.lock().unwrap().push(why);
     }
 }
 
@@ -309,20 +314,24 @@ fn a_relay_is_checked_by_its_key() {
     use rustls::pki_types::{ServerName, UnixTime};
     let check = |keys: Vec<PublicKey>, web_pki: bool| {
         let refusing = Arc::new(Refusing(AtomicUsize::new(0)));
-        let pins = Arc::new(Fixed(crate::relay::known::Pinned { keys, web_pki }));
-        (relay::verifier(pins, Arc::clone(&refusing) as Arc<dyn ServerCertVerifier>, web_pki_provider()), refusing)
+        let pins = Arc::new(Fixed(crate::relay::known::Pinned { keys, web_pki }, std::sync::Mutex::new(Vec::new())));
+        (relay::verifier(Arc::clone(&pins) as Arc<dyn relay::Pins>, Arc::clone(&refusing) as Arc<dyn ServerCertVerifier>, web_pki_provider()), refusing, pins)
     };
     let certificate = relay_certificate("relay");
     let name = ServerName::try_from("elsewhere.example").expect("a name");
     let verify = |verifier: &Arc<dyn ServerCertVerifier>| verifier.verify_server_cert(&certificate, &[], &name, &[], UnixTime::now());
-    let (pinned, asked) = check(vec![key("relay-b"), key("relay")], false);
+    let (pinned, asked, told) = check(vec![key("relay-b"), key("relay")], false);
     assert!(verify(&pinned).is_ok(), "its key is pinned, and its name is not read");
-    let (other, _) = check(vec![key("relay-b")], false);
+    assert!(told.1.lock().unwrap().is_empty());
+    let (other, _, told) = check(vec![key("relay-b")], false);
     assert!(verify(&other).is_err(), "another key");
-    let (unknown, _) = check(Vec::new(), false);
+    assert_eq!(*told.1.lock().unwrap(), ["its key is none of those declared there"]);
+    let (unknown, _, told) = check(Vec::new(), false);
     assert!(verify(&unknown).is_err(), "no relay known at the host");
-    let (stock, refused) = check(Vec::new(), true);
+    assert_eq!(*told.1.lock().unwrap(), ["no relay is declared or announced there"]);
+    let (stock, refused, told) = check(Vec::new(), true);
     assert!(verify(&stock).is_err() && refused.0.load(Ordering::SeqCst) == 1, "the Web PKI decides where a relay is declared under it");
+    assert_eq!(*told.1.lock().unwrap(), ["it is not valid under the Web PKI"]);
     assert_eq!(asked.0.load(Ordering::SeqCst), 0, "a pinned key never asks the Web PKI");
     assert!(pinned.supported_verify_schemes().contains(&SignatureScheme::ED25519));
 }

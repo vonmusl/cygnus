@@ -15,11 +15,11 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use iroh::{RelayConfig, RelayMap};
 use tokio::sync::broadcast;
 
-use super::Event;
+use super::{Announced, Event};
 use crate::admission::{Admission, Candidate, Hold, Path, Purpose, Side, Verdict};
 use crate::chain::Role;
 use crate::identity::PublicKey;
-use crate::members::{Change, Member, Members, Store};
+use crate::members::{Change, Dropped, Member, Members, Store};
 use crate::relay::known::{Known, Pinned};
 use crate::relay::registry::Registration;
 use crate::relay::{Host, RelayInfo, RelayRef, RelayUrl, Relays};
@@ -57,6 +57,8 @@ pub(super) struct Relaying {
     registration: Mutex<Option<Registration>>,
     /// The policy's holds of the announced relays, by member.
     holds: Mutex<BTreeMap<PublicKey, Hold>>,
+    /// Where the events go.
+    events: broadcast::Sender<Event>,
 }
 
 impl Pins for Relaying {
@@ -64,15 +66,20 @@ impl Pins for Relaying {
     fn pinned(&self, host: &Host) -> Pinned {
         self.known.read().unwrap_or_else(PoisonError::into_inner).pinned(host)
     }
+
+    /// Published.
+    fn refused(&self, host: &Host, why: &'static str) {
+        let _ = self.events.send(Event::RelayRefused(crate::relay::Error::Certificate { host: alloc::string::ToString::to_string(host), why }));
+    }
 }
 
 impl Relaying {
     /// The relays of the endpoint of `key` from `declared`, every one held in the registry, or the first
-    /// another endpoint of `key` holds (FR-012).
-    pub(super) fn new(key: PublicKey, declared: Relays) -> Result<Relaying, crate::relay::Error> {
+    /// another endpoint of `key` holds (FR-012); what befalls them goes to `events`.
+    pub(super) fn new(key: PublicKey, declared: Relays, events: broadcast::Sender<Event>) -> Result<Relaying, crate::relay::Error> {
         let known = Known::new(declared);
         let registration = Registration::new(key, &known.all())?;
-        Ok(Relaying { key, known: RwLock::new(known), registration: Mutex::new(Some(registration)), holds: Mutex::new(BTreeMap::new()) })
+        Ok(Relaying { key, known: RwLock::new(known), registration: Mutex::new(Some(registration)), holds: Mutex::new(BTreeMap::new()), events })
     }
 
     /// The endpoint closed: every relay given back to the registry at once — iroh may hold this state a
@@ -187,31 +194,42 @@ pub(super) struct Announcing<S: Store> {
     pub(super) events: broadcast::Sender<Event>,
 }
 
-/// Why member `member` announces no relay this node takes, or `None` when it announces one: no URL, a
-/// chain that does not grant `relay`, the node itself.
-fn unannounced<S: Store>(announcing: &Announcing<S>, member: &Member) -> Option<&'static str> {
-    if member.serves().is_none() {
-        return Some("its record names no relay server");
-    }
+/// Whether member `member` announces a relay this node may take: it names a URL, is not this node, and
+/// its chain grants it the role `relay` — refused, typed, when it names a URL without that role.
+fn announced<S: Store>(announcing: &Announcing<S>, member: &Member) -> Result<Option<RelayUrl>, crate::relay::Error> {
+    let Some(url) = member.serves().cloned() else {
+        return Ok(None);
+    };
     if member.key() == announcing.relaying.key {
-        return Some("it is this node");
+        return Ok(None);
     }
-    let chain = announcing.members.chain_of(&member.key())?;
-    match chain.links().first() {
-        Some(link) if link.roles().contains(Role::Relay) => None,
-        _ => Some("its chain does not grant it the role relay"),
-    }
+    let granted = announcing.members.chain_of(&member.key()).is_some_and(|chain| chain.links().first().is_some_and(|link| link.roles().contains(Role::Relay)));
+    if granted { Ok(Some(url)) } else { Err(crate::relay::Error::NotRelay { key: member.key(), url }) }
+}
+
+/// Publishes what became of the relay member `key` announces at `url`.
+fn tell<S: Store>(announcing: &Announcing<S>, key: PublicKey, url: RelayUrl, what: Announced) {
+    let _ = announcing.events.send(Event::Relay { key, url, announced: what });
 }
 
 /// Takes or leaves the relay of `member`, as its record and the policy say (FR-001), and moves iroh's
-/// map when the home candidates change.
+/// map when the home candidates change. A relay refused — by the policy, for a chain without the role,
+/// or held by another endpoint of this key — is told as refused when it was not taken, and as left when
+/// it was (FR-014).
 async fn consider<S: Store + 'static>(announcing: &Announcing<S>, verdicts: &tokio::sync::mpsc::UnboundedSender<PublicKey>, member: &Member) {
     let key = member.key();
-    if unannounced(announcing, member).is_some() {
-        leave(announcing, &key, None).await;
-        return;
-    }
-    let (Some(url), Some(chain)) = (member.serves().cloned(), announcing.members.chain_of(&key)) else {
+    let url = match announced(announcing, member) {
+        Ok(Some(url)) => url,
+        Ok(None) => {
+            leave(announcing, &key, None).await;
+            return;
+        }
+        Err(error) => {
+            refuse(announcing, error).await;
+            return;
+        }
+    };
+    let Some(chain) = announcing.members.chain_of(&key) else {
         return;
     };
     let candidate = Candidate::new(key, chain, announcing.network, Purpose::Relay, Side::Dialing, Path::Record);
@@ -224,33 +242,46 @@ async fn consider<S: Store + 'static>(announcing: &Announcing<S>, verdicts: &tok
     let hold = match announcing.policy.admit(&candidate, on) {
         Ok((_, hold)) => hold,
         Err(refused) => {
-            leave(announcing, &key, Some(refused.to_string())).await;
+            refuse(announcing, crate::relay::Error::Judged { key, url, refused }).await;
             return;
         }
     };
-    match announcing.relaying.announce(key, url, hold) {
+    match announcing.relaying.announce(key, url.clone(), hold) {
         Ok(None) => {}
         Ok(Some((before, after))) => {
             remap(announcing, &before, &after).await;
-            let _ = announcing.events.send(Event::Relay { key, taken: true, why: None });
+            tell(announcing, key, url, Announced::Taken);
         }
-        Err(refused) => {
-            let _ = announcing.events.send(Event::Relay { key, taken: false, why: Some(refused.to_string()) });
-        }
+        Err(error) => tell(announcing, key, url, Announced::Refused(error)),
     }
 }
 
-/// Leaves the relay of member `key`, when it was taken, for `why`.
-async fn leave<S: Store>(announcing: &Announcing<S>, key: &PublicKey, why: Option<String>) {
-    if let Some((url, before, after)) = announcing.relaying.withdraw(key) {
-        remap(announcing, &before, &after).await;
-        let why = why.unwrap_or_else(|| alloc::format!("its record no longer announces the relay at {url}"));
-        let _ = announcing.events.send(Event::Relay { key: *key, taken: false, why: Some(why) });
+/// A relay the node may not take, for `error`: left, when it was taken; told as refused otherwise.
+async fn refuse<S: Store>(announcing: &Announcing<S>, error: crate::relay::Error) {
+    let (key, url) = match &error {
+        crate::relay::Error::Judged { key, url, .. } | crate::relay::Error::NotRelay { key, url } => (*key, url.clone()),
+        _ => return,
+    };
+    if !leave(announcing, &key, Some(error.to_string())).await {
+        tell(announcing, key, url, Announced::Refused(error));
     }
+}
+
+/// Leaves the relay of member `key`, when it was taken, for `why`, and says whether it was.
+async fn leave<S: Store>(announcing: &Announcing<S>, key: &PublicKey, why: Option<String>) -> bool {
+    let Some((url, before, after)) = announcing.relaying.withdraw(key) else {
+        return false;
+    };
+    remap(announcing, &before, &after).await;
+    let why = why.unwrap_or_else(|| alloc::format!("its record no longer announces the relay at {url}"));
+    tell(announcing, *key, url, Announced::Left(why));
+    true
 }
 
 /// Follows the members' table and the policy's verdicts, each member's relay taken or left as they say;
-/// the endpoint stops it when it closes.
+/// the endpoint stops it when it closes. The verdicts' channel holds at most one key per verdict of a
+/// held relay's hold — one per relay taken, a bounded number (`MAX_MEMBERS`) —, so it needs no bound
+/// of its own, and a callback of the policy never waits on it.
 pub(super) async fn announce<S: Store + 'static>(announcing: Announcing<S>) {
     let (verdicts, mut revoked) = tokio::sync::mpsc::unbounded_channel();
     let mut watch = announcing.members.watch();
@@ -263,11 +294,16 @@ pub(super) async fn announce<S: Store + 'static>(announcing: Announcing<S>) {
                     }
                 }
                 Some(Change::Taken(member)) => consider(&announcing, &verdicts, &member).await,
-                Some(Change::Dropped { key, why }) => leave(&announcing, &key, Some(alloc::format!("its record left the table: {why:?}"))).await,
+                Some(Change::Dropped { key, why }) => {
+                    let Dropped::Revoked(refused) = why;
+                    leave(&announcing, &key, Some(alloc::format!("its record left the table: {refused}"))).await;
+                }
                 Some(_) => {}
                 None => return,
             },
-            Some(key) = revoked.recv() => leave(&announcing, &key, Some("the policy revoked it".into())).await,
+            Some(key) = revoked.recv() => {
+                leave(&announcing, &key, Some("the policy revoked it".into())).await;
+            }
         }
     }
 }

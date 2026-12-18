@@ -30,10 +30,13 @@ use crate::relay::Host;
 /// sequence of the algorithm `1.3.101.112` and a bit string of 33 bytes, the first of them 0.
 const ED25519_SPKI: [u8; 12] = [0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00];
 
-/// What the relays a node knows say a host's certificate must be.
+/// What the relays a node knows say a host's certificate must be, and who is told of a refusal.
 pub(crate) trait Pins: Send + Sync {
     /// The keys pinned at `host`, and whether a relay there is checked under the Web PKI.
     fn pinned(&self, host: &Host) -> Pinned;
+
+    /// The certificate of the relay at `host` was refused, for `why` (FR-014).
+    fn refused(&self, host: &Host, why: &'static str);
 }
 
 /// The host a TLS server name is: a DNS name in lowercase without its final dot, or an IP address.
@@ -78,23 +81,32 @@ pub(crate) fn verifier(pins: Arc<dyn Pins>, web_pki: Arc<dyn ServerCertVerifier>
 
 impl ServerCertVerifier for Relays {
     /// The certificate passes when its key is one pinned for the host, or when the Web PKI verifier
-    /// passes it for a host where a relay is declared under the Web PKI; it is refused otherwise.
+    /// passes it for a host where a relay is declared under the Web PKI; it is refused otherwise, and
+    /// the refusal told, with why.
     fn verify_server_cert(&self, end_entity: &CertificateDer<'_>, intermediates: &[CertificateDer<'_>], server_name: &ServerName<'_>, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, Error> {
         let Some(host) = host_of(server_name) else {
             return Err(Error::InvalidCertificate(CertificateError::NotValidForName));
         };
         let pinned = self.pins.pinned(&host);
         if !pinned.keys.is_empty() {
-            let parsed = ParsedCertificate::try_from(end_entity)?;
-            let spki = parsed.subject_public_key_info();
-            if pinned.keys.iter().any(|key| is_key(spki.as_ref(), key)) {
+            let parsed = ParsedCertificate::try_from(end_entity);
+            if parsed.as_ref().is_ok_and(|parsed| pinned.keys.iter().any(|key| is_key(parsed.subject_public_key_info().as_ref(), key))) {
                 return Ok(ServerCertVerified::assertion());
             }
         }
+        let refused = |why| {
+            self.pins.refused(&host, why);
+            Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure)
+        };
         if pinned.web_pki {
-            return self.web_pki.verify_server_cert(end_entity, intermediates, server_name, ocsp, now);
+            return self.web_pki.verify_server_cert(end_entity, intermediates, server_name, ocsp, now).inspect_err(|_| {
+                self.pins.refused(&host, if pinned.keys.is_empty() { "it is not valid under the Web PKI" } else { "its key is none of those declared there, and it is not valid under the Web PKI" });
+            });
         }
-        Err(Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure))
+        if pinned.keys.is_empty() {
+            return Err(refused("no relay is declared or announced there"));
+        }
+        Err(refused("its key is none of those declared there"))
     }
 
     /// A TLS 1.2 signature, under the certificate's own key.

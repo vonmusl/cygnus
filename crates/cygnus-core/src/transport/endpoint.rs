@@ -303,7 +303,7 @@ fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, 
 pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: bool) -> iroh::Endpoint {
     let random: SharedRandom = std::sync::Arc::new(crate::random::OsRandom);
     let tickets = if resumes { 256 } else { 0 };
-    let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone()).unwrap());
+    let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone(), broadcast::channel(1).0).unwrap());
     builder(options, credentials, &random, &relaying).unwrap().max_tls_tickets(tickets).bind().await.unwrap()
 }
 
@@ -446,7 +446,8 @@ impl<S: Store> Endpoint<S> {
                 .map_err(|error| Error::Bind { address, reason: format!("judging the records its store held failed: {error}") })?
         };
         let transport = transport(&options)?;
-        let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone())?);
+        let (events, _) = broadcast::channel(EVENTS);
+        let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone(), events.clone())?);
         let iroh = builder(&options, &credentials, &random, &relaying)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
         let mut tokens = ValidationTokenConfig::default();
         tokens.sent(0);
@@ -461,7 +462,6 @@ impl<S: Store> Endpoint<S> {
         });
         let judge = Arc::clone(&policy);
         let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, members: false };
-        let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));
         let serves = options.serves.clone();
         let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying) });
