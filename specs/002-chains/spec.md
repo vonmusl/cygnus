@@ -118,8 +118,7 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
   refused; the unprotected header is never read for a decision.
 - A signature over anything but the exact bytes this specification fixes — another type, another
   payload, another protected header — does not verify.
-- A key of small order, a key whose first 128 bits are all zero, or a signature that is not canonical,
-  does not verify.
+- A key of small order, or a signature that is not canonical, does not verify.
 - The same link encoded otherwise than in CBOR's deterministic encoding is refused, so a link has one
   form only.
 
@@ -127,7 +126,7 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, a key that is not a point Ed25519 accepts, or a key whose first 128 bits are all zero, which names no node (`specs/001-keys-and-identity`, FR-013), naming the length, the position or the reason.
+- **FR-001** `[pending]` — The system MUST read a public key from its 32 bytes or its text of 64 hexadecimal digits, upper or lower case; and refuse bytes or text of another length, a character that is not a hexadecimal digit, or a key that is not a point Ed25519 accepts or is of small order, naming the length, the position or the reason — and refuse no key for what an application might derive from it (constitution, Principle VII).
   - **Standard**: [RFC-8032] §5.1.3 (clause not verified)
   - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/identity/key.rs`
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/identity/key.rs`
@@ -213,7 +212,7 @@ tests, a chain that breaks it.
 | 1 | A key above the leaf, other than the authority, does not hold the role `issuer`, or more links follow it than its depth | FR-012 |
 | 2 | A link grants a role, a group or a depth beyond what its issuer may grant | FR-013 |
 | 3 | A protected header names an algorithm other than EdDSA, or a type other than `cygnus-link-v2` | FR-011 |
-| 4 | A signature does not verify strictly, or a key is of small order or names no node | FR-001, FR-002, FR-010 |
+| 4 | A signature does not verify strictly, or a key is of small order | FR-001, FR-002, FR-010 |
 | 5 | The leaf's subject is not the key the handshake proved | `specs/004-transport`, FR-004 |
 | 6 | A link holds a claim this specification does not name | FR-011 |
 | 7 | A key or link on the path is revoked | `specs/003-membership` |
