@@ -87,8 +87,11 @@ podman run --rm \
 # is killed with its container. NET_ADMIN reaches only the container's own
 # namespace, which has the loopback interface alone: the silence test
 # (crates/cygnus-core/tests/silence.rs) gives it a route over loopback, so that
-# a packet to any host is counted as sent.
-podman run --rm --network none --cap-add NET_ADMIN --timeout 1800 \
+# a packet to any host is counted as sent. /proc/sys is unmasked so that the
+# simulated networks (crates/cygnus-core/tests/simulated.rs), each router and
+# device a namespace inside a user namespace of their own, may set their own
+# forwarding and NAT timeouts; the container's own settings stay read-only to it.
+podman run --rm --network none --cap-add NET_ADMIN --security-opt unmask=/proc/sys --timeout 1800 \
 	--volume "$repo:/work" --workdir /work \
 	--volume "$cargo:/cargo" \
 	--volume "$target:/target" --env CARGO_TARGET_DIR=/target \
