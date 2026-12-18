@@ -26,8 +26,8 @@
 
 | Entity | Fields | Rules |
 |---|---|---|
-| `Table` | records by key, address → keys, subnet → keys, the bound, the prefix | holds at most `MAX_MEMBERS` (4 096), the node's own counted; a new key is refused at the bound; a newer record of a key held always replaces it |
-| `Entry` | the record, its address, its subnet | what the table keeps per key |
+| `Table` | records by key, address → keys, subnet → keys, the bound, the prefix, the node's own key | holds at most `MAX_MEMBERS` (4 096), the node's own counted and its place always kept; a new key is refused at the bound; a newer record of a key held always replaces it |
+| `Unput` | `NotNewer { held }` · `Full` | why a record is not put in |
 | `Found` | one key, or two keys that match | a lookup by address, by subnet or by key |
 
 ## Members (`members/mod.rs`, new, the live part)
@@ -38,7 +38,7 @@
 | `Member` | key, address, subnet, locators, order | what a lookup and a subscription show: no bytes, no signature (FR-013) |
 | `Taken` | `Kept` · `Same` · `Passed` | a record kept; the record already held; the own key's record brought back, the node signing past it (research R3) |
 | `Change` | `Whole { members, links }` · `Taken(Member)` · `Dropped { key, why }` · `Opened(key)` · `Ended(key)` · `Full { key, bound }` · `Unsigned(Error)` | the subscription: the whole table first, then each change |
-| `Dropped` | `Replaced` · `Revoked(Refused)` | why a record left the table |
+| `Dropped` | `Revoked(Refused)` | why a record left the table; one replaced by a newer record is told as `Taken` |
 | `Own` | a watch of the own record's bytes | what the replication offers (FR-001) |
 | `members::Error` | as research R14 | each names the operation and the key or address |
 

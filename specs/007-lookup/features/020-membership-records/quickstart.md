@@ -16,6 +16,9 @@ spawn(async move { while let Some(record) = own.changed().await { replication.of
 replication.on_arrival(|record| members.judge(record).is_ok());
 replication.on_kept(|record| { let _ = members.take(record); });
 
+// The replication's own connections: the members' protocol, served when `options.members` is on.
+let link = endpoint.dial_members(peer, &[]).await?;
+
 // Find a member from an address alone, then dial it by its key.
 let member = members.lookup(address)?;
 let connection = endpoint.dial(member.key(), &[]).await?;
@@ -43,6 +46,6 @@ signs past it.
 | Eight members on loopback through a replication made for the test; a lookup; a dial by key alone | `crates/cygnus-core/src/transport/tests.rs` | the key with no message; a direct connection | US1, US2, SC-002, SC-003 |
 | The members' protocol: off, on, its name given, a member refused for `control` | same | refused when off or not allowed; never mixed with the application's | FR-001, FR-002, US3 |
 | A dial with no locators: the table, a named peer, neither | same | connects; connects; fails naming the key | FR-010, 004 FR-025 |
-| `take` and a lookup over 1 000 runs on the Pi | `crates/cygnus-core/src/members/tests.rs` | under 1 ms each | SC-001, SC-002 |
+| `take` and a lookup over 1 000 runs on the Pi | `crates/cygnus-core/src/members/tests.rs` | a newer record and a lookup under 1 ms; the first record of a key and one of four links reported as measured (research R16) | SC-001, SC-002 |
 | The configuration: members, its name, found | `crates/cygnus-core/src/config/tests.rs` | read, refused where it stands | 005 FR-001 |
-| `mise run spec-status` | — | 005 FR-001 and 007 FR-011 left for the relays | |
+| `mise run spec-status` | — | 005 FR-001 and 007 FR-010, FR-011, FR-013 left for the relays | |

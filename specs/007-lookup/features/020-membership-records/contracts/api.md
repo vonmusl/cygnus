@@ -5,12 +5,11 @@
 ## Order (`order`)
 
 ```rust
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Order { /* epoch, count */ }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Order { pub epoch: u64, pub count: u64 }
 impl Order {
     pub const fn new(epoch: u64, count: u64) -> Order;
-    pub const fn epoch(self) -> u64;
-    pub const fn count(self) -> u64;
+    pub const fn after(self) -> Option<Order>;           // count + 1, else the next epoch, else none
 }                                                         // Display: "epoch.count"
 
 pub trait Ordering: Send {
@@ -50,7 +49,9 @@ impl Offered { pub async fn next(&mut self) -> Option<Vec<u8>>; }   // None once
 ```rust
 pub const MAX_MEMBERS: usize = 4096;
 pub const MAX_RECORD: usize = 65_536;
+pub const MAX_LOCATORS: usize = 16;
 pub const MEMBERS_VERSION: u16 = 1;
+pub use crate::record::Malformed;                         // what a record's bytes lack
 
 pub struct Member { /* … */ }
 impl Member {
@@ -62,7 +63,7 @@ impl Member {
 }
 
 pub enum Taken { Kept, Same, Passed }
-pub enum Dropped { Replaced, Revoked(Refused) }
+pub enum Dropped { Revoked(Refused) }                     // a replacement is told as `Change::Taken`
 pub enum Change {
     Whole { members: Vec<Member>, links: Vec<PublicKey> },
     Taken(Member),
@@ -73,24 +74,22 @@ pub enum Change {
     Unsigned(Error),
 }
 
-impl Members {
+impl Members {                                            // a clone is the same table
     pub fn take(&self, record: &[u8]) -> Result<Taken, Error>;      // FR-016, FR-017
     pub fn judge(&self, record: &[u8]) -> Result<(), Error>;        // FR-015: nothing kept
     pub fn own(&self) -> Own;                                       // FR-001, FR-011
     pub fn lookup(&self, address: Ipv6Addr) -> Result<Member, Error>;   // an address or one in a subnet
     pub fn get(&self, key: &PublicKey) -> Result<Member, Error>;
     pub fn watch(&self) -> Watch;                                   // FR-013
-    pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, transport::Error>;
-    pub async fn accept(&self) -> Option<Connection>;               // None when off or closed
 }
 pub struct Own { /* … */ }
-impl Own { pub fn now(&self) -> Vec<u8>; pub async fn changed(&mut self) -> Option<Vec<u8>>; }
+impl Own { pub fn now(&self) -> Option<Vec<u8>>; pub async fn changed(&mut self) -> Option<Vec<u8>>; }
 pub struct Watch { /* … */ }
 impl Watch { pub async fn next(&mut self) -> Option<Change>; }
 
-#[derive(Debug, thiserror::Error)]
-pub enum Error { /* research R14, each with its Operation */ }
-pub enum Operation { Take, Judge, Offer, LookUp }
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error { /* research R14: take and judge name their Operation, look up and offer their own */ }
+pub enum Operation { Take, Judge }
 ```
 
 ## Transport (`transport`)
@@ -102,6 +101,8 @@ impl Endpoint {
     pub fn members(&self) -> &Members;
     pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error>;
         // no locator given: the table's (when found.records) and the named peers'
+    pub async fn dial_members(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error>;
+    pub async fn accept_members(&self) -> Option<Connection>;       // None when off or closed
 }
 pub enum Error { /* …, */ Unserved }   // the members' protocol is off
 ```
@@ -112,6 +113,7 @@ pub enum Error { /* …, */ Unserved }   // the members' protocol is off
 pub struct Options { /* …, */ pub members: bool, pub members_alpn: Vec<u8>, pub found: Found }
 pub struct Found { pub records: bool, pub peers: Vec<Named> }
 pub struct Named { pub key: PublicKey, pub locators: Vec<SocketAddr> }
+pub const MAX_NAMED: usize = 4096;
 ```
 
 ```toml

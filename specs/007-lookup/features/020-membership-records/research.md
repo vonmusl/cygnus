@@ -153,8 +153,10 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
     configuration takes both protocols' ALPNs.
   - An accepted connection goes to the members' queue when its ALPN is the members' protocol, and to the
     application's otherwise. Both kinds share one ceiling of connections.
-  - `Members::dial` and `Members::accept` give the replication its connections; with the protocol off,
-    `dial` fails and `accept` gives `None`.
+  - `Endpoint::dial_members` and `Endpoint::accept_members` give the replication its connections; with
+    the protocol off, `dial_members` fails with `Error::Unserved` and `accept_members` gives `None`.
+    (Planned as `Members::dial` and `Members::accept`; built on the endpoint, so the table holds no
+    transport, and the endpoint gives the table with `Endpoint::members`.)
 - **Why**: FR-001, FR-002. The members' name may differ from `cygnus-members` for the same reason the
   application's may: the name is readable in the first packet of every connection (QUIC's Initial
   packets are protected by keys anyone can derive), and the maintainer wants nothing cygnus-specific
@@ -163,7 +165,7 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
 
 ## R10 — A dial by key alone
 
-- **Decision**: `Endpoint::dial(key, &[])` and `Members::dial(key, &[])` take the locators the table
+- **Decision**: `Endpoint::dial(key, &[])` and `Endpoint::dial_members(key, &[])` take the locators the table
   holds for the key, when the configuration uses the members' records, together with those the
   configuration names for it (the maintainer's answer Q2). With none, the dial fails at once, naming the
   key. Locators given by the dial are taken alone.
@@ -186,8 +188,9 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
 
 - **Decision**: `Members::watch()` gives the whole table first: every member, with its key, address,
   subnet, locators and order, and the open connections of the members' protocol, by their peer's key.
-  Then come the changes: a record taken, a record dropped and why, a connection opened or ended, a new
-  key refused at the bound (once per key), and a record that could not be signed. A bounded broadcast
+  Then come the changes: a record taken — a new member's, or a newer one replacing a member's record —,
+  a record dropped and why, a connection opened or ended, a new key refused at the bound (once per key),
+  and a record that could not be signed, with the error why. A bounded broadcast
   carries the changes. A subscriber that falls behind gets the whole table again, never a gap. No
   record's bytes or signature are shown (FR-013).
 
@@ -202,8 +205,8 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
 
 ## R14 — Errors
 
-- **Decision**: `members::Error` (thiserror), each variant naming the operation — take, judge, offer,
-  look up, dial — and the key or the address:
+- **Decision**: `members::Error` (thiserror), each variant naming the operation — take or judge
+  (`Operation`), look up and offer in their own words — and the key or the address:
   - over the size: the size and the limit;
   - not a record: the reader's fault;
   - another network;
@@ -214,10 +217,10 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
   - the table full: the bound;
   - nothing found;
   - two matches, naming both keys;
-  - no greater order;
-  - the members' protocol off.
+  - no greater order.
 
-  `record::Error` says what a record's bytes lack.
+  `record::Malformed` says what a record's bytes lack; the members' protocol off is the transport's
+  `Error::Unserved`.
 
 ## R15 — Configuration
 
@@ -237,3 +240,20 @@ Every decision of the plan that was not the maintainer's, with what was weighed.
   record is timed and reported too. The chain-v2 work measured a four-link validation at 1.22 ms here,
   so SC-001's 1 ms may not hold for the longest chain; if it does not, the result goes to the maintainer
   as it is, and the criterion is not loosened.
+- **Measured** (debug build, ed25519-dalek and sha2 compiled optimized; mean and fastest tenth of 1 000
+  runs, the fastest tenth judged, since the suite runs tests side by side):
+  - one Ed25519 check: 0.36 ms — the floor no build goes under;
+  - the first record of a key, two links: 1.88 ms at first — five checks, the chain checked by the table
+    and again by the policy —, then 1.33 ms mean, 1.25 ms fastest tenth — three checks, 1.06 ms of it;
+  - a newer record of a key held, the same chain: 0.82 ms mean, 0.69 ms fastest tenth — one check;
+  - the first record of four links: 3.41 ms at first, then 2.1 ms;
+  - a lookup: 5 µs.
+
+  SC-002 holds; SC-001 holds for a newer record, not for a first one on this host, whose three checks
+  alone pass the millisecond. Reported to the maintainer as it is.
+- **Two changes the measuring brought** (not in the plan above):
+  - a link remembers that its signature was checked, and what was found, in the parsed link and every
+    clone of it (`chain`): the bytes never change once read, so a chain checked by the table — or the
+    transport — is validated again by the policy at no cost;
+  - a newer record whose chain is the same links as the held record's takes the held chain, so its
+    links are not checked again (`record::Unverified::reusing`).

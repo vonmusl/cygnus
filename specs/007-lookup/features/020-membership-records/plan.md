@@ -1,6 +1,6 @@
 # Implementation Plan: Membership records
 
-**Branch**: `feature/020-membership-records` | **Specification**: [007-lookup](spec.md), with [003-membership](../003-membership/spec.md), [004-transport](../004-transport/spec.md) and [005-configuration](../005-configuration/spec.md)
+**Branch**: `feature/020-membership-records` | **Specification**: [007-lookup](../../spec.md), with [003-membership](../../../003-membership/spec.md), [004-transport](../../../004-transport/spec.md) and [005-configuration](../../../005-configuration/spec.md)
 
 **Input**: the open deviations 007 FR-001, FR-002, FR-009 to FR-020, 003 FR-011, 004 FR-025 and, in
 part, 005 FR-001 (design review D05, D06, D10, D21); the ordering the maintainer decided in the
