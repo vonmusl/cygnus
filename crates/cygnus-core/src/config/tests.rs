@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::*;
 use crate::chain::tests::{key, text};
+use crate::relay::{Check, Relay};
 use crate::tls::KeyExchange;
 
 /// The chain of the throwaway node `name` as a TOML literal string of its armour.
@@ -40,6 +41,7 @@ fn the_defaults_are_the_recommended_ones() {
     assert!(!options.members, "the members' protocol is off unless turned on");
     assert_eq!(options.members_alpn, b"cygnus-members");
     assert_eq!(options.found, Found { records: true, peers: Vec::new() });
+    assert_eq!((options.relays.clone(), options.serves.clone()), (Relays::default(), None), "no relay unless named (spec 013, FR-001)");
     assert!(options.validate().is_ok());
 }
 
@@ -65,8 +67,10 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
+    let relays = format!("\n[[relays.home]]\nurl = \"https://home.example\"\nkey = \"{}\"\n\n[[relays.home]]\nurl = \"https://stock.example:8443\"\nwebpki = true\n\n[[relays.dial]]\nurl = \"https://[2001:db8::9]\"\nwebpki = true\n", key("node-b"));
+    let found = format!("{found}{relays}");
     let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n{found}", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
@@ -86,12 +90,49 @@ fn the_toml_form_gives_the_same_configuration() {
         members: true,
         members_alpn: b"mine-members".to_vec(),
         found: Found { records: false, peers: vec![Named { key: key("node-c"), locators: vec!["192.0.2.7:7523".parse().unwrap(), "[2001:db8::7]:7523".parse().unwrap()] }] },
+        relays: Relays {
+            home: vec![Relay { url: url("https://home.example"), check: Check::Key(key("node-b")) }, Relay { url: url("https://stock.example:8443"), check: Check::WebPki }],
+            dial: Some(vec![Relay { url: url("https://[2001:db8::9]"), check: Check::WebPki }]),
+        },
+        serves: Some(url("https://serve.example")),
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.public_key(), crate::tls::tests::credentials("node-a").public_key());
     assert_eq!(config.whitelist.groups().len(), 1);
     assert_eq!(config.whitelist.groups()[0].name().as_str(), "staff");
     assert!(config.access.blacklist().contains(&key("node-b")));
+}
+
+/// A relay URL that must read.
+fn url(text: &str) -> RelayUrl {
+    RelayUrl::parse(text).expect("a relay URL")
+}
+
+/// FR-001, FR-002, FR-006 (spec 013, FR-002, FR-014): relays out of their bounds, twice in a list, with
+/// two checks, or with a URL that does not read are refused, naming the list and the relay; in TOML, a
+/// relay names exactly one of its key and the Web PKI.
+#[test]
+fn relays_out_of_bounds_are_refused() {
+    let relay = |text: &str| Relay { url: url(text), check: Check::WebPki };
+    let five = (1..=5).map(|n| relay(&format!("https://r{n}.example"))).collect();
+    match (Options { relays: Relays { home: five, dial: None }, ..Options::default() }).validate() {
+        Err(Error::Relay { source: crate::relay::Error::Declare { list: "relays.home", url, .. } }) => assert_eq!(url, "https://r5.example"),
+        other => panic!("{other:?}"),
+    }
+    #[cfg(feature = "toml")]
+    for (relays, said) in [
+        ("[[relays.home]]\nurl = \"https://a.example\"\n", "a relay names exactly one of key and webpki = true"),
+        (&format!("[[relays.dial]]\nurl = \"https://a.example\"\nwebpki = true\nkey = \"{}\"\n", key("node-b")) as &str, "a relay names exactly one of key and webpki = true"),
+        ("[[relays.home]]\nurl = \"http://a.example\"\nwebpki = true\n", "it is not an https URL"),
+        ("[[relays.home]]\nurl = \"https://a.example\"\nwebpki = true\n[[relays.home]]\nurl = \"https://A.example/\"\nwebpki = true\n", "it is in the list twice"),
+    ] {
+        match Config::from_toml(&toml_with("", relays)) {
+            Err(error) => assert!(error.to_string().contains(said), "{error}"),
+            Ok(_) => panic!("{relays}"),
+        }
+    }
+    #[cfg(feature = "toml")]
+    assert!(matches!(Config::from_toml(&toml_with("[endpoint]\nserves = \"https://a.example/path\"\n", "")), Err(Error::Relay { .. })));
 }
 
 /// FR-003, FR-004: a TOML text with only what has no default takes every recommended default.

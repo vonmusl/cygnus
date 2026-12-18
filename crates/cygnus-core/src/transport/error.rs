@@ -176,11 +176,14 @@ pub enum Error {
     Closed,
     /// A dial named a key and no locator, and neither the members' table nor the configuration holds
     /// one for it (spec 004, FR-025).
-    #[error("dialing {key} failed at once: no locator given for it, none in the members' table or the configuration")]
+    #[error("dialing {key} failed at once: no locator given for it, none in the members' table or the configuration, and no relay")]
     NoLocator {
         /// The key dialed.
         key: crate::identity::PublicKey,
     },
+    /// A relay could not be used: declared, held, or chosen (spec 013, FR-014).
+    #[error(transparent)]
+    Relay(#[from] crate::relay::Error),
     /// The members' protocol was asked for, and the endpoint does not serve it (spec 007, FR-001).
     #[error("the members' protocol is not served: the configuration leaves it off")]
     Unserved,

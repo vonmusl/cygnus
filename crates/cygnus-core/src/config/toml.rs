@@ -20,6 +20,7 @@
 //! network = "<64 hexadecimal digits>"   # the network's root key; by default the root the chain ends at
 //! members = false              # true serves the members' protocol (spec 007)
 //! members-alpn = "cygnus-members"
+//! serves = "https://relay.example.net"   # the relay server this node runs; none by default
 //!
 //! [endpoint.limits]
 //! message = 4194304
@@ -68,7 +69,18 @@
 //! [[found.peers]]
 //! key = "<64 hexadecimal digits of a peer's Ed25519 public key>"
 //! locators = ["192.0.2.7:7523", "[2001:db8::7]:7523"]
+//!
+//! [[relays.home]]              # where the node is found: at most 4, none by default
+//! url = "https://relay.example.net"
+//! key = "<64 hexadecimal digits of the relay's Ed25519 public key>"   # or: webpki = true
+//!
+//! [[relays.dial]]              # what it reaches others through: at most 16; left out, the home relays
+//! url = "https://relay.example.org"
+//! webpki = true                # a stock relay checked under the Web PKI, which applies no rule
 //! ```
+//!
+//! A node that runs a relay server names it under `[endpoint]`, as `serves = "https://…"`, and its
+//! record announces it (spec 013, FR-001).
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -77,6 +89,7 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use super::{Config, Error, Found, Named, Options, Window, PEERS_PATHS};
+use crate::relay::{self, Check, Relay, RelayUrl, Relays};
 use crate::access::{Access, Direction, Prefix as Network, Rule, Selector, Via};
 use crate::admission::GroupName;
 use crate::chain::{Chain, LinkId};
@@ -105,6 +118,32 @@ struct File {
     /// How a peer dialed by its key alone is found.
     #[serde(default)]
     found: FoundEntry,
+    /// The relays.
+    #[serde(default)]
+    relays: RelaysEntry,
+}
+
+/// `[relays]`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct RelaysEntry {
+    /// `[[relays.home]]`.
+    #[serde(default)]
+    home: Vec<RelayEntry>,
+    /// `[[relays.dial]]`; left out, the home relays.
+    dial: Option<Vec<RelayEntry>>,
+}
+
+/// `[[relays.home]]` or `[[relays.dial]]`: a relay's URL, and its key or the Web PKI.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RelayEntry {
+    /// Its URL.
+    url: String,
+    /// The key it proves, in hexadecimal.
+    key: Option<String>,
+    /// Whether it is checked under the Web PKI.
+    webpki: Option<bool>,
 }
 
 /// `[found]`.
@@ -151,6 +190,8 @@ struct Endpoint {
     members: Option<bool>,
     /// The members' protocol's name.
     members_alpn: Option<String>,
+    /// The relay server the node runs.
+    serves: Option<String>,
     /// `[endpoint.limits]`.
     #[serde(default)]
     limits: Limits,
@@ -322,8 +363,31 @@ fn found_of(entry: FoundEntry) -> Result<Found, Error> {
     Ok(Found { records: entry.records.unwrap_or(defaults.records), peers })
 }
 
-/// The options of `[endpoint]` and `[found]`, each left out taking its default.
-fn options(endpoint: Endpoint, found: FoundEntry) -> Result<Options, Error> {
+/// The URL `text`, read at `path`.
+fn url_at(text: &str) -> Result<RelayUrl, Error> {
+    RelayUrl::parse(text).map_err(|source| Error::Relay { source })
+}
+
+/// The relay of `entry`, read in the list `path`: its URL, and exactly one of its key and the Web PKI.
+fn relay_of(path: &'static str, entry: &RelayEntry) -> Result<Relay, Error> {
+    let url = url_at(&entry.url)?;
+    let check = match (&entry.key, entry.webpki) {
+        (Some(key), None | Some(false)) => Check::Key(key_at(path, key)?),
+        (None, Some(true)) => Check::WebPki,
+        _ => return Err(Error::Relay { source: relay::Error::Declare { list: path, url: url.to_string(), why: "a relay names exactly one of key and webpki = true" } }),
+    };
+    Ok(Relay { url, check })
+}
+
+/// What `[relays]` says, each relay read.
+fn relays_of(entry: RelaysEntry) -> Result<Relays, Error> {
+    let home = entry.home.iter().map(|relay| relay_of("relays.home", relay)).collect::<Result<Vec<_>, _>>()?;
+    let dial = entry.dial.map(|dial| dial.iter().map(|relay| relay_of("relays.dial", relay)).collect::<Result<Vec<_>, _>>()).transpose()?;
+    Ok(Relays { home, dial })
+}
+
+/// The options of `[endpoint]`, `[found]` and `[relays]`, each left out taking its default.
+fn options(endpoint: Endpoint, found: FoundEntry, relays: RelaysEntry) -> Result<Options, Error> {
     let defaults = Options::default();
     let listen = match endpoint.listen {
         Some(text) => text.parse::<SocketAddr>().map_err(|_| invalid("endpoint.listen", text, "an IP address and a port, such as [::]:7523"))?,
@@ -352,6 +416,8 @@ fn options(endpoint: Endpoint, found: FoundEntry) -> Result<Options, Error> {
         members: endpoint.members.unwrap_or(defaults.members),
         members_alpn: endpoint.members_alpn.map_or(defaults.members_alpn, String::into_bytes),
         found: found_of(found)?,
+        relays: relays_of(relays)?,
+        serves: endpoint.serves.as_deref().map(url_at).transpose()?,
     };
     options.validate()?;
     Ok(options)
@@ -392,7 +458,7 @@ impl Config {
             line: error.span().map_or(0, |span| line_of(text, span.start)),
             reason: error.message().to_string(),
         })?;
-        let options = options(file.endpoint, file.found)?;
+        let options = options(file.endpoint, file.found, file.relays)?;
         let key_text = Zeroizing::new(file.identity.key);
         let key = IdentityKey::from_pkcs8_pem(&key_text).map_err(|_| invalid("identity.key", "(not shown)", "a PKCS #8 Ed25519 private key in PEM"))?;
         let chain = chain_of(file.identity.chain.as_deref())?;

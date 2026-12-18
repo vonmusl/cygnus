@@ -13,7 +13,13 @@
 //! `portmapper` feature and the option are both on.
 //!
 //! The endpoint keeps its network's members' table, and signs the node's own record in it at bind and
-//! again each time the transport's addresses change.
+//! again each time its place changes: the transport's addresses, or the home relay it is at.
+//!
+//! Relays (spec 013): the transport's relay map holds the home candidates, and iroh keeps the node at
+//! the nearest; every relay's certificate is checked by what the node knows of relays
+//! ([`crate::tls::relay`]); a dial by key alone goes through the relays its record names that this node
+//! may dial through, at once beside its locators; the relays the network announces are taken and left
+//! on a task of their own ([`super::relays`]).
 //!
 //! The endpoint accepts on a task of its own: each connection that arrives takes a place of the ceiling
 //! — or is refused before its handshake — and opens on a task of its own, within the opening time, so a
@@ -32,11 +38,13 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::admit::{self, Admission};
+use super::relays::{self, Announcing, Relaying};
 use super::{At, Connection, Ended, Error, Event, Events, Places, Side, EVENTS};
 use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
-use crate::members::{MemoryStore, Members, Store, MAX_MEMBERS, MEMBERS_VERSION};
+use crate::members::{MemoryStore, Members, Place, Store, MAX_MEMBERS, MEMBERS_VERSION};
+use crate::relay::{Listed, RelayInfo, RelayRef, RelayUrl};
 use crate::order::Ordering;
 use crate::random::SharedRandom;
 use crate::tls::{self, Credentials};
@@ -60,6 +68,19 @@ struct Shared<S: Store> {
     server: Arc<ServerConfig>,
     /// Where the events go.
     events: broadcast::Sender<Event>,
+    /// The relays.
+    relaying: Arc<Relaying>,
+}
+
+/// Where a dial goes: the locators, the relays to go through, and the relays the peer's record names.
+#[derive(Default)]
+struct Reach {
+    /// The IP addresses and ports.
+    locators: Vec<SocketAddr>,
+    /// The relays in common, this node's dial relays among those the record names.
+    relays: Vec<RelayUrl>,
+    /// The relays the record names.
+    named: Vec<RelayRef>,
 }
 
 impl<S: Store> Shared<S> {
@@ -68,8 +89,8 @@ impl<S: Store> Shared<S> {
     fn opened(self: &Arc<Self>, connection: &Connection) {
         let peer = connection.peer().clone();
         connection.live.link.judged.publish(self.events.clone(), peer.public_key());
-        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events()));
         let _ = self.events.send(Event::Opened { peer: peer.clone(), remote: connection.remote() });
+        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events(), self.events.clone()));
         let (shared, link) = (Arc::clone(self), Arc::clone(&connection.live.link));
         tokio::spawn(async move {
             let error = link.quic.closed().await;
@@ -82,7 +103,7 @@ impl<S: Store> Shared<S> {
     /// watch that tells it when it ends and the one that tells the policy every move of its path.
     fn linked(self: &Arc<Self>, connection: &Connection) {
         let key = connection.peer().public_key();
-        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events()));
+        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events(), self.events.clone()));
         self.members.linked(key, true);
         let (members, link) = (self.members.clone(), Arc::clone(&connection.live.link));
         tokio::spawn(async move {
@@ -91,17 +112,20 @@ impl<S: Store> Shared<S> {
         });
     }
 
-    /// The locators to dial `key` at when the dial gives none (FR-025): those the members' table holds
-    /// for it, when the configuration reads the table, then those the configuration names, each once.
-    fn found(&self, key: &PublicKey) -> Vec<SocketAddr> {
+    /// Where to dial `key` when the dial gives no locator (FR-025; spec 007, FR-010; spec 013, FR-002):
+    /// the locators the members' table holds for it, when the configuration reads the table, then those
+    /// the configuration names, each once; and the relays its record names that are this node's dial
+    /// relays.
+    fn found(&self, key: &PublicKey) -> Reach {
         let found = &self.options.found;
-        let mut locators = if found.records { self.members.locators_of(key) } else { Vec::new() };
+        let (mut locators, named) = if found.records { self.members.reach_of(key) } else { Default::default() };
         for locator in found.peers.iter().filter(|named| named.key == *key).flat_map(|named| named.locators.iter()) {
             if !locators.contains(locator) {
                 locators.push(*locator);
             }
         }
-        locators
+        let relays = self.relaying.dial_for(&named);
+        Reach { locators, relays, named }
     }
 
     /// Publishes that the opening of `at` failed with `error`, when it was a refusal either way.
@@ -153,7 +177,7 @@ async fn open_accepted<S: Store>(shared: Arc<Shared<S>>, at: At, incoming: iroh:
     };
     match result {
         Ok((opened, at, members)) => {
-            let connection = Connection::new(opened, at, options.message, options.opening, place);
+            let connection = Connection::new(opened, at, options.message, options.opening, place, Arc::clone(&shared.relaying));
             if members {
                 shared.linked(&connection);
                 let _ = queues.members.send(connection).await;
@@ -222,27 +246,34 @@ fn alpns(options: &Options) -> Vec<Vec<u8>> {
     alpns
 }
 
-/// How the transport's servers' certificates are checked (spec 004, FR-034): under the Web PKI's
-/// embedded roots, with every signature scheme the backend implements — whatever provider the
-/// transport hands in, cygnus's checking Ed25519 alone, for peers.
-fn servers() -> CaTlsConfig {
-    CaTlsConfig::custom_server_cert_verifier(Arc::new(|_| CaTlsConfig::default().server_cert_verifier(tls::web_pki_provider())))
+/// How the transport's servers' certificates are checked (spec 004, FR-034; spec 013, FR-001): by what
+/// `relaying` knows of the host — a pinned key, or the Web PKI's embedded roots with every signature
+/// scheme the backend implements, whatever provider the transport hands in, cygnus's checking Ed25519
+/// alone, for peers —, and a host no relay is known at refused.
+fn servers(relaying: &Arc<Relaying>) -> CaTlsConfig {
+    let relaying = Arc::clone(relaying);
+    CaTlsConfig::custom_server_cert_verifier(Arc::new(move |_| {
+        let web_pki = CaTlsConfig::default().server_cert_verifier(tls::web_pki_provider())?;
+        let pins: Arc<dyn tls::relay::Pins> = Arc::clone(&relaying) as Arc<dyn tls::relay::Pins>;
+        Ok(tls::relay::verifier(pins, web_pki, tls::web_pki_provider()))
+    }))
 }
 
-/// The transport's builder for `options`, proving `credentials` and drawing from `random`: cygnus's
-/// provider, offered to peers and to the transport's servers alike, the servers checked under the Web
-/// PKI, the ALPNs, no relay and no lookup — the empty preset —, the transport of `options`, no ticket
-/// kept — so no session resumed and no early data sent (spec 004, FR-006, AD-05) —, the bind
+/// The transport's builder for `options`, proving `credentials`, drawing from `random`, its relays
+/// `relaying`'s: cygnus's provider, offered to peers and to the transport's servers alike, the servers
+/// checked by what the node knows of relays, the ALPNs, no lookup — the empty preset —, a relay map of
+/// the home candidates alone, empty when there is none (spec 013, FR-001), the transport of `options`,
+/// no ticket kept — so no session resumed and no early data sent (spec 004, FR-006, AD-05) —, the bind
 /// addresses, and the port mapping only when `options` turns it on (FR-027, FR-035).
-fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom) -> Result<iroh::endpoint::Builder, Error> {
+fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, relaying: &Arc<Relaying>) -> Result<iroh::endpoint::Builder, Error> {
     let address = options.listen;
     let failed = |reason: String| Error::Bind { address, reason };
     let mut builder = iroh::Endpoint::builder(presets::Empty)
         .secret_key(SecretKey::from_bytes(&credentials.seed()))
         .crypto_provider(tls::provider(random, options.group, &options.peers))
-        .ca_tls_config(servers())
+        .ca_tls_config(servers(relaying))
         .alpns(alpns(options))
-        .relay_mode(RelayMode::Disabled)
+        .relay_mode(RelayMode::Custom(relays::map_of(&relaying.home())))
         .transport_config(transport(options)?)
         .max_tls_tickets(0)
         .clear_ip_transports();
@@ -261,22 +292,30 @@ fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom) 
 pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: bool) -> iroh::Endpoint {
     let random: SharedRandom = std::sync::Arc::new(crate::random::OsRandom);
     let tickets = if resumes { 256 } else { 0 };
-    builder(options, credentials, &random).unwrap().max_tls_tickets(tickets).bind().await.unwrap()
+    let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone()).unwrap());
+    builder(options, credentials, &random, &relaying).unwrap().max_tls_tickets(tickets).bind().await.unwrap()
 }
 
-/// Dials the node whose key is `key` at `locators` under `admission`'s protocol, its newest version
-/// first, and opens the connection: the handshake, which ends with no connection when the node there
-/// proves another key, then admission, all within the opening time; its messages are `message` bytes at
-/// most. With no locator it fails at once, before it takes a place or sends anything, and publishes
-/// nothing, since no peer was reached (FR-025). A refusal is published.
-async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, locators: &[SocketAddr], admission: &Admission, message: usize) -> Result<Connection, Error> {
-    if locators.is_empty() {
+/// Dials the node whose key is `key` at `reach` under `admission`'s protocol, its newest version first,
+/// and opens the connection: the handshake — over the relays at once beside the locators, the transport
+/// searching for a direct path the while (spec 013, FR-003) —, which ends with no connection when the
+/// node there proves another key, then admission, all within the opening time; its messages are
+/// `message` bytes at most. With no locator and no relay it fails at once, before it takes a place or
+/// sends anything, and publishes nothing, since no peer was reached (FR-025): naming the relays on both
+/// sides when the peer's record names some this node may not dial through. A refusal is published.
+async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, reach: &Reach, admission: &Admission, message: usize) -> Result<Connection, Error> {
+    let locators = &reach.locators;
+    if locators.is_empty() && reach.relays.is_empty() {
+        if !reach.named.is_empty() {
+            return Err(crate::relay::Error::Unreachable { key, peer: Listed(reach.named.clone()), dial: Listed(shared.relaying.dial()) }.into());
+        }
         return Err(Error::NoLocator { key });
     }
     let at = At { peer: Some(key), remote: locators.first().copied().map(plain), side: Side::Dialing };
     let place = shared.places.take().ok_or(Error::Full { at, limit: shared.options.connections })?;
     let id = EndpointId::from_bytes(&key.to_bytes()).map_err(|error| Error::Dial { at, reason: error.to_string() })?;
     let address = locators.iter().fold(EndpointAddr::new(id), |address, locator| address.with_ip_addr(*locator));
+    let address = reach.relays.iter().filter_map(relays::theirs).fold(address, EndpointAddr::with_relay_url);
     let alpns: Vec<Vec<u8>> = admission.versions.iter().map(|version| admit::alpn(&admission.alpn, *version)).collect();
     let options = ConnectOptions::new().with_additional_alpns(alpns[1..].to_vec());
     let opening = async {
@@ -292,7 +331,7 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
         Err(_) => Err(Error::Timeout { at, limit: shared.options.opening }),
     };
     match result {
-        Ok((opened, at)) => Ok(Connection::new(opened, at, message, shared.options.opening, place)),
+        Ok((opened, at)) => Ok(Connection::new(opened, at, message, shared.options.opening, place, Arc::clone(&shared.relaying))),
         Err(error) => {
             shared.refused(&error, at);
             Err(error)
@@ -300,13 +339,39 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
     }
 }
 
-/// Signs the node's record in `members` at the transport's addresses, now and each time they change,
-/// until the endpoint is gone (spec 007, FR-011): the table signs anew only when the locators differ
-/// from those its last record names.
-async fn locate<S: Store>(mut addresses: impl Watcher<Value = EndpointAddr>, members: Members<S>) {
+/// The node's place at the transport's address `address`: its IP addresses and ports, the home relay
+/// it is at as its record names it, and the relay server it runs, `serves`.
+fn place_of(address: &EndpointAddr, relaying: &Relaying, serves: &Option<RelayUrl>) -> Place {
+    let locators = address.ip_addrs().copied().collect();
+    let relays = address.relay_urls().filter_map(|url| relaying.reference(url)).collect();
+    Place { locators, relays, serves: serves.clone() }
+}
+
+/// What the task that follows the node's place needs.
+struct Locating<S: Store> {
+    /// The members' table the record is signed in.
+    members: Members<S>,
+    /// The relays.
+    relaying: Arc<Relaying>,
+    /// The relay server the node runs.
+    serves: Option<RelayUrl>,
+    /// Where the events go.
+    events: broadcast::Sender<Event>,
+}
+
+/// Signs the node's record in the members' table at its place, now and each time the transport's
+/// address changes, until the endpoint is gone (spec 007, FR-011): the table signs anew only when the
+/// place differs from the one its last record names. Each move to another home relay, or to none, is
+/// published (spec 013, FR-002).
+async fn locate<S: Store>(mut addresses: impl Watcher<Value = EndpointAddr>, locating: Locating<S>, mut home: Option<RelayInfo>) {
     loop {
-        let locators: Vec<SocketAddr> = addresses.get().ip_addrs().copied().collect();
-        members.locate(&locators);
+        let address = addresses.get();
+        locating.members.place(&place_of(&address, &locating.relaying, &locating.serves));
+        let now = address.relay_urls().next().and_then(|url| locating.relaying.info(url));
+        if now != home {
+            let _ = locating.events.send(Event::Home(now.clone()));
+            home = now;
+        }
         if addresses.updated().await.is_err() {
             return;
         }
@@ -326,8 +391,10 @@ pub struct Endpoint<S: Store = MemoryStore> {
     linking: AsyncMutex<mpsc::Receiver<Connection>>,
     /// The accepting task.
     accepting: JoinHandle<()>,
-    /// The task that signs the node's record anew when its addresses change.
+    /// The task that signs the node's record anew when its place changes.
     locating: JoinHandle<()>,
+    /// The task that takes and leaves the relays the network announces.
+    announcing: JoinHandle<()>,
 }
 
 impl<S: Store> std::fmt::Debug for Endpoint<S> {
@@ -368,7 +435,8 @@ impl<S: Store> Endpoint<S> {
                 .map_err(|error| Error::Bind { address, reason: format!("judging the records its store held failed: {error}") })?
         };
         let transport = transport(&options)?;
-        let iroh = builder(&options, &credentials, &random)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
+        let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone())?);
+        let iroh = builder(&options, &credentials, &random, &relaying)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
         let mut tokens = ValidationTokenConfig::default();
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(transport).set_validation_token_config(tokens).build());
@@ -380,16 +448,22 @@ impl<S: Store> Endpoint<S> {
             own: Arc::clone(&own),
             members: true,
         });
+        let judge = Arc::clone(&policy);
         let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, members: false };
         let (events, _) = broadcast::channel(EVENTS);
         let places = Arc::new(Places::new(options.connections));
-        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events });
+        let serves = options.serves.clone();
+        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying) });
         let (application, waiting) = mpsc::channel(WAITING);
         let (linked, linking) = mpsc::channel(WAITING);
         let accepting = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), Queues { application, members: linked }));
-        members.locate(&iroh.addr().ip_addrs().copied().collect::<Vec<_>>());
-        let locating = tokio::spawn(locate(iroh.watch_addr(), members));
-        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating })
+        let first = iroh.addr();
+        members.place(&place_of(&first, &relaying, &serves));
+        let home = first.relay_urls().next().and_then(|url| relaying.info(url));
+        let announced = Announcing { iroh: iroh.clone(), relaying: Arc::clone(&relaying), members: members.clone(), policy: judge, network, events: events.clone() };
+        let announcing = tokio::spawn(relays::announce(announced));
+        let locating = tokio::spawn(locate(iroh.watch_addr(), Locating { members, relaying, serves, events }, home));
+        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating, announcing })
     }
 
     /// The key of the node the endpoint proves.
@@ -406,6 +480,17 @@ impl<S: Store> Endpoint<S> {
     /// the host's interfaces, and the router's mapping when there is one.
     pub fn locators(&self) -> Vec<SocketAddr> {
         self.iroh.addr().ip_addrs().copied().collect()
+    }
+
+    /// The home relay the node is at now, when it is at one (spec 013, FR-002).
+    pub fn home(&self) -> Option<RelayInfo> {
+        self.iroh.addr().relay_urls().next().and_then(|url| self.shared.relaying.info(url))
+    }
+
+    /// Every relay the node may use now — its home candidates and its dial relays, declared and
+    /// announced —, each marked with whether it applies the network's rules (spec 013, FR-011).
+    pub fn relays(&self) -> Vec<RelayInfo> {
+        self.shared.relaying.all()
     }
 
     /// A subscription to the endpoint's events, from now on.
@@ -426,7 +511,7 @@ impl<S: Store> Endpoint<S> {
     /// all within the opening time.
     pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
         let shared = &self.shared;
-        let found = if locators.is_empty() { shared.found(&key) } else { locators.to_vec() };
+        let found = if locators.is_empty() { shared.found(&key) } else { Reach { locators: locators.to_vec(), ..Reach::default() } };
         let connection = dial_with(&self.iroh, shared, key, &found, &shared.admission, shared.options.message).await?;
         shared.opened(&connection);
         Ok(connection)
@@ -438,7 +523,7 @@ impl<S: Store> Endpoint<S> {
     pub async fn dial_members(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
         let shared = &self.shared;
         let served = shared.served.as_ref().ok_or(Error::Unserved)?;
-        let found = if locators.is_empty() { shared.found(&key) } else { locators.to_vec() };
+        let found = if locators.is_empty() { shared.found(&key) } else { Reach { locators: locators.to_vec(), ..Reach::default() } };
         let connection = dial_with(&self.iroh, shared, key, &found, served, shared.options.message).await?;
         shared.linked(&connection);
         Ok(connection)
@@ -462,6 +547,7 @@ impl<S: Store> Endpoint<S> {
     pub async fn close(&self) {
         self.accepting.abort();
         self.locating.abort();
+        self.announcing.abort();
         self.iroh.close().await;
     }
 
@@ -478,6 +564,7 @@ impl<S: Store> Drop for Endpoint<S> {
     fn drop(&mut self) {
         self.accepting.abort();
         self.locating.abort();
+        self.announcing.abort();
         if !self.iroh.is_closed()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {

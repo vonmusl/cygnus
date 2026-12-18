@@ -18,7 +18,7 @@ fn at(text: &str) -> SocketAddr {
 /// The fields of `name`'s record in the network of `root`, at `order`, reached at `locators`.
 pub(crate) fn fields(name: &str, root: &str, order: Order, locators: &[&str]) -> Fields {
     let chain = if name == root { Chain::empty() } else { chain(name) };
-    Fields { network: key(root), order, locators: locators.iter().map(|text| at(text)).collect(), chain }
+    Fields { network: key(root), order, locators: locators.iter().map(|text| at(text)).collect(), relays: Vec::new(), serves: None, chain }
 }
 
 /// The record `name` signs of `fields`.
@@ -98,7 +98,7 @@ fn a_record_out_of_its_form_is_refused() {
         Malformed::Claim { claim: named, .. } => assert_eq!(named, claim),
         other => panic!("{claim}: {other:?}"),
     };
-    claim("cy-relays", refused("node-a", claims(|claims| claims.push((cbor::text("cy-relays"), cbor::array(&[]))))));
+    claim("cy-distances", refused("node-a", claims(|claims| claims.push((cbor::text("cy-distances"), cbor::array(&[]))))));
     for missing in [NETWORK, KEY, ORDER, CHAIN] {
         claim(missing, refused("node-a", claims(|claims| without(claims, missing))));
     }
@@ -126,4 +126,53 @@ fn a_record_out_of_its_form_is_refused() {
     assert!(matches!(refused("node-a", claims(|claims| with(claims, CHAIN, cbor::bytes(&[0x81, 0x00])))), Malformed::Chain { .. }));
     let forged = cose::sign(&TYPE, claims(|_| {}), &identity("node-b"));
     assert!(Unverified::read(&forged).unwrap().verified().is_none(), "signed by another key");
+}
+
+/// A relay URL that must read.
+fn relay_url(text: &str) -> RelayUrl {
+    RelayUrl::parse(text).expect("a relay URL")
+}
+
+/// FR-011, spec 013 FR-001, FR-002: the home relays — by key, or by URL under the Web PKI — and the
+/// relay server a member runs are written and read back, each URL in its canonical form; a record with
+/// neither leaves both claims out.
+#[test]
+fn a_record_names_its_relays() {
+    let mut with_relays = fields("node-a", "root", Order::new(1, 1), &["192.0.2.7:7523"]);
+    with_relays.relays = alloc::vec![RelayRef::Key(key("node-b")), RelayRef::Url(relay_url("https://Relay.Example.:443/"))];
+    with_relays.serves = Some(relay_url("https://serve.example:3340"));
+    let record = Unverified::read(&signed("node-a", &with_relays)).unwrap().verified().expect("verifies");
+    assert_eq!(record.relays(), [RelayRef::Key(key("node-b")), RelayRef::Url(relay_url("https://relay.example"))]);
+    assert_eq!(record.serves(), Some(&relay_url("https://serve.example:3340")));
+    assert_eq!(Record::signed(&with_relays, &identity("node-a")), record);
+    let bare = Unverified::read(&signed("node-a", &fields("node-a", "root", Order::new(1, 1), &[]))).unwrap();
+    assert!(bare.record().relays().is_empty() && bare.record().serves().is_none());
+}
+
+/// FR-012: the relays' claims out of their form are refused, saying why: empty, more than four, a key
+/// not 32 bytes or refused, a URL not canonical or unreadable, one relay twice, another type.
+#[test]
+fn relays_out_of_their_form_are_refused() {
+    let five: Vec<Vec<u8>> = (1..=5).map(|n| cbor::text(&format!("https://r{n}.example"))).collect();
+    let zero = cbor::bytes(&[0; 32]);
+    for (value, why) in [
+        (cbor::array(&[]), "it is empty, and no relay is left out"),
+        (cbor::array(&five), "it names more than 4 relays"),
+        (cbor::array(&[cbor::bytes(&[1; 31])]), "a relay's key is not 32 bytes"),
+        (cbor::array(&[cbor::text("https://Relay.example")]), "a relay's URL is not written in its canonical form"),
+        (cbor::array(&[cbor::text("http://relay.example")]), "a relay's URL cannot be read"),
+        (cbor::array(&[cbor::text("https://a.example"), cbor::text("https://a.example")]), "a relay is there twice"),
+        (cbor::array(&[cbor::unsigned(1)]), "a relay's URL is not a text"),
+        (cbor::text("https://a.example"), "it is not an array"),
+    ] {
+        assert_eq!(refused("node-a", claims(|claims| with(claims, RELAYS, value))), Malformed::Claim { claim: RELAYS.to_string(), reason: why });
+    }
+    assert!(matches!(refused("node-a", claims(|claims| with(claims, RELAYS, cbor::array(&[zero])))), Malformed::Claim { claim, .. } if claim == RELAYS));
+    for (value, why) in [
+        (cbor::text("https://serve.example:443"), "a relay's URL is not written in its canonical form"),
+        (cbor::text("https://serve.example/path"), "a relay's URL cannot be read"),
+        (cbor::bytes(b"https://serve.example"), "a relay's URL is not a text"),
+    ] {
+        assert_eq!(refused("node-a", claims(|claims| with(claims, SERVES, value))), Malformed::Claim { claim: SERVES.to_string(), reason: why });
+    }
 }

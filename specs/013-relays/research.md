@@ -52,7 +52,7 @@ Read in iroh 1.5.0 and iroh-relay 1.5.0 as released (the sources the lock pins).
     (`server::ParsedCertificate::subject_public_key_info`). It verifies a TLS 1.3 signature with the
     provider's algorithms (`crypto::verify_tls13_signature`), Ed25519 among them, for aws-lc-rs and
     ring alike.
-- **Decision**: `relay::verify` is the one verifier for every server of the transport.
+- **Decision**: `tls::relay` is the one verifier for every server of the transport.
   - **A relay pinned by its key** (declared with a key, or announced): the certificate's
     `SubjectPublicKeyInfo` must be the Ed25519 algorithm with exactly that key, and its signature over
     the handshake must verify.

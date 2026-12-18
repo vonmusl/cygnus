@@ -57,6 +57,7 @@ impl Direction {
     pub(crate) fn of(purpose: Purpose, side: Side) -> Direction {
         match (purpose, side) {
             (Purpose::Members, _) => Direction::Control,
+            (Purpose::Relay, _) => Direction::Relay,
             (Purpose::Application { .. }, Side::Accepting) => Direction::In,
             (Purpose::Application { .. }, Side::Dialing) => Direction::Out,
         }

@@ -34,7 +34,7 @@ Labels:
   (007 FR-011).
 - [ ] T008 [R] `config/mod.rs`, `config/toml.rs`: `Options::relays` and `Options::serves`, their
   validation, and `[[relays.home]]`, `[[relays.dial]]`, `[endpoint] serves` (005 FR-001).
-- [ ] T009 [R] `relay/verify.rs`: the rustls `ServerCertVerifier` over the known relays. A pinned key
+- [ ] T009 [R] `tls/relay.rs`: the rustls `ServerCertVerifier` over the known relays. A pinned key
   checks the certificate's key, and its handshake signature through the provider's algorithms; Web PKI
   delegates to rustls's verifier; any other host is refused (FR-001, 004 FR-034).
 - [ ] T010 [R] `relay/registry.rs`: the process-wide set of (key, relay) pairs (FR-012).
@@ -44,7 +44,7 @@ Labels:
 - [ ] T011 [R] `members/mod.rs`: the place (locators, home relay, serves), signed again when it
   changes. `Member::relays`, `Member::serves`; both in the subscription (007 FR-011, FR-013).
 - [ ] T012 [R] `transport/endpoint.rs`: the builder gets `RelayMode::Custom` with the home candidates
-  and `ca_tls_config` with `relay::verify`. The registry is checked at bind. The address watch places
+  and `ca_tls_config` with `tls::relay`. The registry is checked at bind. The address watch places
   the home relay. `Endpoint::home`, `Endpoint::relays`. `Event::Home` (FR-002).
 - [ ] T013 [R] `transport/`: a task follows the members' changes. An announced relay (role `relay`,
   `cy-serves`, `judge_relay`) is taken in and out of the known relays and iroh's map. `Event::Relay`

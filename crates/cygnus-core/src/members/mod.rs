@@ -20,9 +20,10 @@
 //!   when the policy revokes its key — a revocation, a link revoked, a rule taken away —, never for its
 //!   age. A member that stops keeps its record.
 //! - **The node's own record** (FR-011, FR-020): signed with the identity key, ordered by the ordering
-//!   the application gave, again only when its locators change; offered through [`Members::own`]. When
-//!   the replication brings back a record of the node's own key, newer than its own and signed by its
-//!   key — a node that lost its epoch —, the node passes that order and signs anew at once.
+//!   the application gave, again only when its place changes — its locators, its home relay, the relay
+//!   server it runs —; offered through [`Members::own`]. When the replication brings back a record of
+//!   the node's own key, newer than its own and signed by its key — a node that lost its epoch —, the
+//!   node passes that order and signs anew at once.
 //! - **Bounded** (FR-012, FR-017): a record over 64 KiB is refused before it is read; at most 4 096
 //!   records, a new key refused above that and the application told once per key.
 //!
@@ -42,10 +43,11 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use tokio::sync::{broadcast, watch};
 
 use crate::admission::{self, Admission, Candidate, Hold, OnVerdict, Path, Purpose, Side, Verdict};
-use crate::chain::{self, MAX_CHAIN};
+use crate::chain::{self, Chain, MAX_CHAIN};
 use crate::identity::PublicKey;
 use crate::order::{Order, Ordering};
 use crate::record::{self, Fields, Record, Unverified};
+use crate::relay::{RelayRef, RelayUrl, MAX_HOME};
 use crate::tls::Credentials;
 
 pub use record::{Malformed, MAX_LOCATORS, MAX_RECORD};
@@ -186,6 +188,10 @@ pub struct Member {
     key: PublicKey,
     /// Where it is reached.
     locators: Vec<SocketAddr>,
+    /// The home relays it is found at.
+    relays: Vec<RelayRef>,
+    /// The relay server it runs, if any.
+    serves: Option<RelayUrl>,
     /// Its record's order.
     order: Order,
 }
@@ -193,7 +199,7 @@ pub struct Member {
 impl Member {
     /// The member of `record`.
     fn of(record: &Record) -> Member {
-        Member { key: record.key(), locators: record.locators().to_vec(), order: record.order() }
+        Member { key: record.key(), locators: record.locators().to_vec(), relays: record.relays().to_vec(), serves: record.serves().cloned(), order: record.order() }
     }
 
     /// Its key.
@@ -204,6 +210,16 @@ impl Member {
     /// Where its record says it is reached.
     pub fn locators(&self) -> &[SocketAddr] {
         &self.locators
+    }
+
+    /// The home relays its record says it is found at (spec 013, FR-002).
+    pub fn relays(&self) -> &[RelayRef] {
+        &self.relays
+    }
+
+    /// The relay server its record says it runs, if any (spec 013, FR-001).
+    pub fn serves(&self) -> Option<&RelayUrl> {
+        self.serves.as_ref()
     }
 
     /// Its record's order.
@@ -289,14 +305,40 @@ struct Kept {
 /// record is in the table (research R7).
 type Revoked = Arc<Mutex<Option<admission::Refused>>>;
 
+/// Where the node is, as its record says it (FR-011): the locators it is reached at, the home relays it
+/// is found at, and the relay server it runs, if any.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// The locators.
+    pub(crate) locators: Vec<SocketAddr>,
+    /// The home relays, at most [`MAX_HOME`].
+    pub(crate) relays: Vec<RelayRef>,
+    /// The relay server it runs.
+    pub(crate) serves: Option<RelayUrl>,
+}
+
+impl Place {
+    /// The place as a record writes it: the locators as [`record::written`] gives them, the relays each
+    /// once, the first [`MAX_HOME`]. The same place in any order of its locators makes the same record.
+    fn written(&self) -> Place {
+        let mut relays: Vec<RelayRef> = Vec::new();
+        for relay in &self.relays {
+            if relays.len() < MAX_HOME && !relays.contains(relay) {
+                relays.push(relay.clone());
+            }
+        }
+        Place { locators: record::written(&self.locators), relays, serves: self.serves.clone() }
+    }
+}
+
 /// The node's own record, as it was last signed.
 struct Signed {
     /// The order it was signed under, `None` before the first.
     order: Option<Order>,
     /// Its bytes.
     bytes: Option<Arc<[u8]>>,
-    /// The locators it names, as written.
-    locators: Vec<SocketAddr>,
+    /// The place it names, as written.
+    place: Place,
 }
 
 /// The table's state, behind one lock.
@@ -391,28 +433,29 @@ impl<S: Store> Shared<S> {
         state.store.get(key).filter(|held| held.order() == order)
     }
 
-    /// Signs the node's record with `locators` under the next order `state`'s ordering gives, puts it in
-    /// the store as the node's own, and offers it: the changes to publish.
-    fn sign(&self, state: &mut State<S>, locators: Vec<SocketAddr>) -> Vec<Change> {
+    /// Signs the node's record at `place`, as written, under the next order `state`'s ordering gives,
+    /// puts it in the store as the node's own, and offers it: the changes to publish.
+    fn sign(&self, state: &mut State<S>, place: Place) -> Vec<Change> {
         let Some(order) = state.ordering.next() else {
             return vec![Change::Unsigned(Error::Exhausted { last: state.own.order.unwrap_or_default() })];
         };
-        let fields = Fields { network: self.network, order, locators, chain: self.credentials.chain().clone() };
+        let (locators, relays, serves) = (place.locators.clone(), place.relays.clone(), place.serves.clone());
+        let fields = Fields { network: self.network, order, locators, relays, serves, chain: self.credentials.chain().clone() };
         let record = Record::signed(&fields, self.credentials.key());
         let bytes: Arc<[u8]> = record.to_bytes().into();
         let member = Member::of(&record);
         state.store.keep(record);
-        state.own = Signed { order: Some(order), bytes: Some(Arc::clone(&bytes)), locators: fields.locators };
+        state.own = Signed { order: Some(order), bytes: Some(Arc::clone(&bytes)), place };
         self.offered.send_replace(Some(bytes));
         vec![Change::Taken(member)]
     }
 
-    /// The node's record signed anew when `locators`, as a record writes them, are not those of the last
-    /// one — or when there is none yet (FR-011).
-    fn locate(&self, locators: &[SocketAddr]) {
-        let written = record::written(locators);
+    /// The node's record signed anew when `place`, as a record writes it, is not the last one's — or when
+    /// there is none yet (FR-011).
+    fn place(&self, place: &Place) {
+        let written = place.written();
         self.change(|state| {
-            if state.own.bytes.is_some() && state.own.locators == written {
+            if state.own.bytes.is_some() && state.own.place == written {
                 return ((), Vec::new(), Vec::new());
             }
             let changes = self.sign(state, written);
@@ -458,8 +501,8 @@ impl<S: Store> Shared<S> {
         }
         self.change(|state| {
             state.ordering.pass(order);
-            let locators = state.own.locators.clone();
-            let changes = self.sign(state, locators);
+            let place = state.own.place.clone();
+            let changes = self.sign(state, place);
             (Ok(Taken::Passed), Vec::new(), changes)
         })
     }
@@ -700,7 +743,7 @@ impl<S: Store> Members<S> {
             bound,
             kept: BTreeMap::new(),
             ordering,
-            own: Signed { order: None, bytes: None, locators: Vec::new() },
+            own: Signed { order: None, bytes: None, place: Place::default() },
             told: BTreeSet::new(),
             links: BTreeMap::new(),
             refused: Vec::new(),
@@ -712,16 +755,24 @@ impl<S: Store> Members<S> {
         Members(shared)
     }
 
-    /// The node's record signed anew when `locators` differ from those it names — the endpoint's way in,
-    /// on every change of its addresses (FR-011).
-    pub(crate) fn locate(&self, locators: &[SocketAddr]) {
-        self.0.locate(locators);
+    /// The node's record signed anew when `place` differs from the one it names — the endpoint's way in,
+    /// on every change of its addresses or its home relay (FR-011).
+    pub(crate) fn place(&self, place: &Place) {
+        self.0.place(place);
     }
 
-    /// The locators the table holds for `key`, none when it holds no record of it (FR-010).
-    pub(crate) fn locators_of(&self, key: &PublicKey) -> Vec<SocketAddr> {
+    /// The locators and the home relays the table holds for `key`, none when it holds no record of it
+    /// (FR-010).
+    pub(crate) fn reach_of(&self, key: &PublicKey) -> (Vec<SocketAddr>, Vec<RelayRef>) {
         let state = self.0.state();
-        self.0.followed(&state, key).map(|record| record.locators().to_vec()).unwrap_or_default()
+        self.0.followed(&state, key).map(|record| (record.locators().to_vec(), record.relays().to_vec())).unwrap_or_default()
+    }
+
+    /// The chain of the record the table holds for `key`, when it holds one: what a relay the member
+    /// announces is judged by (spec 013, FR-001).
+    pub(crate) fn chain_of(&self, key: &PublicKey) -> Option<Chain> {
+        let state = self.0.state();
+        self.0.followed(&state, key).map(|record| record.chain().clone())
     }
 
     /// A connection of the members' protocol opened with `key`, or ended when `open` is false: the

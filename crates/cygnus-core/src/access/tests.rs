@@ -442,6 +442,39 @@ fn seventeen_signers_are_one_too_many() {
     assert!(access.revoked().contains(&key("node-a")));
 }
 
+/// FR-015, US2 scenario 4: a list that revokes its own signer, the network's root, a key that issued
+/// on its signer's chain, or a link of that chain is refused whole before it is held, saying which and
+/// what it is there, and changes nothing; a list naming another signer's path is still taken.
+#[test]
+fn a_list_naming_its_own_path_is_refused() {
+    let access = policy(vec![rule(Direction::In, &["anyone".to_string()])]);
+    let path = chain("lists-3");
+    let anchor = path.links()[1].id();
+    let own = path.links()[0].id();
+    let cases: [(&[PublicKey], &[LinkId], Revocation, &str); 5] = [
+        (&[key("lists-3")], &[], Revocation::Key(key("lists-3")), "its own signer"),
+        (&[key("direct"), key("root")], &[], Revocation::Key(key("root")), "the network's root"),
+        (&[key("lists-anchor")], &[], Revocation::Key(key("lists-anchor")), "an issuer on its signer's chain"),
+        (&[], &[anchor], Revocation::Link(anchor), "a link of its signer's chain"),
+        (&[], &[own], Revocation::Link(own), "a link of its signer's chain"),
+    ];
+    for (keys, links, entry, what) in cases {
+        let bytes = signed("lists-3", claims(&key("root"), (1, 1), keys, links, &path));
+        match access.take_list(&bytes) {
+            Err(Error::ListOwnPath { signer, entry: named, what: said }) => {
+                assert_eq!((signer, named, said), (key("lists-3"), entry, what));
+            }
+            other => panic!("{entry}: {other:?}"),
+        }
+        assert!(matches!(access.judge_list(&bytes), Err(Error::ListOwnPath { .. })));
+        let refused = access.take_list(&bytes).expect_err("refused").to_string();
+        assert!(refused.contains(&entry.to_string()) && refused.contains(what), "{refused}");
+    }
+    assert!(access.lists().is_empty() && access.revoked().is_empty());
+    assert!(judged(&access, "direct", Direction::In).is_ok());
+    access.take_list(&list("revoke-lists-anchor")).expect("another signer's path is not its own");
+}
+
 /// FR-010: a list whose signer's path holds a key or link that another held list revokes is held and
 /// counts for nothing, whatever arrives after it; a signer the application revokes says nothing at all,
 /// so its lists revoke neither keys nor other signers.

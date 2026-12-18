@@ -5,8 +5,9 @@
 //! chain. It is a COSE_Sign1 message like a link (`crate::cose`), of its own type,
 //! `cygnus-revocations-v1`, so a signature for one never passes as the other. A list is read whole and
 //! strictly, bounded before any signature is checked; then its signature is verified under its chain's
-//! leaf, and the policy checks the rest: the network, the role, the signer not revoked, the order newer
-//! than the list that signer signed before.
+//! leaf, and the policy checks the rest: the network, the role, nothing on the signer's own path
+//! revoked — its own key, the root, an issuer of its chain, a link of it: a list cannot revoke what its
+//! authority comes from (spec 003, FR-015) —, the order newer than the list that signer signed before.
 //!
 //! cygnus keeps the newest list of each signer, at most [`MAX_SIGNERS`]: independent signers' orders
 //! cannot be compared, so each signer's list replaces only its own. The revocations in force are the
@@ -228,6 +229,29 @@ fn signer_of(chain: &Chain) -> PublicKey {
     chain.links()[0].subject()
 }
 
+/// The first entry of `list` on its own signer's path, and what it is there (spec 003, FR-015): the
+/// signer's key, the root of the network `network`, the key of an issuer on the signer's chain, or a
+/// link of that chain. Nothing a list's authority comes from can be revoked by that list: a key above a
+/// list key is revoked by a list of another signer, or by the application's blacklist.
+fn own_path(list: &RevocationList, signer: &PublicKey, network: &PublicKey) -> Option<(Revocation, &'static str)> {
+    let key = |key: &PublicKey| {
+        if key == signer {
+            Some("its own signer")
+        } else if key == network {
+            Some("the network's root")
+        } else if list.chain.links().iter().any(|link| link.issuer() == *key) {
+            Some("an issuer on its signer's chain")
+        } else {
+            None
+        }
+    };
+    let keys = list.keys.iter().find_map(|revoked| key(revoked).map(|what| (Revocation::Key(*revoked), what)));
+    keys.or_else(|| {
+        let ids = list.chain.links().iter().map(|link| link.id());
+        list.links.iter().find(|revoked| ids.clone().any(|id| id == **revoked)).map(|revoked| (Revocation::Link(*revoked), "a link of its signer's chain"))
+    })
+}
+
 impl RevocationList {
     /// The list of `bytes`, read whole and strictly, in this order: its bound; the envelope and its
     /// headers, exactly cygnus's; the claims, each known and in its bounds; every key one cygnus
@@ -320,7 +344,8 @@ impl Held {
     /// order the lists arrived in: a list whose signer's chain holds something the blacklist revokes says
     /// nothing at all; the entries of every other list are heard; and the lists that count are those
     /// whose signer's chain holds nothing the blacklist or a heard list revokes — so two signers that
-    /// revoke each other both count for nothing, and a signer that revokes its own chain retires.
+    /// revoke each other both count for nothing. A list never names its own signer's path: it is refused
+    /// before it is held ([`Held::place`]).
     pub(crate) fn in_force(&self, blacklist: &Blacklist) -> Blacklist {
         let unrevoked = |by: &Blacklist, list: &&RevocationList| revoked_in(by, &signer_of(&list.chain), &list.chain).is_none();
         let heard = Held::joined(blacklist, self.0.iter().filter(|list| unrevoked(blacklist, list)));
@@ -329,7 +354,8 @@ impl Held {
 
     /// Where `list` goes among the lists held for the network of root `network`: in place of its
     /// signer's held list, or beside the others (`None`). It is refused when it names another network,
-    /// when its signer is not granted `lists` by a chain to the root, when it is not newer than the list
+    /// when its signer is not granted `lists` by a chain to the root, when it revokes anything on its
+    /// own signer's path (FR-015, [`own_path`]), when it is not newer than the list
     /// its signer signed before, or when it would be a seventeenth signer's (FR-010). Whether its signer
     /// is revoked is not asked here but at every count ([`Held::in_force`]), so every node holding the
     /// same lists counts them alike.
@@ -344,6 +370,9 @@ impl Held {
                 return Err(Error::ListSigner { signer, why: "its link does not grant it the role lists".to_string() });
             }
             Ok(_) => {}
+        }
+        if let Some((entry, what)) = own_path(list, &signer, network) {
+            return Err(Error::ListOwnPath { signer, entry, what });
         }
         match self.0.iter().position(|held| signer_of(&held.chain) == signer) {
             Some(place) if list.order <= self.0[place].order => Err(Error::ListNotNewer { signer, held: self.0[place].order, given: list.order }),

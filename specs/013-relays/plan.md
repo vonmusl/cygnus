@@ -61,7 +61,9 @@ Answered by the maintainer on 2026-12-18.
     - the module's `Error`.
   - `known.rs` (pure) holds the known relays: those declared, and those announced and allowed. It
     answers which relays are home candidates, which are dial relays, and how a host is checked.
-  - `verify.rs` holds the rustls server-certificate check built over the known relays.
+  - The rustls server-certificate check over the known relays lives in `tls/relay.rs`, since rustls
+    is named in `tls/` alone (Principle IX, the wrapped-libraries contract). `relay/` reads its URLs
+    itself, strictly, so that iroh stays in `transport/`.
   - `registry.rs` holds the process-wide set of (key, relay) pairs, so that two endpoints with the
     same key never share a relay (FR-012).
 - `record/`: `cy-relays` (at most 4: a relay's key, or its URL for a relay checked under the Web
@@ -117,7 +119,7 @@ makes the keys and certificates with `openssl`, as it makes every key the tests 
 | III The strongest by default | pass, amended in 10.2.0 — a pinned relay is checked by its key alone; the Web PKI otherwise; the peers' key exchanges and suites, as FR-034 says |
 | VII The key is the name | pass — a relay is named by its key in the record; its URL only where it has no key |
 | VIII P2P first | pass — a relay only when no direct path is known, left when one opens; iroh's wire unchanged; no relay by default |
-| IX Opaque library | pass — `RelayUrl`, `Relay`, `RelayInfo` are `cygnus-core`'s; iroh's types stay inside `transport/` and `relay/verify.rs` |
+| IX Opaque library | pass — `RelayUrl`, `Relay`, `RelayInfo` are `cygnus-core`'s; iroh's types stay inside `transport/`, rustls's inside `tls/` |
 | XI Distrust of packages | pass — no package for `cygnus-core`; the stock relay server is test-only, on the maintainer's word (Q2), with a test ceiling of its own in the contract |
 | XIII Event-driven | pass — the home relay from iroh's watcher, announced relays from the members' changes, paths from iroh's path stream; nothing polls |
 | XV Ready for a microcontroller | pass — the known relays and the record are pure |
@@ -175,7 +177,8 @@ specs/013-relays/
 
 ```text
 crates/cygnus-core/Cargo.toml                                 # dev-dependency iroh-relay (server)
-crates/cygnus-core/src/relay/mod.rs, known.rs, verify.rs, registry.rs, tests.rs   # new
+crates/cygnus-core/src/relay/mod.rs, known.rs, registry.rs, tests.rs   # new
+crates/cygnus-core/src/tls/relay.rs                           # new: the relays' certificate check
 crates/cygnus-core/src/record/mod.rs, tests.rs                # cy-relays, cy-serves
 crates/cygnus-core/src/members/mod.rs, tests.rs               # the place, the member's relays
 crates/cygnus-core/src/transport/endpoint.rs, mod.rs, error.rs, tests.rs, relayed.rs (new tests)
@@ -188,8 +191,8 @@ docs/relays.md (new) docs/lookup.md docs/transport.md docs/config.md docs/access
 ```
 
 **Structure decision**: `relay/` is a module of its own, as `access/` and `members/` are. The pure
-part (`known.rs`) is kept apart from the two that touch rustls and the process (`verify.rs`,
-`registry.rs`), as `record/` is kept apart from `transport/`.
+part (`known.rs`, the URL) is kept apart from the process-wide registry, and the certificate check
+sits in `tls/` with the rest of rustls, as `record/` is kept apart from `transport/`.
 
 ## Complexity Tracking
 

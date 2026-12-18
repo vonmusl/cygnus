@@ -35,5 +35,6 @@ pub mod members;
 pub mod order;
 pub mod random;
 pub mod record;
+pub mod relay;
 pub mod tls;
 pub mod transport;
