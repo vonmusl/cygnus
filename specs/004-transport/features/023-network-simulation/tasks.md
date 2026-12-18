@@ -49,18 +49,21 @@ Labels:
 
 ## Phase 3: Specification and documents
 
-- [ ] T013 Mark `[implemented]`, with `tests/simulated.rs` as their **Test**: 003 FR-011, 004 FR-015,
+- [X] T013 Mark `[implemented]`, with `tests/simulated.rs` as their **Test**: 003 FR-011, 004 FR-015,
   013 FR-003; 004 FR-014 names it beside its own. The field checks the lab shows leave (003 CHK001,
   004 CHK001 and CHK003, 013 CHK001 and CHK002), and the two files left empty go with them.
-- [ ] T014 `AGENTS.md`: the simulated networks, and the narrower definition of `[field validation]`
+- [X] T014 `AGENTS.md`: the simulated networks, and the narrower definition of `[field validation]`
   (research R6). `docs/transport.md`, `docs/relays.md`, `docs/organization.md`, `README.md`: what the
   lab proves, the new files.
 
 ## Phase 4: Close
 
-- [ ] T015 `sh tests/native.sh test`, `clippy`, `mise run lint`, `sh specs/status.sh`, contracts, the
-  leak check. Measure the suite's time with the lab.
-- [ ] T016 `/speckit-converge`. Then move the plan's documents to `features/023-network-simulation/`.
+- [X] T015 `sh tests/native.sh test`, `clippy`, `mise run lint`, `sh specs/status.sh`, contracts, the
+  leak check. Measure the suite's time with the lab. Done: every suite passes in 245 s on the Pi,
+  builds included; the six scenarios take about 112 s of it, 62 s the idle minute of FR-015. Both
+  twins of the format check now take a harness-less test binary's `main` as a test, which
+  `simulated.rs` needed to be a requirement's **Test**; a fixture proves a `main` elsewhere is none.
+- [X] T016 `/speckit-converge`. Then move the plan's documents to `features/023-network-simulation/`.
 - [ ] T017 The PR. Then pause: tell the maintainer `cygnus-core` is ready for crates.io.
 
 ## Dependencies

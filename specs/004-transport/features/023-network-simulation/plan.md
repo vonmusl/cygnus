@@ -1,6 +1,6 @@
 # Implementation Plan: Simulated networks
 
-**Branch**: `feature/023-network-simulation` | **Specification**: [004-transport](spec.md), with [003-membership](../003-membership/spec.md) and [013-relays](../013-relays/spec.md)
+**Branch**: `feature/023-network-simulation` | **Specification**: [004-transport](../../spec.md), with [003-membership](../../../003-membership/spec.md) and [013-relays](../../../013-relays/spec.md)
 
 **Input**: the maintainer's word of 2026-12-18 — the move from a relay to a direct path (013 FR-003)
 can be shown by network simulation, as iroh's own team does with its lab, patchbay — and the field
@@ -136,7 +136,9 @@ crates/cygnus-core/tests/simulated.rs      # new: the lab's scenarios
 image/Containerfile                        # nftables, iproute2
 tests/native.sh                            # unmask=/proc/sys for the suites
 tests/contracts/cargo-deps.sh              # patchbay test-only; ceiling 434
-scripts/chain.sh                           # the lab relay's certificate
+tests/contracts/spec-format.sh             # a harness-less test binary's main holds a test
+tests/spec_format.rs                       # the same, in the Rust twin
+tests/fixtures/spec/                       # a test binary in good/; main-outside-tests/
 AGENTS.md docs/transport.md docs/relays.md docs/organization.md README.md
 ```
 
