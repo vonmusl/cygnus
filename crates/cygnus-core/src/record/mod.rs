@@ -1,14 +1,11 @@
 //! # A member's record (spec 007, FR-011, FR-012, the table *The record*).
 //!
 //! Every member signs a record about itself: the network it is in, its key, the order the ordering gave
-//! it, the locators it is reached at, and its chain to the network's root. It is a COSE_Sign1 message of
+//! it, the locators it is reached at, the home relay it is found at and the relay server it runs, if
+//! any (spec 013), and its chain to the network's root. It is a COSE_Sign1 message of
 //! the type `cygnus-record-v1` ([`crate::cose`]), its claims in CBOR's deterministic form, every claim
 //! known and written once, an empty list left out. Reading a record is strict and costs no signature:
 //! the signature is checked apart, once the order shows the record is worth it (research R5).
-//!
-//! The home relays and the distances to relays (`cy-relays`, `cy-distances`) come with the relays
-//! (spec 013); until then a record holds neither, and one that does is refused as naming a claim this
-//! node does not know.
 //!
 //! Pure: no lock, no I/O and no clock, on `core` and `alloc` (constitution, Principle XV).
 
@@ -24,6 +21,7 @@ use crate::cose::cbor::{self, Value};
 use crate::cose::{self, Kind, SIGNATURE};
 use crate::identity::{IdentityKey, PublicKey};
 use crate::order::Order;
+use crate::relay::{RelayRef, RelayUrl, MAX_HOME};
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -48,6 +46,12 @@ const ORDER: &str = "cy-order";
 
 /// The claim of the locators.
 const LOCATORS: &str = "cy-locators";
+
+/// The claim of the home relays.
+const RELAYS: &str = "cy-relays";
+
+/// The claim of the relay server the member runs.
+const SERVES: &str = "cy-serves";
 
 /// The claim of the member's chain.
 const CHAIN: &str = "cy-chain";
@@ -126,6 +130,10 @@ pub(crate) struct Fields {
     pub(crate) order: Order,
     /// The locators, at most [`MAX_LOCATORS`], each once, in their plain form.
     pub(crate) locators: Vec<SocketAddr>,
+    /// The home relays it is at, at most [`MAX_HOME`], each once.
+    pub(crate) relays: Vec<RelayRef>,
+    /// The relay server it runs, if any.
+    pub(crate) serves: Option<RelayUrl>,
     /// The node's chain to the root, the root's own key holding none.
     pub(crate) chain: Chain,
 }
@@ -144,18 +152,24 @@ pub struct Record {
     order: Order,
     /// Where the member is reached.
     locators: Vec<SocketAddr>,
+    /// The home relays it is at.
+    relays: Vec<RelayRef>,
+    /// The relay server it runs.
+    serves: Option<RelayUrl>,
     /// The member's chain to the root.
     chain: Chain,
 }
 
 impl fmt::Debug for Record {
-    /// The network, the key, the order and the locators.
+    /// The network, the key, the order, the locators, the relays and what it serves.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Record")
             .field("network", &self.network)
             .field("key", &self.key)
             .field("order", &self.order)
             .field("locators", &self.locators)
+            .field("relays", &self.relays)
+            .field("serves", &self.serves)
             .finish_non_exhaustive()
     }
 }
@@ -285,8 +299,65 @@ struct Claims<'a> {
     order: Order,
     /// The locators.
     locators: Vec<SocketAddr>,
+    /// The home relays.
+    relays: Vec<RelayRef>,
+    /// The relay server it runs.
+    serves: Option<RelayUrl>,
     /// The chain's bytes.
     chain: &'a [u8],
+}
+
+/// The relay URL of the text `value`, written in its canonical form ([`RelayUrl`]'s `Display`), so
+/// that one record has one encoding.
+fn url_of(value: &Value<'_>) -> Result<RelayUrl, &'static str> {
+    let Value::Text(text) = value else {
+        return Err("a relay's URL is not a text");
+    };
+    let url = RelayUrl::parse(text).map_err(|_| "a relay's URL cannot be read")?;
+    if url.to_string() != *text {
+        return Err("a relay's URL is not written in its canonical form");
+    }
+    Ok(url)
+}
+
+/// The home relays of `value`: an array, not empty — none is left out —, at most [`MAX_HOME`], each a
+/// relay's key (32 bytes) or its URL (a text), none twice.
+fn relays_of(value: &Value<'_>) -> Result<Vec<RelayRef>, &'static str> {
+    let Value::Array(items) = value else {
+        return Err("it is not an array");
+    };
+    if items.is_empty() {
+        return Err("it is empty, and no relay is left out");
+    }
+    if items.len() > MAX_HOME {
+        return Err("it names more than 4 relays");
+    }
+    let mut relays = Vec::with_capacity(items.len());
+    for item in items {
+        let relay = match item {
+            Value::Bytes(_) => {
+                let key = PublicKey::from_bytes(fixed::<KEY_LENGTH>(item, "a relay's key is not 32 bytes")?);
+                if let Some(reason) = key.refusal() {
+                    return Err(reason);
+                }
+                RelayRef::Key(key)
+            }
+            _ => RelayRef::Url(url_of(item)?),
+        };
+        if relays.contains(&relay) {
+            return Err("a relay is there twice");
+        }
+        relays.push(relay);
+    }
+    Ok(relays)
+}
+
+/// The CBOR of `relay`, as [`relays_of`] reads it.
+fn relay_value(relay: &RelayRef) -> Vec<u8> {
+    match relay {
+        RelayRef::Key(key) => cbor::bytes(&key.to_bytes()),
+        RelayRef::Url(url) => cbor::text(&url.to_string()),
+    }
 }
 
 /// The claims of the map `value`, each read by its row of the table *The record*, and any other claim
@@ -297,6 +368,7 @@ fn claims_of<'a>(value: &Value<'a>) -> Result<Claims<'a>, (String, &'static str)
         return Err(("set".to_string(), "the claims are not a map"));
     };
     let (mut network, mut key, mut order, mut chain, mut locators) = (None, None, None, None, Vec::new());
+    let (mut relays, mut serves) = (Vec::new(), None);
     for (name, value) in entries {
         let named = |reason| (match name {
             Value::Text(text) => (*text).to_string(),
@@ -307,6 +379,8 @@ fn claims_of<'a>(value: &Value<'a>) -> Result<Claims<'a>, (String, &'static str)
             Value::Text(KEY) => key = Some(PublicKey::from_bytes(fixed::<KEY_LENGTH>(value, "it is not 32 bytes").map_err(named)?)),
             Value::Text(ORDER) => order = Some(order_of(value).map_err(named)?),
             Value::Text(LOCATORS) => locators = locators_of(value).map_err(named)?,
+            Value::Text(RELAYS) => relays = relays_of(value).map_err(named)?,
+            Value::Text(SERVES) => serves = Some(url_of(value).map_err(named)?),
             Value::Text(CHAIN) => match value {
                 Value::Bytes(bytes) => chain = Some(*bytes),
                 _ => return Err(named("it is not a byte string")),
@@ -320,6 +394,8 @@ fn claims_of<'a>(value: &Value<'a>) -> Result<Claims<'a>, (String, &'static str)
         key: key.ok_or_else(|| missing(KEY))?,
         order: order.ok_or_else(|| missing(ORDER))?,
         locators,
+        relays,
+        serves,
         chain: chain.ok_or_else(|| missing(CHAIN))?,
     })
 }
@@ -356,8 +432,8 @@ impl Unverified {
             None if claims.key != claims.network => return Err(Malformed::Claim { claim: CHAIN.to_string(), reason: "it holds no link, and only the root itself has none" }),
             _ => {}
         }
-        let Claims { network, key, order, locators, .. } = claims;
-        let record = Record { bytes: bytes.to_vec(), network, key, order, locators, chain };
+        let Claims { network, key, order, locators, relays, serves, .. } = claims;
+        let record = Record { bytes: bytes.to_vec(), network, key, order, locators, relays, serves, chain };
         Ok(Unverified { record, signed: opened.signed(), signature })
     }
 
@@ -404,6 +480,13 @@ impl Record {
         if !locators.is_empty() {
             claims.push((cbor::text(LOCATORS), cbor::array(&locators)));
         }
+        if !fields.relays.is_empty() {
+            let relays: Vec<Vec<u8>> = fields.relays.iter().map(relay_value).collect();
+            claims.push((cbor::text(RELAYS), cbor::array(&relays)));
+        }
+        if let Some(url) = &fields.serves {
+            claims.push((cbor::text(SERVES), cbor::text(&url.to_string())));
+        }
         cose::sign(&TYPE, claims, key)
     }
 
@@ -411,7 +494,8 @@ impl Record {
     /// own record.
     pub(crate) fn signed(fields: &Fields, key: &IdentityKey) -> Record {
         let chain = fields.chain.clone();
-        Record { bytes: Record::sign(fields, key), network: fields.network, key: key.public_key(), order: fields.order, locators: written(&fields.locators), chain }
+        let (relays, serves) = (fields.relays.clone(), fields.serves.clone());
+        Record { bytes: Record::sign(fields, key), network: fields.network, key: key.public_key(), order: fields.order, locators: written(&fields.locators), relays, serves, chain }
     }
 
     /// Its bytes, as read.
@@ -437,6 +521,17 @@ impl Record {
     /// Where the member is reached.
     pub fn locators(&self) -> &[SocketAddr] {
         &self.locators
+    }
+
+    /// The home relays the member is found at: one on iroh as released (spec 013, FR-002).
+    pub fn relays(&self) -> &[RelayRef] {
+        &self.relays
+    }
+
+    /// The relay server the member runs, if any: where it serves, proving the key that signed the
+    /// record (spec 013, FR-001).
+    pub fn serves(&self) -> Option<&RelayUrl> {
+        self.serves.as_ref()
     }
 
     /// The member's chain to the root.

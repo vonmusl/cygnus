@@ -1,6 +1,7 @@
-//! Nothing leaves (spec 004, FR-035, FR-036, User Story 5): an endpoint given only its credentials and
-//! the recommended options contacts no host, publishes itself nowhere and announces nothing on the
-//! local network. The kernel counts every packet a process of the network namespace sends — to
+//! Nothing leaves (spec 004, FR-035, FR-036, User Story 5; spec 013, SC-004): an endpoint given only
+//! its credentials and the recommended options contacts no host, publishes itself nowhere and announces
+//! nothing on the local network. Its transport holds a relay map — empty, since no relay is declared and
+//! none announced —, and its policy one rule, which allows announced relays: neither sends anything. The kernel counts every packet a process of the network namespace sends — to
 //! loopback, to a multicast or broadcast group, or refused for want of a route —, so the test reads the
 //! namespace's counters before and after 30 s of the endpoint's life, and finds them unchanged. 30 s
 //! covers the endpoint's start and one turn of the transport's periodic report, which runs every 20 to
@@ -30,7 +31,7 @@ use std::time::Duration;
 use cygnus_core::chain::Chain;
 use cygnus_core::config::Options;
 use cygnus_core::identity::IdentityKey;
-use cygnus_core::access::Access;
+use cygnus_core::access::{Access, Direction, Rule};
 use cygnus_core::lists::Blacklist;
 use cygnus_core::order::Timeless;
 use cygnus_core::random::OsRandom;
@@ -121,8 +122,9 @@ fn interfaces() -> Vec<String> {
     text.lines().filter_map(|line| line.split_once(':')).map(|(name, _)| name.trim().to_string()).collect()
 }
 
-/// FR-025, FR-035, FR-036, User Story 4 scenario 2, User Story 5 scenario 1: an endpoint with only its
-/// credentials sends nothing for 30 s — no packet to any host, to the local network, to a group, or to
+/// FR-025, FR-035, FR-036, User Story 4 scenario 2, User Story 5 scenario 1, spec 013 SC-004: an
+/// endpoint with only its credentials, an empty relay map and a rule that allows relays sends nothing
+/// for 30 s — no packet to any host, to the local network, to a group, or to
 /// loopback —, not even for a dial with no locator, on counters that a datagram to any host moves.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_endpoint_with_only_its_credentials_sends_nothing() {
@@ -133,7 +135,8 @@ async fn an_endpoint_with_only_its_credentials_sends_nothing() {
     let key = IdentityKey::from_seed([7; 32]);
     let public = key.public_key();
     let credentials = Credentials::new(Chain::empty(), key).expect("an authority's credentials");
-    let access = Access::new(public, Vec::new(), Vec::new(), Blacklist::default());
+    let relays = Rule::new(Direction::Relay, vec!["anyone".parse().expect("a selector")], None, Vec::new()).expect("a rule");
+    let access = Access::new(public, Vec::new(), vec![relays], Blacklist::default());
     let before = sent();
     assert!(before.len() >= 10, "the kernel keeps too few of the counters: {before:?}");
     let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(access), Arc::new(OsRandom), Box::new(Timeless::new(0))).await.expect("binding the endpoint");

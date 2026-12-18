@@ -72,7 +72,7 @@ impl Store for Bytes {
 fn table_over<S: Store>(name: &str, root: &str, access: &Access, bound: usize, store: S) -> Members<S> {
     let credentials = crate::tls::tests::credentials(name);
     let members = Members::new(key(root), credentials, Arc::new(access.clone()), Box::new(Timeless::new(0)), bound, store);
-    members.locate(&[at(HOME)]);
+    members.place(&Place { locators: [at(HOME)].to_vec(), ..Place::default() });
     members
 }
 
@@ -255,7 +255,7 @@ fn four_thousand_and_ninety_six_and_one() {
     let sign = |n: u32, order: u64| {
         let mut seed = [7u8; 32];
         seed[..4].copy_from_slice(&n.to_be_bytes());
-        let fields = Fields { network: key("root"), order: Order::new(order, 0), locators: Vec::new(), chain: crate::chain::Chain::empty() };
+        let fields = Fields { network: key("root"), order: Order::new(order, 0), locators: Vec::new(), relays: Vec::new(), serves: None, chain: crate::chain::Chain::empty() };
         Record::signed(&fields, &IdentityKey::from_seed(seed))
     };
     let mut state = State {
@@ -263,7 +263,7 @@ fn four_thousand_and_ninety_six_and_one() {
         bound: MAX_MEMBERS,
         kept: BTreeMap::new(),
         ordering: Box::new(Timeless::new(0)),
-        own: Signed { order: None, bytes: None, locators: Vec::new() },
+        own: Signed { order: None, bytes: None, place: Place::default() },
         told: BTreeSet::new(),
         links: BTreeMap::new(),
         refused: Vec::new(),
@@ -384,7 +384,7 @@ async fn the_own_record_is_signed_past_one_brought_back() {
     let members = table("node-a", &policy(vec![control()], Blacklist::default()));
     let mut own = members.own();
     let first = own.now().expect("signed at once");
-    members.locate(&[at(HOME), at(HOME)]);
+    members.place(&Place { locators: [at(HOME), at(HOME)].to_vec(), ..Place::default() });
     assert_eq!(own.now(), Some(first.clone()), "the same locators sign nothing");
     assert_eq!(members.take(&first), Ok(Taken::Same));
     let lost = record("node-a", (5, 3), &["192.0.2.99:7523"]);
@@ -419,7 +419,7 @@ async fn the_subscription_gives_the_whole_then_changes() {
     let mut behind = members.watch();
     let _ = behind.next().await;
     for n in 0..300u16 {
-        members.locate(&[SocketAddr::new([192, 0, 2, 1].into(), 1000 + n)]);
+        members.place(&Place { locators: [SocketAddr::new([192, 0, 2, 1].into(), 1000 + n)].to_vec(), ..Place::default() });
     }
     let Some(Change::Whole { members: all, links }) = behind.next().await else { panic!("the whole table again") };
     assert_eq!((all.len(), links), (2, vec![key("node-a")]));
@@ -433,6 +433,28 @@ async fn the_subscription_gives_the_whole_then_changes() {
             other => panic!("{other:?}"),
         }
     }
+}
+
+/// FR-011, FR-013: the node's place names the home relay it is at and the relay server it runs; a
+/// change of either is signed anew, the same place is not; the subscription shows both.
+#[tokio::test]
+async fn the_place_names_relays_and_the_subscription_shows_them() {
+    let members = table("direct", &policy(vec![control()], Blacklist::default()));
+    let (relay, serves) = (crate::relay::RelayRef::Key(key("relay")), crate::relay::RelayUrl::parse("https://relay.example").unwrap());
+    let place = Place { locators: vec![at("192.0.2.1:7523")], relays: vec![relay.clone()], serves: Some(serves.clone()) };
+    let mut watch = members.watch();
+    assert!(matches!(watch.next().await, Some(Change::Whole { .. })));
+    members.place(&place);
+    let Some(Change::Taken(own)) = watch.next().await else { panic!("the own record signed anew") };
+    assert_eq!((own.relays(), own.serves()), (std::slice::from_ref(&relay), Some(&serves)));
+    let order = members.get(&key("direct")).unwrap().order();
+    members.place(&place);
+    assert_eq!(members.get(&key("direct")).unwrap().order(), order, "the same place is not signed again");
+    members.place(&Place { relays: Vec::new(), ..place.clone() });
+    let moved = members.get(&key("direct")).unwrap();
+    assert!(moved.relays().is_empty() && moved.order() > order, "a move off the relay is signed anew");
+    members.place(&Place { relays: Vec::new(), serves: None, ..place });
+    assert_eq!(members.get(&key("direct")).unwrap().serves(), None, "a server stopped is signed anew");
 }
 
 /// The times of `run` over `times` runs: the mean, and the slowest of the fastest tenth — what the host

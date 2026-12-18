@@ -153,6 +153,17 @@ pub enum Error {
         /// The node of the policy's root.
         ours: PublicKey,
     },
+    /// A list that revokes something on its own signer's path (spec 003, FR-015).
+    #[error("taking a revocation list failed: it revokes {entry}, {what}, and nothing a list's authority comes from can be revoked by that list — node {signer} signed it")]
+    ListOwnPath {
+        /// The list's signer.
+        signer: PublicKey,
+        /// The entry on its path.
+        entry: revocation::Revocation,
+        /// What the entry is there: its own signer, the network's root, an issuer on its signer's
+        /// chain, a link of its signer's chain.
+        what: &'static str,
+    },
     /// A signer the network's root does not grant `lists`.
     #[error("taking a revocation list failed: its signer, node {signer}, is not granted the role lists by a chain to the network's root: {why}")]
     ListSigner {

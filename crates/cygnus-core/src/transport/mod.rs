@@ -20,6 +20,9 @@
 mod admit;
 mod endpoint;
 mod error;
+#[cfg(test)]
+mod relayed;
+mod relays;
 mod stream;
 #[cfg(test)]
 mod tests;
@@ -42,6 +45,7 @@ pub use stream::{Receiver, Sender, Stream};
 use crate::admission::{GroupName, Hold, Path, Refused, Verdict};
 use crate::chain::Chain;
 use crate::identity::PublicKey;
+use crate::relay::RelayInfo;
 
 /// The code a connection is closed with when the application's handles are all gone without closing
 /// it: a normal end.
@@ -118,9 +122,55 @@ pub enum Ended {
     },
 }
 
-/// What happened on an endpoint (FR-021).
+/// The path a connection takes now (spec 013, FR-013): directly to the peer, at its IP address and
+/// port in their plain form, or through a relay.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// Directly, at this address.
+    Direct(SocketAddr),
+    /// Through this relay.
+    Relay(RelayInfo),
+}
+
+/// What became of a relay the network announces (spec 013, FR-001).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Announced {
+    /// Taken: listed, a dial relay and a home candidate.
+    Taken,
+    /// Not taken, and why: the policy's rules, a chain that does not grant the role `relay`, or another
+    /// endpoint of this key that holds it (FR-012).
+    Refused(crate::relay::Error),
+    /// Left after it was taken, and why: its record left the table or no longer announces it, or the
+    /// policy refused it.
+    Left(String),
+}
+
+/// What happened on an endpoint (FR-021). New kinds of events may come in a minor release.
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub enum Event {
+    /// The node is now found at this home relay, or at none (spec 013, FR-002).
+    Home(Option<RelayInfo>),
+    /// A connection's path is now this one: at its opening, and at every change (spec 013, FR-013).
+    Path {
+        /// The key of the peer it is with.
+        key: PublicKey,
+        /// The path.
+        route: Route,
+    },
+    /// A relay the node knows could not be used, and why: its certificate refused (spec 013, FR-001,
+    /// FR-014). iroh tries it again in its own time, and each refusal is told.
+    RelayRefused(crate::relay::Error),
+    /// What became of a relay the network announces (spec 013, FR-001, FR-014).
+    Relay {
+        /// The member that serves it.
+        key: PublicKey,
+        /// Where.
+        url: crate::relay::RelayUrl,
+        /// Taken, refused or left.
+        announced: Announced,
+    },
     /// A connection opened, to or from this peer.
     Opened {
         /// The peer.
@@ -386,6 +436,8 @@ struct Live {
     _place: Place,
     /// What the policy keeps while it follows the connection, told every move of its path.
     hold: Hold,
+    /// The endpoint's relays, which name a relayed path.
+    relaying: Arc<relays::Relaying>,
 }
 
 impl Drop for Live {
@@ -422,6 +474,17 @@ fn path_of(quic: &Quic) -> Path {
     }
 }
 
+/// The path `quic` uses now, as the application is shown it, when cygnus can place it: a relay named by
+/// `relaying`'s knowledge (spec 013, FR-013).
+fn route_of(quic: &Quic, relaying: &relays::Relaying) -> Option<Route> {
+    let selected = quic.paths().iter().find(|path| path.is_selected()).map(|path| path.remote_addr().clone());
+    match selected? {
+        TransportAddr::Ip(remote) => Some(Route::Direct(SocketAddr::new(remote.ip().to_canonical(), remote.port()))),
+        TransportAddr::Relay(url) => relaying.info(&url).map(Route::Relay),
+        _ => None,
+    }
+}
+
 /// The IP address and port of the path `quic` uses now, in its plain form, when that path is a direct
 /// one.
 fn selected(quic: &Quic) -> Option<SocketAddr> {
@@ -432,9 +495,21 @@ fn selected(quic: &Quic) -> Option<SocketAddr> {
 }
 
 /// Tells the policy's hold of the connection `live` every move of its path, from the transport's
-/// `events`, until the connection ends — which ends the events — or its handles are all gone. A
-/// change of the selected path is a move; so are missed events, after which the path is read anew.
-async fn follow(live: Weak<Live>, mut events: PathEventStream) {
+/// `events`, and publishes the path to `published` at the start and at every change (spec 013, FR-013),
+/// until the connection ends — which ends the events — or its handles are all gone. A change of the
+/// selected path is a move; so are missed events, after which the path is read anew.
+async fn follow(live: Weak<Live>, mut events: PathEventStream, published: broadcast::Sender<Event>) {
+    let route = |live: &Live| route_of(&live.link.quic, &live.relaying);
+    let mut last = {
+        let Some(live) = live.upgrade() else {
+            return;
+        };
+        let first = route(&live);
+        if let Some(route) = first.clone() {
+            let _ = published.send(Event::Path { key: live.peer.public_key(), route });
+        }
+        first
+    };
     while let Some(event) = events.next().await {
         if !matches!(event, PathEvent::Selected { .. } | PathEvent::Lagged { .. }) {
             continue;
@@ -443,14 +518,21 @@ async fn follow(live: Weak<Live>, mut events: PathEventStream) {
             return;
         };
         live.hold.moved(&path_of(&live.link.quic));
+        let now = route(&live);
+        if now != last {
+            if let Some(route) = now.clone() {
+                let _ = published.send(Event::Path { key: live.peer.public_key(), route });
+            }
+            last = now;
+        }
     }
 }
 
 impl Connection {
-    /// The connection `opened` as `at`, holding `place`.
-    fn new(opened: admit::Opened, at: At, message: usize, opening: Duration, place: Place) -> Connection {
+    /// The connection `opened` as `at`, holding `place`, its relayed paths named by `relaying`.
+    fn new(opened: admit::Opened, at: At, message: usize, opening: Duration, place: Place, relaying: Arc<relays::Relaying>) -> Connection {
         let link = Arc::new(Link { quic: opened.quic, at, closing: Mutex::new(None), judged: opened.judged });
-        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, hold: opened.hold };
+        let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, hold: opened.hold, relaying };
         Connection { live: Arc::new(live) }
     }
 
@@ -463,6 +545,12 @@ impl Connection {
     /// The peer the handshake proved.
     pub fn peer(&self) -> &Peer {
         &self.live.peer
+    }
+
+    /// The path the connection takes now — direct, or through which relay —, when cygnus can place it
+    /// (spec 013, FR-013).
+    pub fn route(&self) -> Option<Route> {
+        route_of(&self.live.link.quic, &self.live.relaying)
     }
 
     /// The IP address and port the other end speaks from now, in its plain form; `None` while no direct

@@ -22,6 +22,7 @@
 //! group number, the application's own — are made once each and kept for the life of the process.
 
 pub mod custom;
+pub(crate) mod relay;
 pub(crate) mod kx;
 
 use std::fmt;

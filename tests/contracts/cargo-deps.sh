@@ -16,7 +16,8 @@
 # is a dependency: every random byte comes from the randomness interface, whose
 # one shipped implementation is the operating system's generator (getrandom).
 # The locked packages have a ceiling, and the transport's crates a floor, the
-# releases reviewed.
+# releases reviewed. iroh's relay server is a test's alone: it never enters
+# cygnus-core's own dependencies, so no crate built on cygnus-core carries it.
 #
 # Before it reads the repository it proves itself on tests/fixtures/cargo-deps/:
 # good/ passes, and bad/ is refused on exactly the lines and rules bad.expect
@@ -39,7 +40,7 @@ core_dependencies="
 	sntrup761 curve25519-dalek ed25519-dalek zeroize subtle tokio
 	thiserror getrandom toml serde futures-util"
 core_build=""
-core_dev="tokio"
+core_dev="tokio iroh-relay"
 
 # The closed lists of crates/cygnus-vpn/Cargo.toml.
 vpn_dependencies="cygnus-core thiserror"
@@ -59,13 +60,19 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 382 since feature 021,
+# The locked packages: today's count is the ceiling, raised only on purpose. 429 since feature 022,
+# whose 47 more are the test-only relay server's (iroh-relay's feature `server`: clap, dashmap, rcgen,
+# x509-parser, tokio-rustls-acme and theirs); cygnus-core's own build keeps 382. 382 since feature 021,
 # whose one more package is the workspace's own cygnus-vpn. 381 since feature 017,
 # which took out the public table and its six crates (iroh-mainline-address-lookup, n0-mainline,
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=382
+ceiling=429
+
+# The features that bring iroh's relay server along, refused in cygnus-core's own dependencies:
+# iroh-relay's `server`, and iroh's `test-utils`, which turns it on.
+test_only="server test-utils"
 
 # The transport's floors: the releases reviewed.
 floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"
@@ -137,6 +144,21 @@ stale() {
 	done
 }
 
+# Every line of the manifest $1 outside its dev-dependencies that names iroh-relay, or turns on a
+# feature of $2, as <manifest>:<line>:test-only.
+test_only_offences() {
+	awk -v file="$1" -v features="$2" '
+		/^[[:space:]]*#/ { next }
+		/^[[:space:]]*\[/ { dev = ($0 ~ /dev-dependencies/); next }
+		dev { next }
+		/^[[:space:]]*iroh-relay[[:space:]]*=/ { print file ":" NR ":test-only"; next }
+		/features[[:space:]]*=/ {
+			n = split(features, list, " ")
+			for (k = 1; k <= n; k++) if (index($0, "\"" list[k] "\"") > 0) { print file ":" NR ":test-only"; next }
+		}
+	' "$repo/$1"
+}
+
 # The lock's packages under their floors, and the count against the ceiling.
 lock_offences() {
 	awk -v floors="$floors" -v ceiling="$ceiling" '
@@ -173,6 +195,9 @@ if [ -z "$found" ]; then check "every dependency of cygnus-core is on its closed
 manifest="crates/cygnus-vpn/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$vpn_dependencies" "$vpn_build" "$vpn_dev"; stale "$repo" "$manifest" "$vpn_dependencies $vpn_build $vpn_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-vpn is on its closed list, from crates.io or the workspace's own by path and version" ok; else check "every dependency of cygnus-vpn is on its closed list, from crates.io or the workspace's own by path and version" "$found"; fi
+
+found="$(test_only_offences crates/cygnus-core/Cargo.toml "$test_only" | tr '\n' ' ')"
+if [ -z "$found" ]; then check "iroh's relay server is cygnus-core's in its tests alone, never in its own dependencies" ok; else check "iroh's relay server is cygnus-core's in its tests alone, never in its own dependencies" "$found"; fi
 
 found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"
 if [ -z "$found" ]; then check "the workspace's manifest declares no dependency and patches nothing" ok; else check "the workspace's manifest declares no dependency and patches nothing" "$found"; fi

@@ -19,6 +19,7 @@ use crate::access::Access;
 use crate::identity::PublicKey;
 use crate::lists::Whitelist;
 use crate::members::MAX_LOCATORS;
+use crate::relay::{RelayUrl, Relays};
 use crate::tls::{CipherSuite, Credentials, Profile};
 
 /// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
@@ -96,6 +97,11 @@ pub struct Options {
     pub members_alpn: Vec<u8>,
     /// How the endpoint finds a peer dialed by its key alone (spec 004, FR-025).
     pub found: Found,
+    /// The relays it is found at and those it reaches others through (spec 013, FR-001, FR-002); none
+    /// by default: the node uses no relay but those its network announces and a rule allows.
+    pub relays: Relays,
+    /// The relay server the node runs, which its record announces (spec 013, FR-001); none by default.
+    pub serves: Option<RelayUrl>,
 }
 
 /// How the endpoint finds a peer dialed by its key alone, with no locator given (spec 004, FR-025;
@@ -148,6 +154,8 @@ impl Default for Options {
             members: false,
             members_alpn: b"cygnus-members".to_vec(),
             found: Found::default(),
+            relays: Relays::default(),
+            serves: None,
         }
     }
 }
@@ -179,6 +187,13 @@ pub enum Error {
         /// Why.
         #[source]
         source: crate::access::Error,
+    },
+    /// A relay of `[relays]` or `[endpoint] serves` that cannot be taken (spec 013).
+    #[error("validating the configuration failed: {source}")]
+    Relay {
+        /// Why.
+        #[source]
+        source: crate::relay::Error,
     },
     /// TOML text could not be read.
     #[error("reading the configuration failed at {path} (line {line}): {reason}")]
@@ -301,6 +316,7 @@ impl Options {
             return invalid("endpoint.members-alpn", String::from_utf8_lossy(&self.members_alpn).into_owned(), "a name apart from the application protocol's");
         }
         self.found_validate()?;
+        self.relays.validate().map_err(|source| Error::Relay { source })?;
         self.profile_validate(PEERS_PATHS, &self.peers)
     }
 }

@@ -242,3 +242,96 @@ fn debug_never_shows_the_key() {
     assert!(text.contains(&key("node-a").to_string()), "{text}");
     assert!(!text.contains("PRIVATE"));
 }
+
+/// The certificate of the throwaway relay `name` (`scripts/chain.sh cert`), as DER.
+pub(crate) fn relay_certificate(name: &str) -> rustls::pki_types::CertificateDer<'static> {
+    use rustls::pki_types::pem::PemObject;
+    rustls::pki_types::CertificateDer::from_pem_file(chains_dir().join(format!("{name}.crt.pem"))).expect("a certificate")
+}
+
+/// The TLS configuration a stock relay server of the tests serves the throwaway relay `name`'s
+/// certificate with: ring's provider, as iroh's relay server is built with, so that it has no ML-KEM
+/// and a peer agrees X25519 with it (spec 004, FR-034).
+pub(crate) fn relay_server_config(name: &str) -> rustls::ServerConfig {
+    use rustls::pki_types::pem::PemObject;
+    let key = rustls::pki_types::PrivateKeyDer::from_pem_file(chains_dir().join(format!("{name}.key.pem"))).expect("a key");
+    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("TLS 1.3")
+        .with_no_client_auth()
+        .with_single_cert(vec![relay_certificate(name)], key)
+        .expect("the relay's certificate and key")
+}
+
+/// What a relay check is told of the relays a node knows: fixed. It writes down every refusal.
+struct Fixed(crate::relay::known::Pinned, std::sync::Mutex<Vec<&'static str>>);
+
+impl relay::Pins for Fixed {
+    /// The same for every host.
+    fn pinned(&self, _: &crate::relay::Host) -> crate::relay::known::Pinned {
+        self.0.clone()
+    }
+
+    /// Written down.
+    fn refused(&self, _: &crate::relay::Host, why: &'static str) {
+        self.1.lock().unwrap().push(why);
+    }
+}
+
+/// A Web PKI verifier for the tests: it refuses every certificate, and says it was asked.
+#[derive(Debug)]
+struct Refusing(AtomicUsize);
+
+impl rustls::client::danger::ServerCertVerifier for Refusing {
+    /// Refused, counted.
+    fn verify_server_cert(&self, _: &rustls::pki_types::CertificateDer<'_>, _: &[rustls::pki_types::CertificateDer<'_>], _: &rustls::pki_types::ServerName<'_>, _: &[u8], _: rustls::pki_types::UnixTime) -> Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Err(rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer))
+    }
+
+    /// Never reached.
+    fn verify_tls12_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("not reached".into()))
+    }
+
+    /// Never reached.
+    fn verify_tls13_signature(&self, _: &[u8], _: &rustls::pki_types::CertificateDer<'_>, _: &rustls::DigitallySignedStruct) -> Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        Err(rustls::Error::General("not reached".into()))
+    }
+
+    /// None.
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        Vec::new()
+    }
+}
+
+/// Spec 013 FR-001, spec 004 FR-034: a relay's certificate passes when its key is one pinned for the
+/// host — whatever its name says —, fails when it is another key or no relay is known there, and goes
+/// to the Web PKI only where a relay is declared under it.
+#[test]
+fn a_relay_is_checked_by_its_key() {
+    use rustls::client::danger::ServerCertVerifier;
+    use rustls::pki_types::{ServerName, UnixTime};
+    let check = |keys: Vec<PublicKey>, web_pki: bool| {
+        let refusing = Arc::new(Refusing(AtomicUsize::new(0)));
+        let pins = Arc::new(Fixed(crate::relay::known::Pinned { keys, web_pki }, std::sync::Mutex::new(Vec::new())));
+        (relay::verifier(Arc::clone(&pins) as Arc<dyn relay::Pins>, Arc::clone(&refusing) as Arc<dyn ServerCertVerifier>, web_pki_provider()), refusing, pins)
+    };
+    let certificate = relay_certificate("relay");
+    let name = ServerName::try_from("elsewhere.example").expect("a name");
+    let verify = |verifier: &Arc<dyn ServerCertVerifier>| verifier.verify_server_cert(&certificate, &[], &name, &[], UnixTime::now());
+    let (pinned, asked, told) = check(vec![key("relay-b"), key("relay")], false);
+    assert!(verify(&pinned).is_ok(), "its key is pinned, and its name is not read");
+    assert!(told.1.lock().unwrap().is_empty());
+    let (other, _, told) = check(vec![key("relay-b")], false);
+    assert!(verify(&other).is_err(), "another key");
+    assert_eq!(*told.1.lock().unwrap(), ["its key is none of those declared there"]);
+    let (unknown, _, told) = check(Vec::new(), false);
+    assert!(verify(&unknown).is_err(), "no relay known at the host");
+    assert_eq!(*told.1.lock().unwrap(), ["no relay is declared or announced there"]);
+    let (stock, refused, told) = check(Vec::new(), true);
+    assert!(verify(&stock).is_err() && refused.0.load(Ordering::SeqCst) == 1, "the Web PKI decides where a relay is declared under it");
+    assert_eq!(*told.1.lock().unwrap(), ["it is not valid under the Web PKI"]);
+    assert_eq!(asked.0.load(Ordering::SeqCst), 0, "a pinned key never asks the Web PKI");
+    assert!(pinned.supported_verify_schemes().contains(&SignatureScheme::ED25519));
+}

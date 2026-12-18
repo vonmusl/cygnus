@@ -90,7 +90,8 @@ pub enum Path {
 
 /// What a connection is for: the application's protocol at a version, or the members' protocol, which
 /// carries a network's records and revocation lists (spec 007, FR-002) — so that one policy can treat
-/// each apart.
+/// each apart —; or no connection, but a relay the network announces, judged before the node uses it
+/// (spec 013, FR-001).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Purpose {
     /// The application's protocol, at the version agreed.
@@ -100,6 +101,9 @@ pub enum Purpose {
     },
     /// The members' protocol.
     Members,
+    /// A member that serves as a relay, judged before the node goes through it: on the path
+    /// [`Path::Record`], from its record.
+    Relay,
 }
 
 /// A peer to judge: the key its handshake proved, its chain — every link verified, the leaf that key, or
