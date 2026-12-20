@@ -16,8 +16,9 @@ ARG RUST=1.97.0
 
 # build-base: a C compiler and musl headers for build scripts and the native code of ring;
 # openssl: making throwaway roots in tests, as an operator makes real ones; rustup: Alpine's own
-# package of the Rust installer.
-RUN apk add --no-cache build-base ca-certificates git openssl pkgconf rustup
+# package of the Rust installer; nftables and iproute2: the NATs, firewalls and link conditions of the
+# simulated networks (crates/cygnus-core/tests/simulated.rs).
+RUN apk add --no-cache build-base ca-certificates git iproute2 nftables openssl pkgconf rustup
 
 # The pinned Rust, with clippy, installed by Alpine's rustup-init.
 ENV RUSTUP_HOME=/opt/rust/rustup \

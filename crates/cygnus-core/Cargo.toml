@@ -55,6 +55,15 @@ tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "tim
 # that depends on cygnus-core. Its feature `server` turns on `tls-ring`; the peers keep aws-lc-rs.
 iroh-relay = { version = "1.5.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 
+# The simulated networks of tests/simulated.rs: NAT routers, firewalls and links in Linux network
+# namespaces, the lab iroh's own team tests holepunching in. Test-only and Linux-only.
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+patchbay = { version = "0.8.0", default-features = false }
+
+[[test]]
+name = "simulated"
+harness = false
+
 [[test]]
 name = "spec_format"
 path = "../../tests/spec_format.rs"

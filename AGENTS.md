@@ -78,7 +78,7 @@ mise run agent-setup -- <agent>
 
 **Before every commit that touches code: `mise run test`, `mise run lint` and `mise run clippy`.**
 
-The native suites never run on the host: `tests/native.sh` runs them in the build image (`image/Containerfile`, built on first use), fetches the dependencies once into `.build/test/cargo`, and runs the suites with **no network**, with **throwaway keys and roots**, keeping the build output in `.build/test/target`. `.build/` is ignored by git. A test that times what a success criterion bounds is marked `#[ignore]` and runs alone, after the others, with nothing beside it: run in parallel, it would measure their load.
+The native suites never run on the host: `tests/native.sh` runs them in the build image (`image/Containerfile`, built on first use), fetches the dependencies once into `.build/test/cargo`, and runs the suites with **no network**, with **throwaway keys and roots**, keeping the build output in `.build/test/target`. `.build/` is ignored by git. What a real network decides — NATs, firewalls, a link that drops, an address that moves, a relay between two peers — runs in the **simulated networks** of `crates/cygnus-core/tests/simulated.rs`: routers, devices and links built by patchbay of Linux network namespaces inside the same container, which unmasks `/proc/sys` for them (`sh tests/native.sh test simulated` runs them alone). Only what no simulation in the suite models stays a field check. A test that times what a success criterion bounds is marked `#[ignore]` and runs alone, after the others, with nothing beside it: run in parallel, it would measure their load.
 
 ---
 
@@ -110,7 +110,7 @@ cygnus is built from the top down: the **philosophy** (the constitution's tenets
 
 | Part | Rule |
 |---|---|
-| State | Exactly one of `[implemented]`, `[pending]` (a specification deviation, with its row in `specs/deviations.md`), `[field validation]` (the code does it, and only a real network confirms — the item is in `checklists/field.md`) |
+| State | Exactly one of `[implemented]`, `[pending]` (a specification deviation, with its row in `specs/deviations.md`), `[field validation]` (the code does it, and only a real network confirms it — neither loopback nor the simulated networks of the suite can show it —; the item is in `checklists/field.md`) |
 | **Standard** | Identifiers from `specs/standards.md` with the clause; `(clause not verified)` when not checked against the full text; `—` when nothing governs it |
 | **Code** | Real paths from the repository root; `—` only on a `[pending]` requirement |
 | **Test** | Real paths; `no test` when implemented without an automated test; `—` only on `[pending]`. A Rust module's tests live in the module itself (`#[cfg(test)]`), so a **Test** path may be the same file as the **Code** path — the contract checks that a `.rs` test path really holds a test |
@@ -174,7 +174,7 @@ These are the constitution's hard rules, with the detail an author needs.
 - **Events, not polling** (Principle XIII): a change is published when it happens; a timer exists only where no event does.
 - **Written for a microcontroller** (Principle XV, hard rule 26): formats, rules and judgements use `core` and `alloc` alone — no lock, file, socket, clock or thread of their own —, and `std` stays at the edge, in the transport and in the live state of a policy. Pure modules name `core::` and `alloc::` paths, and clippy's `std_instead_of_core` and `std_instead_of_alloc` hold them to it. Every size a node keeps or reads is bounded. Where speed and footprint pull apart, both tunings are offered, with the same features and the same security.
 - **Zero-cost abstractions** (Principle XVI): a choice made at build time is a generic or a feature; a trait object only for what the application plugs in at run time, asked per connection or per change rather than per packet wherever it can be.
-- **Tests**: a module's unit tests live in it (`#[cfg(test)]`); suites that need sockets live in the crate's `tests/` and run in the test container; structural checks are POSIX `sh` contracts in `tests/contracts/`, ShellCheck-clean. **No Python** but Spec Kit's.
+- **Tests**: a module's unit tests live in it (`#[cfg(test)]`); suites that need sockets live in the crate's `tests/` and run in the test container; what needs a network a loopback lacks is a scenario of the simulated networks, with every wait on an event under a deadline that names it; structural checks are POSIX `sh` contracts in `tests/contracts/`, ShellCheck-clean. **No Python** but Spec Kit's.
 
 ### Security — what every change keeps true
 

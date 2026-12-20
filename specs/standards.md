@@ -60,6 +60,8 @@
 | `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, which relays answer | free (IETF) | `RFC-9308.txt` |
 | `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
 | `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
+| `RFC-4787` | RFC 4787 (BCP 127) — *Network Address Translation (NAT) Behavioral Requirements for Unicast UDP* | 2007 | The kinds of NAT the simulated networks build — their mapping, their filtering, their binding timeouts —, against which hole punching and keep-alives are proven | free (IETF) | `RFC-4787.txt` |
+| `LIT-PATCHBAY` | n0 — *patchbay*, project documentation: routers, NATs, firewalls and links built of Linux network namespaces | 0.8.0, 2026 | The simulated networks the test suite runs cygnus in | free (online: n0-computer.github.io/patchbay) | — |
 | `LIT-IROH` | n0 — *iroh*, project documentation: dialing by key, direct connections first, relays as fallback | 1.5.0, 2026 | The transport cygnus is built on: every connection, dialing by key, the direct path first | free (online: docs.iroh.computer) | — |
 
 ---

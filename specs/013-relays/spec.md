@@ -156,10 +156,10 @@ dials it by key reach it there.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
-- **FR-003** `[field validation]` — The system MUST open a connection to a peer whose direct path is not known through a relay at once, searching for a direct path at the same time, coordinated over the relay; move the connection to the direct path when it opens; and carry its packets, where the network refuses UDP, inside the relay's own TLS over TCP — the one exception to one cipher on traffic, which adds no secrecy and takes none away.
+- **FR-003** `[implemented]` — The system MUST open a connection to a peer whose direct path is not known through a relay at once, searching for a direct path at the same time, coordinated over the relay; move the connection to the direct path when it opens; and carry its packets, where the network refuses UDP, inside the relay's own TLS over TCP — the one exception to one cipher on traffic, which adds no secrecy and takes none away.
   - **Standard**: [LIT-IROH] · [RFC-9308] (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/tests/simulated.rs`
 - **FR-006** `[pending]` — The system MUST run, when the configuration asks, a relay server on the node, which proves the node's key to its clients, and carries between two clients only what they send each other, untouched — never reading, checking or encrypting it again.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —

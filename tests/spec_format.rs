@@ -188,12 +188,14 @@ fn readable(text: &str) -> Vec<String> {
     lines
 }
 
-/// Whether a Rust file really holds a test.
+/// Whether a Rust file really holds a test: a test function, or the main of a test binary with no
+/// harness — a file directly under a `tests/` folder, which Cargo builds as a test.
 fn holds_test(path: &Path) -> bool {
+    let binary = path.parent().and_then(Path::file_name).is_some_and(|folder| folder == "tests");
     fs::read(path)
         .map(|bytes| {
             let text = String::from_utf8_lossy(&bytes);
-            text.contains("#[test") || text.contains("#[tokio::test")
+            text.contains("#[test") || text.contains("#[tokio::test") || (binary && text.lines().any(|line| line.starts_with("fn main(")))
         })
         .unwrap_or(false)
 }
