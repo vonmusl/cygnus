@@ -9,7 +9,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iroh_relay::server::{Access as Admit, AccessControl, CertConfig, ClientRequest, RelayConfig, Server, ServerConfig, TlsConfig};
+use iroh::EndpointId;
+use iroh_relay::server::{Access as Admit, AccessControl, CertConfig, ClientRequest, ConnectionId, RelayConfig, Server, ServerConfig, TlsConfig};
 
 use super::tests::{access, endpoint_with, everyone, lists, receive_all, send_all};
 use super::*;
@@ -20,22 +21,38 @@ use crate::members::Taken;
 use crate::relay::{Check, Relay, RelayRef, RelayUrl, Relays};
 use crate::tls::tests::relay_server_config;
 
-/// The keys of the nodes a stock relay served, in the order they came.
+/// The keys of the nodes a stock relay served, in the order they came, and of those whose connection
+/// ended, in the order they left.
 #[derive(Debug, Default)]
-struct Served(Mutex<Vec<PublicKey>>);
+struct Served {
+    /// The nodes that came.
+    came: Mutex<Vec<PublicKey>>,
+    /// The nodes whose connection ended.
+    left: Mutex<Vec<PublicKey>>,
+}
 
 impl AccessControl for Served {
     /// Every node allowed, its key written down.
     async fn on_connect(&self, request: &ClientRequest) -> Admit {
-        self.0.lock().unwrap().push(PublicKey::from_bytes(*request.endpoint_id().as_bytes()));
+        self.came.lock().unwrap().push(PublicKey::from_bytes(*request.endpoint_id().as_bytes()));
         Admit::Allow
+    }
+
+    /// The node whose connection ended, written down.
+    fn on_disconnect(&self, endpoint_id: EndpointId, _connection_id: ConnectionId) {
+        self.left.lock().unwrap().push(PublicKey::from_bytes(*endpoint_id.as_bytes()));
     }
 }
 
 impl Served {
     /// Whether the node of `name` came.
     fn saw(&self, name: &str) -> bool {
-        self.0.lock().unwrap().contains(&key(name))
+        self.came.lock().unwrap().contains(&key(name))
+    }
+
+    /// Whether a connection of the node of `name` ended.
+    fn lost(&self, name: &str) -> bool {
+        self.left.lock().unwrap().contains(&key(name))
     }
 }
 
@@ -174,7 +191,7 @@ async fn a_relay_proving_another_key_is_refused() {
     home_at(&by_key, &right.url, Duration::from_secs(10)).await;
     home_at(&by_pki, &right.url, Duration::from_secs(10)).await;
     until(Duration::from_secs(10), "both served by the relay that proves its key", || right.served.saw("node-c") && right.served.saw("direct")).await;
-    assert!(wrong.served.0.lock().unwrap().is_empty(), "the refused relay served no one");
+    assert!(wrong.served.came.lock().unwrap().is_empty(), "the refused relay served no one");
 }
 
 /// US4, FR-002, SC-003: a member with two home relays whose relay stops moves to the other — within
@@ -203,10 +220,12 @@ async fn a_member_moves_when_its_relay_is_lost() {
     assert!(matches!(dialed.route(), Some(Route::Relay(info)) if info.url == kept.url));
 }
 
-/// FR-001, FR-002 (Q3): a member whose chain grants it the role `relay`, whose record says where it
-/// serves, is taken as a relay where a rule of the direction `relay` allows it — listed, marked as
+/// FR-001, FR-002 (Q3), AD-01: a member whose chain grants it the role `relay`, whose record says where
+/// it serves, is taken as a relay where a rule of the direction `relay` allows it — listed, marked as
 /// applying the network's rules, and a home candidate the node goes to —; when the rules no longer
-/// allow it, it is left: unlisted, and named by the node's record no more.
+/// allow it, it is left: unlisted, and named by the node's record no more; and, the last home
+/// candidate gone, the transport gives it up as its home relay and ends its connection to it once a
+/// minute has passed with nothing sent through it — here, within the minute.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_announced_relay_is_taken_and_left() {
     let served = stock("member-relay", "127.0.0.8").await;
@@ -241,6 +260,9 @@ async fn an_announced_relay_is_taken_and_left() {
     assert!(left.contains("revoked"), "{left}");
     assert!(node.relays().is_empty());
     until(Duration::from_secs(5), "the record names no relay", || node.members().get(&key("node-c")).is_ok_and(|member| member.relays().is_empty())).await;
+    let left_at = std::time::Instant::now();
+    until(Duration::from_secs(70), "the left relay's connection ended", || served.served.lost("node-c")).await;
+    println!("an announced relay left: its connection ended {:?} after", left_at.elapsed());
 }
 
 /// FR-012: two endpoints of one key in one process never hold one relay. The second bind is refused,

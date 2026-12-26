@@ -28,7 +28,7 @@ portmapper = ["iroh/portmapper"]
 [dependencies]
 # The transport (004 AD-03), as released on crates.io (004 AD-05); AWS-LC under its TLS, never its
 # operator's servers.
-iroh = { version = "1.5.0", default-features = false, features = ["tls-aws-lc-rs"] }
+iroh = { version = "1.7.0", default-features = false, features = ["tls-aws-lc-rs"] }
 # TLS 1.3 on AWS-LC through aws-lc-rs (constitution, Principle III: the default profile's backend, formally
 # verified ML-KEM, FIPS 140-3 validated), narrowed to cygnus's profiles (tls/).
 rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
@@ -54,7 +54,7 @@ tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "tim
 # iroh's own relay server, run in the tests on loopback so that cygnus is proven against a stock relay
 # (spec 013, FR-015). Test-only, on the maintainer's word (feature 022, Q2): it never reaches a crate
 # that depends on cygnus-core. Its feature `server` turns on `tls-ring`; the peers keep aws-lc-rs.
-iroh-relay = { version = "1.5.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
+iroh-relay = { version = "1.7.0", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 
 # The simulated networks of tests/simulated.rs: NAT routers, firewalls and links in Linux network
 # namespaces, the lab iroh's own team tests holepunching in. Test-only and Linux-only.

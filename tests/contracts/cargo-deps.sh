@@ -60,7 +60,10 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 434 since feature 023,
+# The locked packages: today's count is the ceiling, raised only on purpose. 441 since refactor 025,
+# the transport's 1.7.0 release, whose seven more are the tests' relay server's (ml-kem, sha3 and
+# theirs, for ring's post-quantum group; tempfile under tokio-rustls-acme) and noq's newer AES-GCM
+# family; cygnus-core's own build goes from 251 crates to 250. 434 since feature 023,
 # whose 5 more are the test-only simulated networks' (patchbay, and anyhow, rustix, linux-raw-sys
 # and num_threads under it); cygnus-core's own build keeps 382. 429 since feature 022,
 # whose 47 more are the test-only relay server's (iroh-relay's feature `server`: clap, dashmap, rcgen,
@@ -70,7 +73,7 @@ random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=434
+ceiling=441
 
 # What only cygnus-core's tests may use, refused in its own dependencies: iroh's relay server and
 # the simulated networks' lab, crates of their own, and the features that bring the relay server
@@ -79,7 +82,7 @@ test_crates="iroh-relay patchbay"
 test_only="server test-utils"
 
 # The transport's floors: the releases reviewed.
-floors="iroh@1.5.0 iroh-relay@1.5.0 noq@1.5.0 noq-proto@1.5.0 rustls@0.23.46"
+floors="iroh@1.7.0 iroh-relay@1.7.0 noq@1.7.0 noq-proto@1.7.0 rustls@0.23.46"
 
 check() {
 	if [ "$2" = ok ]; then
