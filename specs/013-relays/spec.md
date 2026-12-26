@@ -251,7 +251,8 @@ sets are those of `specs/003-membership`.
 - **SC-003**: A member with two home relays whose relay stops moves to the other, and a peer dialing it
   by key reaches it there, in 100% of the tests.
 - **SC-004**: A node with no relay declared sends no packet to any relay.
-- **SC-005**: A peer of the default profile reaches its peers through a stock iroh relay as released,
+- **SC-005**: A peer whose backend speaks a key exchange and a cipher suite of the stock relay's — the
+  tests' backend does — reaches its peers through a stock iroh relay as released,
   and a stock iroh endpoint registers at a `cygnus-relay` its rules allow, with no change on either
   side, in 100% of the tests.
 

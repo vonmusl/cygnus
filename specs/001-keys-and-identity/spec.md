@@ -10,7 +10,7 @@ random byte cygnus draws comes from, how cygnus takes the private key of an iden
 application and keeps it while it lives, and what a public key is to `cygnus-core`: its 32 bytes, and
 nothing derived from them.
 
-**In scope**: the randomness interface and the generator cygnus ships; accepting and wiping an
+**In scope**: the randomness interface, through which the backend's generator is drawn from; the Ed25519 the backend gives; accepting and wiping an
 identity's private key; the public key as a node's one name, and its text form.
 
 **Out of scope**: reading and refusing a public key (`specs/002-chains`, FR-001); chains
@@ -109,10 +109,10 @@ display and debug, and see no key bytes.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator the application supplies through cygnus's randomness interface, and from no other source — the transport's internal draws and the key shares of the cryptographic backend's own groups being the written exceptions of `specs/004-transport` (AD-06, AD-07), and an application's own key exchange or cipher suite drawing from whatever it chooses —; and MUST ship an implementation of that interface over the operating system's generator.
+- **FR-001** `[pending]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator of the cryptographic backend the application plugs in (`specs/004-transport`, FR-037), and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and ship no generator of its own.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`
-  - **Test**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/tls/kx/tests.rs`
+  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: —
 - **FR-002** `[implemented]` — The system MUST fail the operation that needed random bytes, with an error, when the generator fails to provide them, and NEVER fall back to another source or invent bytes.
   - **Standard**: [RFC-4086] §3 (clause not verified)
   - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`
@@ -133,6 +133,10 @@ display and debug, and see no key bytes.
   - **Standard**: [RFC-8032] §5.1.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/identity/mod.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
+- **FR-015** `[pending]` — The system MUST make every Ed25519 operation — deriving an identity's public key from its private key, checking that 32 bytes are a public key, signing what the node signs, checking every signature: a peer's proof, a chain's links, a revocation list, a record — with the Ed25519 of the cryptographic backend the application plugs in (`specs/004-transport`, FR-037), and compile none of its own; Ed25519 stays the one signature scheme, never a choice.
+  - **Standard**: [RFC-8032] §5.1 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 

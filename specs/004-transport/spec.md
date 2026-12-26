@@ -5,11 +5,10 @@
 ## Purpose and Scope
 
 Two cygnus nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
-handshake is mutual TLS 1.3 with raw public keys, a cipher suite and a key exchange — cygnus's default
-profile, those the application chose, its closed profile, or the application's own — and one signature
-scheme, Ed25519. The cryptography is the build's choice too: the default backend, AWS-LC's, is compiled
-only into a build that asks for it, and a build without it carries only what cygnus writes itself and
-what the application plugs in.
+handshake is mutual TLS 1.3 with raw public keys, the key exchanges and cipher suites of the
+**cryptographic backend** the application plugs in, and one signature scheme, Ed25519. cygnus
+implements no cryptography and compiles none: the application chooses its backend, builds it and plugs
+it into each endpoint, and every primitive cygnus uses comes from it.
 A node has one **endpoint**, bound to one UDP port, from which it dials peers by their key and
 accepts them. Right after the handshake the two ends exchange their chains of keys, check them, and
 hand each other, with the network each asks to be admitted to, to the **admission policy** the
@@ -24,9 +23,9 @@ network.
 **In scope**: the endpoint; dialing by key; finding where a peer is reached — its locators, given with
 the dial, or held in its network's table (`specs/007-lookup`) — and publishing them in no public table and on no local
 network; asking the local router to open a port, when turned
-on; contacting nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an
-instance may choose, the closed profile, and the interfaces of an application's own; the cryptographic
-backend a build compiles, and a build with none; the cryptography kept to each endpoint; credentials; admission right after
+on; contacting nothing unwritten; the TLS profile: the key exchanges and cipher suites of the backend,
+in its order; the interface of the backend the application plugs in; the cryptography kept to each
+endpoint; credentials; admission right after
 the handshake, the network named inside it, and the interface of an admission policy; the protocol
 name and its version; streams, messages and datagrams; limits and deadlines; keep-alive; the
 randomness of the handshake; how a connection ends; what the application sees of a connection.
@@ -189,34 +188,36 @@ timeout and see the connection end as silent.
 2. **Given** a peer silent past the idle timeout, **When** the timeout passes, **Then** the connection
    ends and is reported as ended by silence
 
-### User Story 7 - The cryptography an application builds in (Priority: P1)
+### User Story 7 - The application's own cryptography (Priority: P1)
 
-An application builds cygnus without its default backend, so that AWS-LC is never compiled into it, and
-gives its own key exchange and cipher suite — or takes cygnus's closed profile: one key exchange, one
-cipher, one signature scheme, and nothing else ever agreed with a peer.
+An application chooses its cryptographic backend, builds it, and plugs it into each endpoint: its key
+exchanges, its cipher suites with the hashes of their key schedules, the AES-128-GCM QUIC protects its
+Initial packets with, its Ed25519, its verifier of servers' certificates and its generator. cygnus
+compiles none of it and offers none of its own; nothing but the application's cryptography is in the
+application's program, and nothing else is ever agreed with a peer.
 
-**Why this priority**: an application may have to show that no other cryptography is in its binary —
-a closed list it is held to —, may run where AWS-LC cannot be built — a microcontroller (constitution,
-Principle XV) —, or may trust its own implementations over cygnus's backend.
+**Why this priority**: whoever ships a program answers for every primitive in it: an application may
+be held to a closed list of primitives, may run where a given library cannot be built — a
+microcontroller (constitution, Principle XV) —, or may trust its own implementations over anyone's.
 
-**Independent Test**: build without the default backend and list the dependency graph: no AWS-LC in
-it. Connect two endpoints of the closed profile, and see them agree its key exchange and its cipher;
-then offer one of them, from either end, only other key exchanges or only other suites, and see no
-connection open.
+**Independent Test**: list `cygnus-core`'s dependency graph: no implementation of a key exchange, a
+cipher, a hash, a signature scheme or a generator in it. Give two endpoints the tests' backend and see
+them connect; offer one of them, from either end, only key exchanges or only suites the backend does
+not list, and see no connection open.
 
 **Acceptance Scenarios**:
 
-1. **Given** a build without the default backend, **When** its dependency graph is listed, **Then**
-   AWS-LC is not in it
-2. **Given** that build, and a key exchange and a cipher suite of the application's own, **When** two
-   endpoints connect, **Then** they agree those
-3. **Given** two endpoints of the closed profile, **When** either dials the other, **Then** they agree
-   sntrup761 + X25519 and ChaCha20-Poly1305
-4. **Given** an endpoint of the closed profile, **When** a peer that offers only other key exchanges, or
-   only other cipher suites, dials it or is dialed by it, **Then** no connection opens
-5. **Given** two endpoints in one process, one of the default profile and one of the closed, **When**
-   each connects to a peer of its own profile, **Then** each agrees its own profile's key exchange and
-   cipher
+1. **Given** `cygnus-core` built for an application, **When** its dependency graph is listed, **Then**
+   no cryptographic implementation is in it
+2. **Given** two endpoints and the application's backend, **When** they connect, **Then** they agree
+   what that backend lists, in its order, and QUIC's Initial packets are protected with its
+   AES-128-GCM
+3. **Given** an endpoint and its backend, **When** a peer that offers only key exchanges, or only
+   cipher suites, the backend does not list dials it or is dialed by it, **Then** no connection opens
+4. **Given** a backend whose AES-128-GCM is kept to the Initial packets, **When** a peer offers
+   AES-128-GCM as its only cipher suite, **Then** no connection opens
+5. **Given** two endpoints in one process with different backends, **When** each connects to a peer of
+   its own backend, **Then** each agrees its own backend's key exchange and cipher
 
 ### Edge Cases
 
@@ -224,11 +225,11 @@ connection open.
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
   was sending.
-- A configuration that names a key exchange or a cipher suite the build does not carry — one of the
-  default backend's, in a build without it — is refused at its path, naming it, before any endpoint is
-  built.
-- A relay vouched for only by the Web PKI, in a build without the default backend and with no
-  verifier of the application's, is refused, naming it, before any packet is sent to it.
+- A backend that gives no key exchange, no cipher suite, no AES-128-GCM for the Initial packets, or a
+  suite without the hashes of its key schedule, is refused, saying what it lacks, before any endpoint
+  is built.
+- A relay vouched for only by the Web PKI, when the backend gives no verifier, is refused, naming it,
+  before any packet is sent to it.
 
 ## Requirements *(mandatory)*
 
@@ -238,10 +239,10 @@ connection open.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-002** `[implemented]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the instance is configured with, in its order of preference, and agree the first both ends support, in the dialing end's order — by default X25519MLKEM768, the session secret depending on both its halves, then X25519, and ChaCha20-Poly1305, then AES-256-GCM, then AES-128-GCM —, agreeing nothing the accepting end's lists leave out and refusing a peer that offers none of its key exchanges; and protect the Initial packets as QUIC fixes them, with AES-128-GCM, which the instance's suites therefore always hold, refusing a configuration whose suites leave it out (AD-05).
-  - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 · [RFC-8439] §2.8 · [NTRU-PRIME] · [RFC-7748] §5 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
-  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/tls/kx/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
+- **FR-002** `[pending]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the endpoint's backend gives, in its order of preference, and agree the first both ends support, in the dialing end's order, agreeing nothing the accepting end's lists leave out and refusing a peer that offers none of its key exchanges; and protect the Initial packets as QUIC fixes them, with the backend's AES-128-GCM (FR-039; AD-05).
+  - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 (clause not verified)
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: —
 - **FR-003** `[implemented]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
@@ -290,10 +291,10 @@ connection open.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/simulated.rs`
-- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares and encapsulation of cygnus's own sntrup761 + X25519 group — from the randomness interface (`specs/001-keys-and-identity`); the key shares of the backend's own groups come from the backend's generator (AD-07), those of an application's own key exchange from whatever it draws from, and the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
+- **FR-018** `[pending]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares of its key exchanges — from the generator of the endpoint's backend (`specs/001-keys-and-identity`, FR-001), the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+  - **Test**: —
 - **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library or of a network socket, no packet, token, record or route.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
@@ -326,22 +327,18 @@ connection open.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/admission/mod.rs`
   - **Test**: `crates/cygnus-core/src/admission/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-031** `[implemented]` — The system MUST offer as the instance's key exchanges every TLS 1.3 group its cryptographic backend implements — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1 and secp384r1 — and its own sntrup761 + X25519 hybrid, under the group number the instance is configured with, the private-use number 0xFE31 by default; and as its cipher suites every TLS 1.3 suite the backend implements — ChaCha20-Poly1305, AES-256-GCM and AES-128-GCM.
-  - **Standard**: [RFC-8446] §4.2.7, §B.4 · [TLS-MLKEM] · [FIPS-203] (clause not verified)
-  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/config/mod.rs`
-  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-032** `[implemented]` — The system MUST let the application plug in a key exchange of its own, through an interface cygnus declares — one that names its TLS group number, starts an exchange with a public share, completes it with the peer's share into a secret, and refuses a share that is not one —, and use it as it uses a built-in one, under the number it names, with no type of the TLS library in the interface.
+- **FR-032** `[pending]` — The system MUST take the endpoint's key exchanges from its backend, each through an interface cygnus declares — one that names its TLS group number, starts an exchange with a public share drawn from the backend's generator, completes it with the peer's share into a secret, and refuses a share that is not one —, with no type of the TLS library in the interface.
   - **Standard**: [RFC-8446] §4.2.8 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
-  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-033** `[implemented]` — The system MUST let the application plug in a cipher suite of its own, through an interface cygnus declares — one that names its TLS suite number and the hash of its key schedule, seals and opens a packet under a key and a nonce, and gives QUIC's header-protection mask from a key and a sample —, and use it as it uses a built-in one, with no type of the TLS library in the interface.
-  - **Standard**: [RFC-8446] §5.2, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
+  - **Test**: —
+- **FR-033** `[pending]` — The system MUST take the endpoint's cipher suites from its backend, each through an interface cygnus declares — one that names its TLS suite number, seals and opens a packet under a key and a nonce, gives QUIC's header-protection mask from a key and a sample, and gives the hash, the keyed hash and the key derivation of its key schedule —, with no type of the TLS library in the interface.
+  - **Standard**: [RFC-8446] §5.2, §7.1, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
-  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-034** `[implemented]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with the key exchanges and cipher suites the instance is configured with for its peers, the transport taking one set for both, and check each server's certificate under the Web PKI with every signature scheme the backend implements — or, for a relay declared by its Ed25519 key or announced by the network (`specs/013-relays`, FR-001), by that key alone: the certificate's key is it and signs the handshake, and nothing else the certificate says is read —, while a peer's proof stays Ed25519 alone; so that an endpoint works with the transport's stock relays, which agree X25519 where they have no post-quantum group.
-  - **Standard**: [RFC-8446] §4.2.3, §4.2.7 · [LIT-IROH] (clause not verified)
+  - **Test**: —
+- **FR-034** `[pending]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with the key exchanges and cipher suites of the endpoint's backend, the transport taking one set for its peers and its servers, so that a server that speaks none of them is not reached; check the certificate of a relay declared by its Ed25519 key or announced by the network (`specs/013-relays`, FR-001) by that key alone, with the backend's Ed25519 — the certificate's key is it and signs the handshake, and nothing else the certificate says is read —; and check any other server's certificate under the Web PKI with the backend's verifier (FR-040); while a peer's proof stays Ed25519 alone.
+  - **Standard**: [RFC-8446] §4.2.3, §4.2.7, §4.4.2 · [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/relay.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
+  - **Test**: —
 - **FR-035** `[implemented]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
@@ -351,23 +348,23 @@ connection open.
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/silence.rs`
 
-- **FR-037** `[pending]` — The system MUST compile its default cryptographic backend, AWS-LC's (FR-031), only into a build that asks for it — the default build does — and build without it, compiling then no part of AWS-LC: offer, in such a build, only the key exchanges and cipher suites cygnus implements itself and those the application plugs in (FR-032, FR-033), and refuse a configuration that names a key exchange or a suite the build does not carry, naming it.
-  - **Standard**: [RFC-8446] §4.2.7, §B.4 (clause not verified)
+- **FR-037** `[pending]` — The system MUST build each endpoint with the cryptographic backend the application gives it — through an interface it declares, with no type of the TLS library in it — and take from that backend every cryptographic primitive the endpoint uses: its key exchanges (FR-032) and cipher suites (FR-033), the AES-128-GCM of QUIC's Initial packets, the Ed25519 of every signature and its check (`specs/001-keys-and-identity`, FR-015), the verifier of servers' certificates under the Web PKI (FR-040), and the generator of every random value (`specs/001-keys-and-identity`, FR-001); and refuse a backend that lacks what an endpoint needs, saying what, before the endpoint is built.
+  - **Standard**: [RFC-8446] §4.2.7, §7.1, §B.4 · [RFC-9001] §5.2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-038** `[pending]` — The system MUST carry, in a build without the default backend, the rest of what a handshake needs, written in Rust alone: the hash, the keyed hash and the key derivation of the key schedule — SHA-256 and SHA-384, as TLS 1.3's suites fix them —, the check of a peer's Ed25519 proof, and the protection of QUIC's Initial packets with AES-128-GCM; drawing every random value it needs through the randomness interface (FR-018); so that such a build, given a key exchange and a cipher suite, completes a handshake.
-  - **Standard**: [RFC-8446] §7.1 · [RFC-9001] §5.2 · [RFC-8032] §5.1.7 (clause not verified)
+- **FR-038** `[pending]` — The system MUST compile, in every build, no implementation of a key exchange, a cipher, a hash, a signature scheme or a random generator — none of its own and none of a library's —, and offer none as a default: the backend is the application's alone; its own tests take one as a development dependency, never shipped.
+  - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-039** `[pending]` — The system MUST offer a **closed profile** — cygnus's sntrup761 + X25519 its only key exchange (FR-031), ChaCha20-Poly1305 its only cipher suite, Ed25519 its only proof —, carried by a build without the default backend [NEEDS CLARIFICATION: does the closed profile leave out only AWS-LC, or every cryptographic code not written in Rust — C and assembly too, whichever library carries it?], under which an endpoint agrees with a peer nothing outside it, whichever end dials: a peer that offers only other key exchanges, or only other cipher suites, is refused at the handshake, and AES-128-GCM protects QUIC's Initial packets and never a session.
-  - **Standard**: [RFC-8446] §4.2.7, §B.4 · [RFC-8439] §2.8 · [NTRU-PRIME] · [SNTRUP-SSH] · [RFC-9001] §5.2 (clause not verified)
+- **FR-039** `[pending]` — The system MUST let the application keep the AES-128-GCM its backend gives for QUIC's Initial packets to those packets alone, never agreed for a session, so that an endpoint agrees with a peer nothing but the key exchanges and cipher suites the backend lists, whichever end dials: a peer that offers only others opens no connection.
+  - **Standard**: [RFC-9001] §5.2 · [RFC-8446] §4.1.1 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-040** `[pending]` — The system MUST, in a build without the default backend, check a relay declared by its Ed25519 key or announced by its network (`specs/013-relays`, FR-001) by that key alone, as in every build (FR-034); check a relay under the Web PKI only with a verifier the application gives, refusing such a relay, naming it, when none is given; and, under the closed profile, speak to relays [NEEDS CLARIFICATION: with its own key exchange alone, so that it reaches only relays that speak sntrup761 + X25519, or also with X25519 alone toward relays — never toward a peer —, so that the transport's stock relays, which have no sntrup761 group, still serve it?].
+- **FR-040** `[pending]` — The system MUST check a server's certificate under the Web PKI only with the verifier the endpoint's backend gives, and refuse, naming it, a server that only the Web PKI could vouch for when the backend gives none — before any packet is sent to it.
   - **Standard**: [RFC-8446] §4.4.2 · [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-041** `[pending]` — The system MUST keep the cryptography each endpoint is given to that endpoint — the backend's or the application's key exchanges and suites, its profile, its relays' verifier —, so that two endpoints in one process run different profiles side by side; and set no cryptographic default for the whole process.
+- **FR-041** `[pending]` — The system MUST keep the backend each endpoint is given to that endpoint, so that two endpoints in one process run different backends side by side; and set no cryptographic default for the whole process.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -382,12 +379,11 @@ connection open.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: chain, key, network and group.
 - **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
-  cygnus's default, those the application chose, the closed profile, or the application's own; the
-  signature scheme is always Ed25519.
-- **Cryptographic backend**: the implementation of the key exchanges and cipher suites a build
-  compiles — AWS-LC's by default —, or none, when the application gives its own.
-- **Closed profile**: sntrup761 + X25519, ChaCha20-Poly1305 and Ed25519, and nothing else agreed with a
-  peer.
+  its backend's; the signature scheme is always Ed25519.
+- **Cryptographic backend**: everything cryptographic an endpoint uses — its key exchanges, its cipher
+  suites with the hashes of their key schedules, the Initial packets' AES-128-GCM, its Ed25519, its
+  verifier of servers' certificates and its generator —, which the application chooses, builds and
+  plugs in; cygnus ships none.
 - **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
   the use and the side, whether a peer is admitted, into which group, and whether it stays; the
   revocations and the access rules by default (`specs/003-membership`).
@@ -404,10 +400,13 @@ connection open.
   millisecond, with no packet sent.
 - **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
   silent peer are each handled as this specification says in 100% of the tests.
-- **SC-004**: A build without the default backend holds no part of AWS-LC in its dependency graph,
-  checked on every run of the contracts.
-- **SC-005**: Under the closed profile, every key exchange and every cipher suite cygnus knows outside
-  it, offered alone by a peer, from either end, opens no connection, in 100% of the tests.
+- **SC-004**: `cygnus-core`'s dependency graph, outside its development dependencies, holds no
+  implementation of a key exchange, a cipher, a hash, a signature scheme or a random generator but
+  those the transport as released brings for its own values (AD-06), checked on every run of the
+  contracts.
+- **SC-005**: With the tests' backend, every key exchange and every cipher suite it implements outside
+  the lists an endpoint is given — AES-128-GCM among them when kept to the Initial packets —, offered
+  alone by a peer, from either end, opens no connection, in 100% of the tests.
 
 ## Accepted Deviations
 
