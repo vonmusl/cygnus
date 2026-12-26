@@ -12,12 +12,12 @@
 |---|---|
 | `README.md` | The introduction |
 | `AGENTS.md` | The day-to-day rules for people and coding agents, subordinate to the constitution |
-| `LICENSE-MIT`, `LICENSE-APACHE` | The terms: the MIT License and the Apache License 2.0; cygnus is under either, at the user's option |
+| `LICENSE` | The terms: the Mozilla Public License 2.0 |
 | `mise.toml` | The repository's tasks |
 | `Cargo.toml`, `Cargo.lock` | The workspace and every locked package |
 | `crates/cygnus-core/` | The library, which names a node by its key alone: identity, chains and the COSE envelope they share with revocation lists and members' records, the admission interface, the access rules and revocations that are its default policy, the lists, the orderings of the records a node signs, the members' records, their table and the store that keeps them, the TLS profiles and the interfaces of an application's own cryptography, the check of a relay's certificate by its key, a peer's use of relays — the ones it declares and the ones its network announces —, the transport, the configuration |
 | `crates/cygnus-core/README.md` | The library's page on crates.io: what it holds, its features, its status |
-| `crates/cygnus-core/LICENSE-MIT`, `crates/cygnus-core/LICENSE-APACHE` | Links to the terms, so the published library carries them |
+| `crates/cygnus-core/LICENSE` | A link to `LICENSE`, so the published library carries its terms |
 | `crates/cygnus-vpn/` | The VPN, an application on the library: for now the IPv6 names of a key — identifier, address, subnet, UUID —, `no_std` |
 | `scripts/chain.sh` | Makes keys, COSE links, chains, revocation lists and a relay's self-signed certificate with openssl in POSIX `sh`, and the tests' throwaway set: good chains and lists, one broken chain per rule, lists the policy must refuse, and the relays' certificates |
 | `.gitignore` | What git never tracks: build output, agents' folders, Spec Kit's generated scaffold |

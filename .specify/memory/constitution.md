@@ -24,9 +24,10 @@ What cygnus believes. The README tells it in prose; these are its tenets.
   decides who joins it and who leaves it, and keeps their secrets and their data on their own ground —
   the cloud in reverse, and the high ground taken back, as hyground put it.
 - **T4 — Free as in freedom.** The software is free to run, study, change and share, as GNU defines
-  free software, under the licenses most of Rust's own ecosystem uses — MIT or Apache 2.0, at the
-  user's option —, so that anyone may build on it, in the open or not, and no version once published
-  can be taken back; and whoever uses it is free to leave, for there is no account to close.
+  free software, under the Mozilla Public License 2.0, and it stays so: a change to one of its files
+  stays under that license, while anyone may build on it, in the open or not, linked statically or
+  not, on a server or in firmware; and whoever uses it is free to leave, for there is no account to
+  close.
 - **T5 — No center, no hierarchy.** No registry, no gatekeeper but the network's own owner, no
   central point to fail, leak or be switched off, and no server to ask; every node makes its own
   identity, as Yggdrasil showed a network can ([LIT-YGGDRASIL]). A network is its owner's, sized to
@@ -795,4 +796,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 10.3.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-25
+**Version**: 10.3.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26

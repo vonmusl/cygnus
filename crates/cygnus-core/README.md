@@ -36,6 +36,4 @@ An endpoint contacts nothing its configuration doesn't name: no router port mapp
 
 ## ⚖️ License
 
-📄 Free software, under the **MIT License** or the **Apache License, version 2.0**, at your option. Both texts, `LICENSE-MIT` and `LICENSE-APACHE`, ship with the crate. Copyright © 2026 vonmusl.
-
-🤝 Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in `cygnus-core` by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
+📄 Free software, under the **Mozilla Public License 2.0**, whose text, `LICENSE`, ships with the crate. A change to one of `cygnus-core`'s files stays under it; a program that uses it — open or closed, linked any way — keeps its own license, and only has to tell its users where this source is. Copyright © 2026 vonmusl.
