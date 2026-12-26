@@ -59,8 +59,8 @@ name.
 
 ### User Story 2 - The application chooses the randomness (Priority: P1)
 
-An application hands cygnus the generator it trusts — the operating system's, or one of its own — and
-every random byte cygnus draws, in every module, comes from it.
+An application hands cygnus the generator it trusts — its cryptographic backend's, the operating
+system's or one of its own — and every random byte cygnus draws, in every module, comes from it.
 
 **Why this priority**: the randomness under the keys and the connections is the root of their
 secrecy; the application, not cygnus, decides where it comes from.
@@ -140,8 +140,8 @@ display and debug, and see no key bytes.
 
 ### Key Entities
 
-- **Randomness interface**: what cygnus draws random bytes from; implemented by the application, with
-  an implementation over the operating system's generator shipped by cygnus.
+- **Randomness interface**: what cygnus draws random bytes from; implemented by the application's
+  cryptographic backend, with no implementation shipped by cygnus.
 - **Identity key**: an Ed25519 private key the application gives cygnus; wiped when dropped.
 - **Public key**: an Ed25519 public key, 32 bytes: the one name of a node.
 
@@ -164,5 +164,5 @@ display and debug, and see no key bytes.
 
 ## Related Documentation
 
-- [`docs/random.md`](../../docs/random.md) — the randomness interface and the generator cygnus ships
+- [`docs/random.md`](../../docs/random.md) — the randomness interface, which the backend implements
 - [`docs/identity.md`](../../docs/identity.md) — the key, a node's one name, and how a private key is held
