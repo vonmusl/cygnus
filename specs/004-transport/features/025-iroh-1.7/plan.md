@@ -1,6 +1,6 @@
 # Implementation Plan: The transport's latest release
 
-**Branch**: `refactor/025-iroh-1.7` | **Specification**: [004-transport](spec.md), with [013-relays](../013-relays/spec.md)
+**Branch**: `refactor/025-iroh-1.7` | **Specification**: [004-transport](../../spec.md), with [013-relays](../../../013-relays/spec.md)
 
 **Input**: the maintainer's decision to build on the transport's latest release, iroh 1.7.0, even where
 it still lacks a setting cygnus would use; the transport stays as released (004 AD-05, constitution

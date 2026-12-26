@@ -29,4 +29,4 @@ Labels:
 - [X] T006 [R] `specs/013-relays/spec.md`: AD-01's "what the system does" and its safeguard, as R3
   and T005 show the release doing it; FR-001 and the deviation stay as the maintainer has them.
 - [X] T007 [R] [P] `specs/standards.md`: `LIT-IROH` at 1.7.0.
-- [ ] T008 [R] The leak check over the branch, and the PR body's draft.
+- [X] T008 [R] The leak check over the branch, and the PR body's draft.
