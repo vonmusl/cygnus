@@ -66,7 +66,7 @@ None of them fails: the TLS library's own never do, and every length they take i
 |---|---|
 | `WebPki: Send + Sync + Debug` | One signature algorithm of the Web PKI |
 | `scheme(&self) -> Option<u16>` | The TLS signature scheme it checks, when a TLS handshake may use it |
-| `public_key_algorithm(&self) -> &'static [u8]`, `signature_algorithm(&self) -> &'static [u8]` | Its X.509 algorithm identifiers, DER, without the outer sequence |
+| `public_key_algorithm(&self) -> &[u8]`, `signature_algorithm(&self) -> &[u8]` | Its X.509 algorithm identifiers, DER, without the outer sequence |
 | `verify(&self, public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<(), CryptoError>` | Checks `signature` over `message` by `public_key` |
 
 ## The check (`backend::check`), before an endpoint is built
@@ -80,7 +80,7 @@ lacks:
 | `TooMany { what, count, limit }` | more than 16 key exchanges, 16 suites or 64 Web PKI checks |
 | `Twice { what, number }` | a group or a suite number given twice |
 | `NoInitial` | no `TLS_AES_128_GCM_SHA256` (0x1301) among the suites |
-| `Suite { number, why }` | a suite of RFC 8446 §B.4 — 0x1301, 0x1302, 0x1303 — whose hash or key length is not the standard's; or any suite whose key length is 0 or above 32 |
+| `Suite { number, why }` | a suite of RFC 8446 §B.4 that QUIC may carry — 0x1301, 0x1302, 0x1303, 0x1304 — whose hash or key length is not the standard's; `TLS_AES_128_CCM_8_SHA256` (0x1305), whose 8-byte tag QUIC refuses; or any suite whose key length is 0 or above 32 |
 
 And at `bind`, from the options: `transport::Error::Unverifiable { url }` when a declared relay is
 checked under the Web PKI (`relay::Check::WebPki`) and the backend gives no Web PKI check (FR-040).

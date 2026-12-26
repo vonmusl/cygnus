@@ -22,16 +22,17 @@ To offer cygnus's sntrup761 + X25519 hybrid, list it among the backend's key exc
 static HYBRID: LazyLock<Sntrup761X25519> = LazyLock::new(|| Sntrup761X25519::new(GROUP, &BACKEND));
 ```
 
-The tests' backend, `crates/cygnus-core/tests/backend.rs`, is a complete example over AWS-LC: it is
+The tests' backend, `crates/cygnus-core/tests/backend/mod.rs`, is a complete example over AWS-LC: it is
 test code, never built into the library.
 
 ## Check it
 
 ```sh
 sh tests/run.sh contracts             # SC-004: no backend crate or feature outside development
-sh tests/native.sh test backend       # the check, the adapters, the tests' backend
-sh tests/native.sh test transport     # handshakes, the Initial packets, the Web PKI refusal
-sh tests/native.sh test cygnus_sntrup761
+sh tests/native.sh test backend       # the check, and endpoints bound on a backend
+sh tests/native.sh test tls           # the adapters, against RFC 9001's vectors and AWS-LC's own suites
+sh tests/native.sh test transport     # handshakes, the orders, the refusals at bind
+sh tests/native.sh test the_pinned_crate_gives_ntru_primes_known_answers   # the hybrid's known answers
 mise run test && mise run clippy && mise run lint
 ```
 

@@ -100,7 +100,8 @@ sources read are iroh 1.7.0, noq-proto 1.7.0 and rustls 0.23.46 as released on c
 
 ## R8 — The tests' backend
 
-- **Decision**: one file, `crates/cygnus-core/tests/backend.rs`, implements `Backend` over AWS-LC:
+- **Decision**: one file, `crates/cygnus-core/tests/backend/mod.rs` — a folder's `mod.rs`, so that cargo
+  does not build it as a test binary of its own —, implements `Backend` over AWS-LC:
   - key exchanges: X25519MLKEM768 then X25519, adapted from `rustls`'s AWS-LC groups (`aws_lc_rs`
     feature, development only), which hold the hybrid's construction;
   - suites: ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM, over `aws-lc-rs`'s AEAD, QUIC header

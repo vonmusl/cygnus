@@ -86,7 +86,7 @@ X25519 (AD-02), as today. In the tests: AWS-LC.
 the simulated networks, with the tests' backend.
 
 **Tests**: native, in `crates/cygnus-core/src/`, `crates/cygnus-core/tests/` and
-`crates/cygnus-sntrup761/`; the tests' backend is one file, `crates/cygnus-core/tests/backend.rs`,
+`crates/cygnus-sntrup761/`; the tests' backend is one file, `crates/cygnus-core/tests/backend/mod.rs`,
 included where a test needs it (research R8). Contracts: `tests/contracts/cargo-deps.sh` (SC-004). All
 in the build image, with no route out.
 
@@ -201,7 +201,7 @@ crates/cygnus-core/src/tls/tests.rs
 crates/cygnus-core/src/transport/endpoint.rs   # bind<B>; the Web PKI from the backend
 crates/cygnus-core/src/transport/{tests,relayed}.rs
 crates/cygnus-core/src/config/{mod,toml,tests}.rs
-crates/cygnus-core/tests/backend.rs            # new: the tests' backend, AWS-LC
+crates/cygnus-core/tests/backend/mod.rs        # new: the tests' backend, AWS-LC
 crates/cygnus-core/tests/{silence,simulated}.rs
 crates/cygnus-sntrup761/                       # new: Cargo.toml, README.md, LICENSE, src/{lib,tests}.rs, tests/handshake.rs
 tests/contracts/cargo-deps.sh                  # SC-004; the new crate's closed lists

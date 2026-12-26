@@ -8,6 +8,11 @@ What an application writes against. Everything not listed keeps its 0.1.0 form.
 pub const NONCE_LEN: usize = 12;
 pub const TAG_LEN: usize = 16;
 pub const SAMPLE_LEN: usize = 16;
+pub const INITIAL_SUITE: u16 = 0x1301;      // TLS_AES_128_GCM_SHA256, which every backend gives
+pub const MAX_KEY_EXCHANGES: usize = 16;
+pub const MAX_CIPHER_SUITES: usize = 16;
+pub const MAX_WEB_PKI: usize = 64;
+pub const MAX_KEY_LEN: usize = 32;
 
 pub trait Backend: Random + Sync + 'static {
     fn key_exchanges(&self) -> &[&'static dyn KeyExchange];
@@ -42,7 +47,7 @@ pub trait HeaderProtection: Send + Sync {
     fn mask(&self, sample: &[u8; SAMPLE_LEN]) -> Result<[u8; 5], CryptoError>;
 }
 
-pub enum Hash { Sha256, Sha384 }
+pub enum Hash { Sha256, Sha384 }            // const fn output_len(self) -> usize: 32 or 48
 pub trait KeySchedule: Send + Sync + core::fmt::Debug {
     fn hash(&self) -> Hash;
     fn start(&self) -> Box<dyn HashState>;
@@ -58,8 +63,8 @@ pub trait HashState: Send + Sync {
 
 pub trait WebPki: Send + Sync + core::fmt::Debug {
     fn scheme(&self) -> Option<u16>;
-    fn public_key_algorithm(&self) -> &'static [u8];
-    fn signature_algorithm(&self) -> &'static [u8];
+    fn public_key_algorithm(&self) -> &[u8];
+    fn signature_algorithm(&self) -> &[u8];
     fn verify(&self, public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<(), CryptoError>;
 }
 
