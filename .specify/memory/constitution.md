@@ -447,10 +447,12 @@ be direct are the owner's own (T3); and a node that contacts nothing unwritten l
 ### IX. An Opaque Library, a Typed Protocol
 
 - **`cygnus-core` is the library; applications build on it.** Every third-party crate whose use is
-  complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the post-quantum and curve
-  implementations, the chain validator and the decoder of a chain's encoding — is wrapped inside one
-  module of `cygnus-core`, and no public
-  signature exposes it: replacing it is a change inside `cygnus-core` alone.
+  complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the identity's Ed25519, the
+  chain validator and the decoder of a chain's encoding — is wrapped inside one module of
+  `cygnus-core`, and no public signature exposes it: replacing it is a change inside `cygnus-core`
+  alone. The backend's interfaces speak `cygnus-core`'s own types, never the TLS stack's
+  (Principle III); a crate of the workspace made to wrap a construction an application may put in its
+  backend names what it wraps, and nothing else.
 - **Every message on the wire is a value of a type declared in `cygnus-core`**, with its version; no
   message is assembled by hand.
 - **Configuration is a set of types `cygnus-core` declares** (Principle I).
@@ -801,4 +803,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 13.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
