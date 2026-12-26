@@ -171,6 +171,17 @@ pub enum Error {
         /// Why.
         reason: String,
     },
+    /// The application's backend lacks a piece an endpoint needs, or names one twice (spec 004,
+    /// FR-037).
+    #[error("the cryptographic backend is refused: {0}")]
+    Backend(#[from] crate::backend::Refused),
+    /// A relay is declared under the Web PKI, and the backend gives no Web PKI check to check it with
+    /// (spec 004, FR-040).
+    #[error("the relay {url} is declared under the Web PKI, and the cryptographic backend gives no Web PKI check")]
+    Unverifiable {
+        /// The relay.
+        url: crate::relay::RelayUrl,
+    },
     /// The endpoint is closed.
     #[error("the endpoint is closed")]
     Closed,

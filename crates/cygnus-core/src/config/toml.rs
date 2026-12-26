@@ -15,7 +15,6 @@
 //! listen = "[::]:7523"
 //! alpn = "cygnus"
 //! versions = [1]
-//! group = 0xFE31
 //! port-mapping = false       # true asks the local router to map the port
 //! network = "<64 hexadecimal digits>"   # the network's root key; by default the root the chain ends at
 //! members = false              # true serves the members' protocol (spec 007)
@@ -88,14 +87,14 @@ use std::time::Duration;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, Found, Named, Options, Window, PEERS_PATHS};
+use super::{Config, Error, Found, Named, Options, Window};
 use crate::relay::{self, Check, Relay, RelayUrl, Relays};
 use crate::access::{Access, Direction, Prefix as Network, Rule, Selector, Via};
 use crate::admission::GroupName;
 use crate::chain::{Chain, LinkId};
 use crate::identity::{hex_bytes, IdentityKey, PublicKey};
 use crate::lists::{Blacklist, Group, Whitelist};
-use crate::tls::{CipherSuite, Credentials, KeyExchange, Profile};
+use crate::tls::Credentials;
 
 /// The whole text.
 #[derive(Deserialize)]
@@ -177,11 +176,6 @@ struct Endpoint {
     alpn: Option<String>,
     /// The versions, newest first.
     versions: Option<Vec<u16>>,
-    /// The hybrid's group number.
-    group: Option<u16>,
-    /// `[endpoint.crypto]`.
-    #[serde(default)]
-    crypto: CryptoEntry,
     /// Whether to ask the router for a port mapping.
     port_mapping: Option<bool>,
     /// The network's root key, in hexadecimal.
@@ -201,30 +195,6 @@ struct Endpoint {
     /// `[endpoint.timing]`.
     #[serde(default)]
     timing: Timing,
-}
-
-/// `[endpoint.crypto]`: what TLS offers, to peers and to the transport's servers alike.
-#[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-struct CryptoEntry {
-    /// The key exchanges, in order.
-    key_exchanges: Option<Vec<String>>,
-    /// The cipher suites, in order.
-    cipher_suites: Option<Vec<String>>,
-}
-
-/// The profile of the lists given, at `path`, each left out taking its default's; a word cygnus does not
-/// offer refused.
-fn profile_of(path: (&'static str, &'static str), exchanges: Option<Vec<String>>, suites: Option<Vec<String>>, default: Profile) -> Result<Profile, Error> {
-    let key_exchanges = match exchanges {
-        Some(words) => words.into_iter().map(|word| KeyExchange::from_word(&word).ok_or_else(|| invalid(path.0, word, "a key exchange cygnus offers"))).collect::<Result<_, _>>()?,
-        None => default.key_exchanges,
-    };
-    let cipher_suites = match suites {
-        Some(words) => words.into_iter().map(|word| CipherSuite::from_word(&word).ok_or_else(|| invalid(path.1, word, "a cipher suite cygnus offers"))).collect::<Result<_, _>>()?,
-        None => default.cipher_suites,
-    };
-    Ok(Profile { key_exchanges, cipher_suites })
 }
 
 /// `[endpoint.limits]`.
@@ -399,8 +369,6 @@ fn options(endpoint: Endpoint, found: FoundEntry, relays: RelaysEntry) -> Result
         listen,
         alpn: endpoint.alpn.map_or(defaults.alpn, String::into_bytes),
         versions: endpoint.versions.unwrap_or(defaults.versions),
-        peers: profile_of(PEERS_PATHS, endpoint.crypto.key_exchanges, endpoint.crypto.cipher_suites, defaults.peers)?,
-        group: endpoint.group.unwrap_or(defaults.group),
         message: endpoint.limits.message.unwrap_or(defaults.message),
         connections: endpoint.limits.connections.unwrap_or(defaults.connections),
         streams: endpoint.limits.streams.unwrap_or(defaults.streams),

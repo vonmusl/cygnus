@@ -7,8 +7,10 @@
 //!   handshake's signature verifies under it. Nothing else the certificate says is read — its names, its
 //!   issuer, its dates —, since cygnus reads no clock and a key is the name (constitution, Principle
 //!   III). The operator's certificate is self-signed, and any tool may make it.
-//! - **or valid under the Web PKI**, when a relay there is declared so: the transport's own Web PKI
-//!   verifier decides, as for any stock relay.
+//! - **or valid under the Web PKI**, when a relay there is declared so: the transport's Web PKI
+//!   verifier decides, as for any stock relay, its roots embedded in the transport and its signatures
+//!   checked by the backend's own algorithms (spec 004, FR-040). A backend that gives none checks no
+//!   relay so: such a relay is refused.
 //!
 //! A certificate from a host no relay is known at is refused: a node goes through no relay it was not
 //! told of, whatever a peer's address names (FR-001).
@@ -17,7 +19,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, CryptoProvider};
+use rustls::crypto::{verify_tls12_signature, verify_tls13_signature, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::ParsedCertificate;
 use rustls::{CertificateError, DigitallySignedStruct, Error, SignatureScheme};
@@ -60,10 +62,12 @@ fn is_key(der: &[u8], key: &PublicKey) -> bool {
 pub(crate) struct Relays {
     /// What the relays a node knows say.
     pins: Arc<dyn Pins>,
-    /// The transport's Web PKI verifier, for the relays declared under it.
-    web_pki: Arc<dyn ServerCertVerifier>,
-    /// The provider whose signature algorithms verify a handshake's signature.
-    provider: Arc<CryptoProvider>,
+    /// The transport's Web PKI verifier, for the relays declared under it; none when the backend gives
+    /// no Web PKI check.
+    web_pki: Option<Arc<dyn ServerCertVerifier>>,
+    /// What verifies a handshake's signature: the identity's Ed25519, and the backend's algorithms for
+    /// every other scheme.
+    signatures: WebPkiSupportedAlgorithms,
 }
 
 impl fmt::Debug for Relays {
@@ -73,10 +77,10 @@ impl fmt::Debug for Relays {
     }
 }
 
-/// The verifier of the transport's servers over `pins`, delegating the Web PKI to `web_pki` and
-/// verifying signatures with `provider`'s algorithms.
-pub(crate) fn verifier(pins: Arc<dyn Pins>, web_pki: Arc<dyn ServerCertVerifier>, provider: Arc<CryptoProvider>) -> Arc<dyn ServerCertVerifier> {
-    Arc::new(Relays { pins, web_pki, provider })
+/// The verifier of the transport's servers over `pins`, delegating the Web PKI to `web_pki` when
+/// there is one, and verifying handshake signatures with `signatures`.
+pub(crate) fn verifier(pins: Arc<dyn Pins>, web_pki: Option<Arc<dyn ServerCertVerifier>>, signatures: WebPkiSupportedAlgorithms) -> Arc<dyn ServerCertVerifier> {
+    Arc::new(Relays { pins, web_pki, signatures })
 }
 
 impl ServerCertVerifier for Relays {
@@ -99,7 +103,10 @@ impl ServerCertVerifier for Relays {
             Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure)
         };
         if pinned.web_pki {
-            return self.web_pki.verify_server_cert(end_entity, intermediates, server_name, ocsp, now).inspect_err(|_| {
+            let Some(web_pki) = &self.web_pki else {
+                return Err(refused(if pinned.keys.is_empty() { "the backend gives no Web PKI check" } else { "its key is none of those declared there, and the backend gives no Web PKI check" }));
+            };
+            return web_pki.verify_server_cert(end_entity, intermediates, server_name, ocsp, now).inspect_err(|_| {
                 self.pins.refused(&host, if pinned.keys.is_empty() { "it is not valid under the Web PKI" } else { "its key is none of those declared there, and it is not valid under the Web PKI" });
             });
         }
@@ -111,17 +118,17 @@ impl ServerCertVerifier for Relays {
 
     /// A TLS 1.2 signature, under the certificate's own key.
     fn verify_tls12_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls12_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        verify_tls12_signature(message, cert, dss, &self.signatures)
     }
 
     /// A TLS 1.3 signature, under the certificate's own key — the pinned key, once the certificate
     /// passed.
     fn verify_tls13_signature(&self, message: &[u8], cert: &CertificateDer<'_>, dss: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls13_signature(message, cert, dss, &self.provider.signature_verification_algorithms)
+        verify_tls13_signature(message, cert, dss, &self.signatures)
     }
 
-    /// Every scheme the provider verifies, Ed25519 among them.
+    /// Every scheme verified: Ed25519 first, then the backend's.
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.provider.signature_verification_algorithms.supported_schemes()
+        self.signatures.supported_schemes()
     }
 }

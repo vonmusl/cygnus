@@ -1,133 +1,52 @@
-//! # An application's own cryptography (spec 004, FR-032, FR-033; constitution, Principle III).
+//! # The application's backend, as the TLS library takes it (spec 004, FR-018, FR-032, FR-033,
+//! FR-040; constitution, Principle III).
 //!
-//! The key exchange and the cipher suite are pluggable: besides the ones cygnus offers, an application
-//! may bring its own, written with any code and any generator it trusts, through two small interfaces
-//! that speak cygnus's types alone — [`CustomKeyExchange`] and [`CustomCipherSuite`]. This module makes
-//! them the TLS library's, so that the rest of cygnus uses them as it uses its built-in ones.
+//! The backend speaks cygnus's interfaces (`crate::backend`); this module makes each piece the TLS
+//! library's, so that no type of the TLS library reaches an application:
+//! - a key exchange becomes a TLS group ([`Group`]): the dialing end starts it, the accepting end
+//!   answers the dialing end's share at once ([`crate::backend::KeyExchange::respond`]);
+//! - a cipher suite becomes a TLS 1.3 suite ([`suite`]), its transcript hash and HKDF the key
+//!   schedule's, and one keyed AEAD sealing QUIC's packets — the nonce the IV with the packet number,
+//!   and the path on a multipath connection, folded in (RFC 9001 §5.3) —, TLS's records — the nonce the
+//!   IV with the record's sequence number folded in, the associated data the record's header (RFC 8446
+//!   §5.2, §5.3) —, which a relay over TCP carries, and the transport's address-validation tokens;
+//!   QUIC's header protection is the suite's mask, applied as RFC 9001 §5.4.1 says;
+//! - the generator gives every random value the TLS library draws ([`Source`]);
+//! - the Web PKI's checks become the TLS library's signature algorithms ([`Signature`]).
 //!
-//! A key exchange names its TLS group number, starts with a public share, and completes with the
-//! peer's share into a secret; a key encapsulation answers the client's share at once ([`respond`]).
-//! A cipher suite names its TLS suite number and the hash of its key schedule, seals and opens a QUIC
-//! packet in place under a key, a 12-byte nonce and the header as associated data, with a 16-byte tag,
-//! and gives the 5-byte mask that protects the header from a key and a 16-byte sample (RFC 9001 §5.3,
-//! §5.4). The nonce is the IV and the packet number — and the path, on a multipath connection — as
-//! QUIC lays them out; the key schedule's hash and HKDF are the backend's of the hash named. QUIC never
-//! protects TLS records, so a suite's record encrypter and decrypter refuse to be used.
+//! The TLS library also asks for a key provider: the transport signs with the node's key through its
+//! own resolver, so the one given here loads no key ([`NO_KEYS`]).
 //!
-//! [`respond`]: CustomKeyExchange::respond
+//! A key is expanded once, when the TLS library sets it; a backend that refuses one gives the TLS
+//! library a key that refuses every packet and record, so the connection fails rather than running
+//! unprotected.
 
 use std::fmt;
 use std::sync::Arc;
 
-use rustls::crypto::cipher::{AeadKey, InboundOpaqueMessage, InboundPlainMessage, Iv, MessageDecrypter, MessageEncrypter, Nonce, OutboundOpaqueMessage, OutboundPlainMessage, Tls13AeadAlgorithm, UnsupportedOperationError};
-use rustls::crypto::{ActiveKeyExchange, CompletedKeyExchange, SharedSecret, SupportedKxGroup};
+use rustls::crypto::cipher::{make_tls13_aad, AeadKey, InboundOpaqueMessage, InboundPlainMessage, Iv, MessageDecrypter, MessageEncrypter, Nonce, OutboundOpaqueMessage, OutboundPlainMessage, PrefixedPayload, Tls13AeadAlgorithm, UnsupportedOperationError};
+use rustls::crypto::hash::{self, HashAlgorithm};
+use rustls::crypto::tls13::{Hkdf, HkdfExpander, OkmBlock, OutputLengthError};
+use rustls::crypto::{hmac, ActiveKeyExchange, CompletedKeyExchange, GetRandomFailed, KeyProvider, SecureRandom, SharedSecret, SupportedKxGroup};
 use rustls::ffdhe_groups::FfdheGroup;
+use rustls::pki_types::{AlgorithmIdentifier, InvalidSignature, PrivateKeyDer, SignatureVerificationAlgorithm};
 use rustls::quic::{self, HeaderProtectionKey, PacketKey, Tag};
-use rustls::{CipherSuiteCommon, ConnectionTrafficSecrets, Error as TlsError, NamedGroup, ProtocolVersion, SupportedCipherSuite, Tls13CipherSuite};
-use zeroize::Zeroizing;
+use rustls::sign::SigningKey;
+use rustls::{CipherSuiteCommon, ConnectionTrafficSecrets, ContentType, Error as TlsError, NamedGroup, ProtocolVersion, SupportedCipherSuite, Tls13CipherSuite};
 
-/// The length of a QUIC packet's authentication tag, which every suite QUIC carries has.
-pub const TAG_LEN: usize = 16;
+use crate::backend::{Aead, CipherSuite, CryptoError, Hash, HashState, HeaderProtection, KeyExchange, KeySchedule, PendingExchange, WebPki, NONCE_LEN, SAMPLE_LEN, TAG_LEN};
+use crate::random::Random;
 
-/// The length of the sample header protection takes (RFC 9001 §5.4.2).
-pub const SAMPLE_LEN: usize = 16;
-
-/// What went wrong in an application's own cryptography, in its own words.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{reason}")]
-pub struct CryptoError {
-    /// Why.
-    reason: String,
-}
-
-impl CryptoError {
-    /// The error of `reason`.
-    pub fn new(reason: impl Into<String>) -> CryptoError {
-        CryptoError { reason: reason.into() }
-    }
-
-    /// Why.
-    pub fn reason(&self) -> &str {
-        &self.reason
-    }
-}
-
-/// A key exchange started: this end's public share, kept until the peer's arrives.
-pub trait PendingExchange: Send + Sync {
-    /// This end's public share, sent to the peer.
-    fn share(&self) -> &[u8];
-
-    /// The secret both ends agree, from the peer's share; refused when the share is not one.
-    fn complete(self: Box<Self>, peer: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError>;
-}
-
-/// An application's own key exchange (FR-032), used as cygnus uses its built-in ones.
-pub trait CustomKeyExchange: Send + Sync + fmt::Debug {
-    /// The TLS group number it goes by on the wire.
-    fn group(&self) -> u16;
-
-    /// The dialing end's half: a fresh exchange, with its public share.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError>;
-
-    /// The accepting end's whole part, from the dialing end's share: its own share and the secret. By
-    /// default it starts an exchange and completes it with the peer's share; a key encapsulation
-    /// answers here at once, its share the ciphertext.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
-        let pending = self.start()?;
-        let share = pending.share().to_vec();
-        Ok((share, pending.complete(peer)?))
-    }
-}
-
-/// The hash a cipher suite's key schedule runs on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Hash {
-    /// SHA-256.
-    Sha256,
-    /// SHA-384.
-    Sha384,
-}
-
-/// An application's own cipher suite (FR-033), used as cygnus uses its built-in ones.
-pub trait CustomCipherSuite: Send + Sync + fmt::Debug {
-    /// The TLS cipher suite number it goes by on the wire.
-    fn suite(&self) -> u16;
-
-    /// The hash of its key schedule.
-    fn hash(&self) -> Hash;
-
-    /// The length of its keys, in bytes — the packet key's and the header protection key's.
-    fn key_len(&self) -> usize;
-
-    /// Seals `payload` in place under `key` and `nonce`, `aad` authenticated with it, and gives the
-    /// 16-byte tag.
-    fn seal(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8]) -> Result<[u8; TAG_LEN], CryptoError>;
-
-    /// Opens `payload` in place under `key` and `nonce`, `aad` and `tag` checked; refused when they do
-    /// not check.
-    fn open(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8], tag: &[u8; TAG_LEN]) -> Result<(), CryptoError>;
-
-    /// The 5-byte mask that protects a packet's header, from the header protection `key` and a
-    /// `sample` of the packet (RFC 9001 §5.4.1).
-    fn header_mask(&self, key: &[u8], sample: &[u8; SAMPLE_LEN]) -> Result<[u8; 5], CryptoError>;
-
-    /// The packets one key may seal before it must change (RFC 9001 §6.6); 2^23 by default.
-    fn confidentiality_limit(&self) -> u64 {
-        1 << 23
-    }
-
-    /// The packets one key may fail to open before the connection must end; 2^36 by default.
-    fn integrity_limit(&self) -> u64 {
-        1 << 36
-    }
-}
+/// The longest output HKDF-Expand gives: 255 blocks of the hash (RFC 5869 §2.3, which RFC 8446 §7.1
+/// uses).
+const HKDF_BLOCKS: usize = 255;
 
 /// The refusal of a peer's share, as TLS takes it.
 fn refused_share(error: CryptoError) -> TlsError {
     TlsError::General(format!("the key exchange refused the peer's share: {error}"))
 }
 
-/// An application's key exchange started, as TLS holds it.
+/// A key exchange started, as TLS holds it.
 struct Active {
     /// The group's number.
     group: u16,
@@ -158,11 +77,11 @@ impl ActiveKeyExchange for Active {
     }
 }
 
-/// An application's key exchange as a TLS group.
-pub(crate) struct Group(pub(crate) Arc<dyn CustomKeyExchange>);
+/// A key exchange of the backend as a TLS group.
+pub(crate) struct Group(pub(crate) &'static dyn KeyExchange);
 
 impl fmt::Debug for Group {
-    /// The application's own words for it.
+    /// The backend's own words for it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?}", self.0)
     }
@@ -186,7 +105,7 @@ impl SupportedKxGroup for Group {
         None
     }
 
-    /// The number the application gave.
+    /// The number the backend gave.
     fn name(&self) -> NamedGroup {
         NamedGroup::from(self.0.group())
     }
@@ -197,35 +116,210 @@ impl SupportedKxGroup for Group {
     }
 }
 
-/// The refusal of a packet that does not open, as TLS takes it.
+/// A hash of the key schedule running over a transcript, as TLS holds it.
+struct Running {
+    /// The hash.
+    hash: Hash,
+    /// Its state.
+    state: Box<dyn HashState>,
+}
+
+impl Running {
+    /// The output of `state`, ended.
+    fn output(hash: Hash, state: Box<dyn HashState>) -> hash::Output {
+        let mut out = [0u8; 64];
+        state.finish(&mut out[..hash.output_len()]);
+        hash::Output::new(&out[..hash.output_len()])
+    }
+}
+
+impl hash::Context for Running {
+    /// The hash so far, the running one left as it was.
+    fn fork_finish(&self) -> hash::Output {
+        Running::output(self.hash, self.state.fork())
+    }
+
+    /// A copy that runs on apart.
+    fn fork(&self) -> Box<dyn hash::Context> {
+        Box::new(Running { hash: self.hash, state: self.state.fork() })
+    }
+
+    /// The hash, ended.
+    fn finish(self: Box<Self>) -> hash::Output {
+        Running::output(self.hash, self.state)
+    }
+
+    /// Feeds `data`.
+    fn update(&mut self, data: &[u8]) {
+        self.state.update(data);
+    }
+}
+
+/// The key schedule of a suite as TLS's hash and HKDF.
+struct Schedule(&'static dyn KeySchedule);
+
+impl Schedule {
+    /// The length of the schedule's hash.
+    fn len(&self) -> usize {
+        self.0.hash().output_len()
+    }
+
+    /// An expander over the pseudorandom key HKDF-Extract gives of `secret` under `salt` — no salt
+    /// standing for the hash's length of zeros (RFC 5869 §2.2).
+    fn extracted(&self, salt: Option<&[u8]>, secret: &[u8]) -> Box<dyn HkdfExpander> {
+        let mut prk = [0u8; 64];
+        self.0.extract(salt.unwrap_or(&[]), secret, &mut prk[..self.len()]);
+        Box::new(Expander { schedule: self.0, prk: OkmBlock::new(&prk[..self.len()]) })
+    }
+}
+
+impl hash::Hash for Schedule {
+    /// A running hash, empty.
+    fn start(&self) -> Box<dyn hash::Context> {
+        Box::new(Running { hash: self.0.hash(), state: self.0.start() })
+    }
+
+    /// The hash of `data`, at once.
+    fn hash(&self, data: &[u8]) -> hash::Output {
+        let mut state = self.0.start();
+        state.update(data);
+        Running::output(self.0.hash(), state)
+    }
+
+    /// The hash's length.
+    fn output_len(&self) -> usize {
+        self.len()
+    }
+
+    /// Which hash, as TLS names it.
+    fn algorithm(&self) -> HashAlgorithm {
+        match self.0.hash() {
+            Hash::Sha256 => HashAlgorithm::SHA256,
+            Hash::Sha384 => HashAlgorithm::SHA384,
+        }
+    }
+}
+
+impl Hkdf for Schedule {
+    /// HKDF-Extract of the hash's length of zeros.
+    fn extract_from_zero_ikm(&self, salt: Option<&[u8]>) -> Box<dyn HkdfExpander> {
+        let zeros = [0u8; 64];
+        self.extracted(salt, &zeros[..self.len()])
+    }
+
+    /// HKDF-Extract of `secret`.
+    fn extract_from_secret(&self, salt: Option<&[u8]>, secret: &[u8]) -> Box<dyn HkdfExpander> {
+        self.extracted(salt, secret)
+    }
+
+    /// An expander over a pseudorandom key already made.
+    fn expander_for_okm(&self, okm: &OkmBlock) -> Box<dyn HkdfExpander> {
+        Box::new(Expander { schedule: self.0, prk: OkmBlock::new(okm.as_ref()) })
+    }
+
+    /// The HMAC of `message` under `key`.
+    fn hmac_sign(&self, key: &OkmBlock, message: &[u8]) -> hmac::Tag {
+        let mut tag = [0u8; 64];
+        self.0.hmac(key.as_ref(), &[message], &mut tag[..self.len()]);
+        hmac::Tag::new(&tag[..self.len()])
+    }
+}
+
+/// HKDF-Expand over one pseudorandom key.
+struct Expander {
+    /// The key schedule.
+    schedule: &'static dyn KeySchedule,
+    /// The pseudorandom key, wiped when dropped.
+    prk: OkmBlock,
+}
+
+impl HkdfExpander for Expander {
+    /// `output` filled, refused past 255 blocks of the hash before the backend is asked.
+    fn expand_slice(&self, info: &[&[u8]], output: &mut [u8]) -> Result<(), OutputLengthError> {
+        if output.len() > HKDF_BLOCKS * self.hash_len() {
+            return Err(OutputLengthError);
+        }
+        self.schedule.expand(self.prk.as_ref(), info, output);
+        Ok(())
+    }
+
+    /// One block of the hash.
+    fn expand_block(&self, info: &[&[u8]]) -> OkmBlock {
+        let mut block = [0u8; 64];
+        self.schedule.expand(self.prk.as_ref(), info, &mut block[..self.hash_len()]);
+        OkmBlock::new(&block[..self.hash_len()])
+    }
+
+    /// The hash's length.
+    fn hash_len(&self) -> usize {
+        self.schedule.hash().output_len()
+    }
+}
+
+/// The refusal of a packet or record that does not open, as TLS takes it.
 fn not_opened(_error: CryptoError) -> TlsError {
     TlsError::DecryptError
 }
 
-/// A QUIC packet key of an application's suite: its key and IV.
+/// A key the backend refused, as an AEAD that refuses everything: the connection fails rather than
+/// sending a byte it could not protect.
+struct Refusing;
+
+impl Aead for Refusing {
+    /// Refused.
+    fn seal(&self, _: &[u8; NONCE_LEN], _: &[u8], _: &mut [u8]) -> Result<[u8; TAG_LEN], CryptoError> {
+        Err(CryptoError::new("the backend refused the key"))
+    }
+
+    /// Refused.
+    fn open(&self, _: &[u8; NONCE_LEN], _: &[u8], _: &mut [u8], _: &[u8; TAG_LEN]) -> Result<(), CryptoError> {
+        Err(CryptoError::new("the backend refused the key"))
+    }
+}
+
+impl HeaderProtection for Refusing {
+    /// Refused.
+    fn mask(&self, _: &[u8; SAMPLE_LEN]) -> Result<[u8; 5], CryptoError> {
+        Err(CryptoError::new("the backend refused the key"))
+    }
+}
+
+/// The suite's AEAD under `key`, or one that refuses everything when the backend refuses the key.
+fn aead(suite: &dyn CipherSuite, key: &AeadKey) -> Box<dyn Aead> {
+    suite.aead(key.as_ref()).unwrap_or_else(|_| Box::new(Refusing))
+}
+
+/// Opens `payload` — the sealed bytes, then the tag — in place under `nonce` and `aad`, and gives the
+/// length of the plain bytes.
+fn opened(aead: &dyn Aead, nonce: &[u8; NONCE_LEN], aad: &[u8], payload: &mut [u8]) -> Result<usize, TlsError> {
+    let length = payload.len().checked_sub(TAG_LEN).ok_or(TlsError::DecryptError)?;
+    let (sealed, tag) = payload.split_at_mut(length);
+    let tag: [u8; TAG_LEN] = (&*tag).try_into().map_err(|_| TlsError::DecryptError)?;
+    aead.open(nonce, aad, sealed, &tag).map_err(not_opened)?;
+    Ok(length)
+}
+
+/// A QUIC packet key: the suite's AEAD under it, and the IV the nonces come from.
 struct Packets {
-    /// The suite.
-    suite: Arc<dyn CustomCipherSuite>,
-    /// The key.
-    key: Zeroizing<Vec<u8>>,
-    /// The IV the nonces come from.
+    /// The AEAD.
+    aead: Box<dyn Aead>,
+    /// The IV.
     iv: Iv,
+    /// The suite's limits: confidentiality, integrity.
+    limits: (u64, u64),
 }
 
 impl Packets {
-    /// Seals `payload` under the nonce `nonce`, `header` its associated data.
+    /// Seals `payload` under `nonce`, `header` its associated data.
     fn seal(&self, nonce: Nonce, header: &[u8], payload: &mut [u8]) -> Result<Tag, TlsError> {
-        let tag = self.suite.seal(&self.key, &nonce.0, header, payload).map_err(|_| TlsError::EncryptError)?;
+        let tag = self.aead.seal(&nonce.0, header, payload).map_err(|_| TlsError::EncryptError)?;
         Ok(Tag::from(&tag[..]))
     }
 
-    /// Opens `payload` — the sealed bytes, then the tag — under the nonce `nonce`, `header` its
-    /// associated data, and gives the plain bytes.
+    /// Opens `payload` — the sealed bytes, then the tag — under `nonce`, `header` its associated data,
+    /// and gives the plain bytes.
     fn open<'a>(&self, nonce: Nonce, header: &[u8], payload: &'a mut [u8]) -> Result<&'a [u8], TlsError> {
-        let length = payload.len().checked_sub(TAG_LEN).ok_or(TlsError::DecryptError)?;
-        let (sealed, tag) = payload.split_at_mut(length);
-        let tag: [u8; TAG_LEN] = (&*tag).try_into().map_err(|_| TlsError::DecryptError)?;
-        self.suite.open(&self.key, &nonce.0, header, sealed, &tag).map_err(not_opened)?;
+        let length = opened(&*self.aead, &nonce.0, header, payload)?;
         Ok(&payload[..length])
     }
 }
@@ -258,22 +352,17 @@ impl PacketKey for Packets {
 
     /// The suite's.
     fn confidentiality_limit(&self) -> u64 {
-        self.suite.confidentiality_limit()
+        self.limits.0
     }
 
     /// The suite's.
     fn integrity_limit(&self) -> u64 {
-        self.suite.integrity_limit()
+        self.limits.1
     }
 }
 
-/// The header protection key of an application's suite.
-struct Headers {
-    /// The suite.
-    suite: Arc<dyn CustomCipherSuite>,
-    /// The key.
-    key: Zeroizing<Vec<u8>>,
-}
+/// QUIC's header protection under one key.
+struct Headers(Box<dyn HeaderProtection>);
 
 impl Headers {
     /// Applies the mask of `sample` to the first byte and the packet number, as RFC 9001 §5.4.1 does:
@@ -282,7 +371,7 @@ impl Headers {
     /// before protecting and after unprotecting (`masked`).
     fn apply(&self, sample: &[u8], first: &mut u8, packet_number: &mut [u8], masked: bool) -> Result<(), TlsError> {
         let sample: [u8; SAMPLE_LEN] = sample.try_into().map_err(|_| TlsError::General("a header sample is not 16 bytes".to_string()))?;
-        let mask = self.suite.header_mask(&self.key, &sample).map_err(|error| TlsError::General(format!("the header mask failed: {error}")))?;
+        let mask = self.0.mask(&sample).map_err(|error| TlsError::General(format!("the header mask failed: {error}")))?;
         let bits = if *first & 0x80 == 0x80 { 0x0f } else { 0x1f };
         let plain = if masked { *first ^ (mask[0] & bits) } else { *first };
         let length = usize::from(plain & 0x03) + 1;
@@ -314,40 +403,56 @@ impl HeaderProtectionKey for Headers {
     }
 }
 
-/// A TLS record encrypter that refuses: QUIC never protects TLS records.
-struct NoRecords;
+/// TLS's records under one key, sealed and opened as TLS 1.3 does (RFC 8446 §5.2): the content type
+/// after the bytes, the record's header as associated data, the nonce the IV with the sequence number
+/// folded in.
+struct Records {
+    /// The AEAD.
+    aead: Box<dyn Aead>,
+    /// The IV.
+    iv: Iv,
+}
 
-impl MessageEncrypter for NoRecords {
-    /// Refused.
-    fn encrypt(&mut self, _msg: OutboundPlainMessage<'_>, _seq: u64) -> Result<OutboundOpaqueMessage, TlsError> {
-        Err(TlsError::EncryptError)
+impl MessageEncrypter for Records {
+    /// Seals a record.
+    fn encrypt(&mut self, msg: OutboundPlainMessage<'_>, seq: u64) -> Result<OutboundOpaqueMessage, TlsError> {
+        let total = self.encrypted_payload_len(msg.payload.len());
+        let mut payload = PrefixedPayload::with_capacity(total);
+        payload.extend_from_chunks(&msg.payload);
+        payload.extend_from_slice(&[u8::from(msg.typ)]);
+        let tag = self.aead.seal(&Nonce::new(&self.iv, seq).0, &make_tls13_aad(total), payload.as_mut()).map_err(|_| TlsError::EncryptError)?;
+        payload.extend_from_slice(&tag);
+        Ok(OutboundOpaqueMessage::new(ContentType::ApplicationData, ProtocolVersion::TLSv1_2, payload))
     }
 
-    /// The tag's length, were it used.
+    /// The bytes, the content type and the tag.
     fn encrypted_payload_len(&self, payload_len: usize) -> usize {
         payload_len + 1 + TAG_LEN
     }
 }
 
-impl MessageDecrypter for NoRecords {
-    /// Refused.
-    fn decrypt<'a>(&mut self, _msg: InboundOpaqueMessage<'a>, _seq: u64) -> Result<InboundPlainMessage<'a>, TlsError> {
-        Err(TlsError::DecryptError)
+impl MessageDecrypter for Records {
+    /// Opens a record, its padding and content type taken off.
+    fn decrypt<'a>(&mut self, mut msg: InboundOpaqueMessage<'a>, seq: u64) -> Result<InboundPlainMessage<'a>, TlsError> {
+        let aad = make_tls13_aad(msg.payload.len());
+        let length = opened(&*self.aead, &Nonce::new(&self.iv, seq).0, &aad, &mut msg.payload)?;
+        msg.payload.truncate(length);
+        msg.into_tls13_unpadded_message()
     }
 }
 
-/// An application's suite as TLS's AEAD and QUIC's packet protection.
-struct Aead(Arc<dyn CustomCipherSuite>);
+/// A cipher suite of the backend as TLS's AEAD and QUIC's packet protection.
+struct Protection(&'static dyn CipherSuite);
 
-impl Tls13AeadAlgorithm for Aead {
-    /// Refused: QUIC never protects TLS records.
-    fn encrypter(&self, _key: AeadKey, _iv: Iv) -> Box<dyn MessageEncrypter> {
-        Box::new(NoRecords)
+impl Tls13AeadAlgorithm for Protection {
+    /// The records' encrypter under `key` and `iv`.
+    fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
+        Box::new(Records { aead: aead(self.0, &key), iv })
     }
 
-    /// Refused, as the encrypter.
-    fn decrypter(&self, _key: AeadKey, _iv: Iv) -> Box<dyn MessageDecrypter> {
-        Box::new(NoRecords)
+    /// The records' decrypter under `key` and `iv`.
+    fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
+        Box::new(Records { aead: aead(self.0, &key), iv })
     }
 
     /// The suite's.
@@ -355,21 +460,22 @@ impl Tls13AeadAlgorithm for Aead {
         self.0.key_len()
     }
 
-    /// Never handed out.
+    /// Never handed out: no key leaves cygnus for a kernel's TLS.
     fn extract_keys(&self, _key: AeadKey, _iv: Iv) -> Result<ConnectionTrafficSecrets, UnsupportedOperationError> {
         Err(UnsupportedOperationError)
     }
 }
 
-impl quic::Algorithm for Aead {
+impl quic::Algorithm for Protection {
     /// A packet key of `key` and `iv`.
     fn packet_key(&self, key: AeadKey, iv: Iv) -> Box<dyn PacketKey> {
-        Box::new(Packets { suite: Arc::clone(&self.0), key: Zeroizing::new(key.as_ref().to_vec()), iv })
+        Box::new(Packets { aead: aead(self.0, &key), iv, limits: (self.0.confidentiality_limit(), self.0.integrity_limit()) })
     }
 
     /// A header protection key of `key`.
     fn header_protection_key(&self, key: AeadKey) -> Box<dyn HeaderProtectionKey> {
-        Box::new(Headers { suite: Arc::clone(&self.0), key: Zeroizing::new(key.as_ref().to_vec()) })
+        let protection = self.0.header_protection(key.as_ref()).unwrap_or_else(|_| Box::new(Refusing));
+        Box::new(Headers(protection))
     }
 
     /// The suite's.
@@ -378,16 +484,70 @@ impl quic::Algorithm for Aead {
     }
 }
 
-/// An application's suite as a TLS 1.3 suite, the hash and HKDF of its key schedule taken from
-/// `same_hash`, the backend's suite of that hash — made `'static` for TLS, kept for the life of the
-/// process.
-pub(crate) fn suite(own: Arc<dyn CustomCipherSuite>, same_hash: &'static Tls13CipherSuite) -> SupportedCipherSuite {
-    let aead: &'static Aead = Box::leak(Box::new(Aead(Arc::clone(&own))));
+/// A cipher suite of the backend as a TLS 1.3 suite — its hash and HKDF the key schedule's, its AEAD
+/// and packet protection the suite's —, made `'static` for TLS, kept for the life of the process.
+pub(crate) fn suite(own: &'static dyn CipherSuite) -> SupportedCipherSuite {
+    let protection: &'static Protection = Box::leak(Box::new(Protection(own)));
+    let schedule: &'static Schedule = Box::leak(Box::new(Schedule(own.key_schedule())));
     let suite: &'static Tls13CipherSuite = Box::leak(Box::new(Tls13CipherSuite {
-        common: CipherSuiteCommon { suite: rustls::CipherSuite::from(own.suite()), hash_provider: same_hash.common.hash_provider, confidentiality_limit: own.confidentiality_limit() },
-        hkdf_provider: same_hash.hkdf_provider,
-        aead_alg: aead,
-        quic: Some(aead),
+        common: CipherSuiteCommon { suite: rustls::CipherSuite::from(own.suite()), hash_provider: schedule, confidentiality_limit: own.confidentiality_limit() },
+        hkdf_provider: schedule,
+        aead_alg: protection,
+        quic: Some(protection),
     }));
     SupportedCipherSuite::Tls13(suite)
+}
+
+/// What TLS draws — the randoms of every handshake, and anything else it asks for — taken from the
+/// backend's generator (FR-018).
+pub(crate) struct Source(pub(crate) &'static dyn Random);
+
+impl fmt::Debug for Source {
+    /// A fixed text: a generator's state is never shown.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the backend's generator")
+    }
+}
+
+impl SecureRandom for Source {
+    /// `buf` filled by the generator; a draw that fails fails the handshake.
+    fn fill(&self, buf: &mut [u8]) -> Result<(), GetRandomFailed> {
+        self.0.fill(buf).map_err(|_| GetRandomFailed)
+    }
+}
+
+/// The key provider TLS asks for, which loads no key: the transport signs with the node's key through
+/// its own resolver, and nothing else is ever signed.
+#[derive(Debug)]
+pub(crate) struct NoKeys;
+
+/// The one there is.
+pub(crate) static NO_KEYS: NoKeys = NoKeys;
+
+impl KeyProvider for NoKeys {
+    /// Refused: no key is loaded through the provider.
+    fn load_private_key(&self, _key_der: PrivateKeyDer<'static>) -> Result<Arc<dyn SigningKey>, TlsError> {
+        Err(TlsError::General("cygnus loads no signing key through the provider: the transport signs with the node's identity key".to_string()))
+    }
+}
+
+/// A signature check of the backend's Web PKI as one of TLS's signature algorithms.
+#[derive(Debug)]
+pub(crate) struct Signature(pub(crate) &'static dyn WebPki);
+
+impl SignatureVerificationAlgorithm for Signature {
+    /// Whether `signature` is `public_key`'s signature of `message`, as the backend checks it.
+    fn verify_signature(&self, public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<(), InvalidSignature> {
+        self.0.verify(public_key, message, signature).map_err(|_| InvalidSignature)
+    }
+
+    /// The backend's identifier of the key's algorithm.
+    fn public_key_alg_id(&self) -> AlgorithmIdentifier {
+        AlgorithmIdentifier::from_slice(self.0.public_key_algorithm())
+    }
+
+    /// The backend's identifier of the signature's algorithm.
+    fn signature_alg_id(&self) -> AlgorithmIdentifier {
+        AlgorithmIdentifier::from_slice(self.0.signature_algorithm())
+    }
 }

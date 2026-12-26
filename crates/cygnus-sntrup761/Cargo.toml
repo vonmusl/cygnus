@@ -1,0 +1,32 @@
+# cygnus-sntrup761 — sntrup761 and X25519 at once, as a key exchange an application may put in its
+# cygnus backend (spec 004, FR-042). cygnus-core never depends on it: cygnus implements no cryptography
+# of its own (constitution, Principle III), and this is the one construction its repository writes.
+#
+# Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh (constitution,
+# Principle XI). Not published until the maintainer says so.
+[package]
+name = "cygnus-sntrup761"
+description = "sntrup761 + X25519, the hybrid key exchange OpenSSH also uses, as a key exchange of a cygnus backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+publish = false
+
+[dependencies]
+# The interface it implements: the workspace's own crate, with none of its optional features.
+cygnus-core = { path = "../cygnus-core", version = "0.2.0", default-features = false }
+# The post-quantum half (004 AD-01), pinned to one reviewed version.
+sntrup761 = { version = "=0.4.0", default-features = false, features = ["kgen", "ecap", "dcap"] }
+# X25519, the classical half (004 AD-02); the major version the transport uses.
+curve25519-dalek = { version = "5", default-features = false, features = ["zeroize"] }
+zeroize = "1.9"
+
+[dev-dependencies]
+# cygnus-core's tests' backend (crates/cygnus-core/tests/backend/mod.rs), whose X25519 the hybrid's is
+# checked against, and on which the handshake of tests/handshake.rs runs: AWS-LC, the tests' alone.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }

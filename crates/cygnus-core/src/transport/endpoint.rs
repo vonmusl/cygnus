@@ -1,9 +1,10 @@
 //! # The endpoint — bind, dial, accept, close (spec 004, FR-001, FR-007, FR-013, FR-021, FR-025, FR-027,
-//! FR-035, FR-036; spec 007, FR-001, FR-002, FR-010, FR-011).
+//! FR-035, FR-036, FR-037, FR-040; spec 007, FR-001, FR-002, FR-010, FR-011).
 //!
 //! One endpoint per node, on one UDP port, speaking iroh's protocol: it dials peers by their key and
-//! accepts them there. Its TLS is cygnus's narrowed provider ([`crate::tls`]) under the identity's key,
-//! with no session ever resumed and no relay; its ALPNs are the application protocol's name with each
+//! accepts them there. Its TLS runs on the application's backend ([`crate::tls`]), refused before
+//! anything is built when it lacks a piece, under the identity's key, with no session ever resumed and
+//! no relay; its ALPNs are the application protocol's name with each
 //! version spoken (`name/version`), and — when the configuration turns it on — the members' protocol's
 //! (`crate::members`), whose connections the replication the application plugs in takes apart from the
 //! application's. It contacts nothing its configuration does not name: a peer is dialed at the locators
@@ -46,7 +47,8 @@ use crate::identity::PublicKey;
 use crate::members::{MemoryStore, Members, Place, Store, MAX_MEMBERS, MEMBERS_VERSION};
 use crate::relay::{Listed, RelayInfo, RelayRef, RelayUrl};
 use crate::order::Ordering;
-use crate::random::SharedRandom;
+use crate::backend::{self, Backend};
+use crate::relay::{Check, Relays};
 use crate::tls::{self, Credentials};
 
 /// The connections opened and not yet taken by the application, before the endpoint waits.
@@ -246,17 +248,34 @@ fn alpns(options: &Options) -> Vec<Vec<u8>> {
     alpns
 }
 
-/// How the transport's servers' certificates are checked (spec 004, FR-034; spec 013, FR-001): by what
-/// `relaying` knows of the host — a pinned key, or the Web PKI's embedded roots with every signature
-/// scheme the backend implements, whatever provider the transport hands in, cygnus's checking Ed25519
-/// alone, for peers —, and a host no relay is known at refused.
-fn servers(relaying: &Arc<Relaying>) -> CaTlsConfig {
+/// How the transport's servers' certificates are checked (spec 004, FR-034, FR-040; spec 013, FR-001):
+/// by what `relaying` knows of the host — a pinned key, checked with the identity's Ed25519, or the
+/// Web PKI's roots the transport embeds, the signatures checked by `backend`'s own algorithms alone,
+/// the provider the transport hands in carrying the rest —, and a host no relay is known at refused.
+fn servers<B: Backend>(relaying: &Arc<Relaying>, backend: &'static B) -> CaTlsConfig {
     let relaying = Arc::clone(relaying);
-    CaTlsConfig::custom_server_cert_verifier(Arc::new(move |_| {
-        let web_pki = CaTlsConfig::default().server_cert_verifier(tls::web_pki_provider())?;
+    CaTlsConfig::custom_server_cert_verifier(Arc::new(move |provider| {
+        let checks = tls::web_pki(backend);
+        let web_pki = match checks.web_pki {
+            Some(algorithms) => Some(CaTlsConfig::default().server_cert_verifier(tls::checking(&provider, algorithms))?),
+            None => None,
+        };
         let pins: Arc<dyn tls::relay::Pins> = Arc::clone(&relaying) as Arc<dyn tls::relay::Pins>;
-        Ok(tls::relay::verifier(pins, web_pki, tls::web_pki_provider()))
+        Ok(tls::relay::verifier(pins, web_pki, checks.handshakes))
     }))
+}
+
+/// Whether `backend` can serve an endpoint of `relays`: every piece it must give, and a Web PKI check
+/// when a relay is declared under the Web PKI (spec 004, FR-037, FR-040). Nothing is built before.
+fn usable<B: Backend>(backend: &B, relays: &Relays) -> Result<(), Error> {
+    backend::check(backend)?;
+    if backend.web_pki().is_empty() {
+        let declared = relays.home.iter().chain(relays.dial.iter().flatten());
+        if let Some(relay) = declared.into_iter().find(|relay| matches!(relay.check, Check::WebPki)) {
+            return Err(Error::Unverifiable { url: relay.url.clone() });
+        }
+    }
+    Ok(())
 }
 
 /// What the transport probes of its relays: their latency, over HTTPS and QUIC address discovery,
@@ -267,21 +286,21 @@ fn net_report() -> NetReportConfig {
     config
 }
 
-/// The transport's builder for `options`, proving `credentials`, drawing from `random`, its relays
-/// `relaying`'s: cygnus's provider, offered to peers and to the transport's servers alike, the servers
+/// The transport's builder for `options`, proving `credentials`, on `backend`, its relays
+/// `relaying`'s: the backend's provider, offered to peers and to the transport's servers alike, the servers
 /// checked by what the node knows of relays, the ALPNs, no lookup — the empty preset —, a relay map of
 /// the home candidates alone, empty when there is none (spec 013, FR-001), no captive-portal check —
 /// a plain HTTP request to port 80 of a relay's host, a service the configuration never named, readable
 /// on the wire (spec 013, FR-001; research R9 of feature 022) —, the transport of `options`, no ticket kept — so no
 /// session resumed and no early data sent (spec 004, FR-006, AD-05) —, the bind addresses, and the port
 /// mapping only when `options` turns it on (FR-027, FR-035).
-fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, relaying: &Arc<Relaying>) -> Result<iroh::endpoint::Builder, Error> {
+fn builder<B: Backend>(options: &Options, credentials: &Credentials, backend: &'static B, relaying: &Arc<Relaying>) -> Result<iroh::endpoint::Builder, Error> {
     let address = options.listen;
     let failed = |reason: String| Error::Bind { address, reason };
     let mut builder = iroh::Endpoint::builder(presets::Empty)
         .secret_key(SecretKey::from_bytes(&credentials.seed()))
-        .crypto_provider(tls::provider(random, options.group, &options.peers))
-        .ca_tls_config(servers(relaying))
+        .crypto_provider(tls::provider(backend))
+        .ca_tls_config(servers(relaying, backend))
         .alpns(alpns(options))
         .relay_mode(RelayMode::Custom(relays::map_of(&relaying.home())))
         .net_report_config(net_report())
@@ -301,10 +320,9 @@ fn builder(options: &Options, credentials: &Credentials, random: &SharedRandom, 
 /// alone, which show that cygnus's setting leaves no session to resume.
 #[cfg(test)]
 pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: bool) -> iroh::Endpoint {
-    let random: SharedRandom = std::sync::Arc::new(crate::random::OsRandom);
     let tickets = if resumes { 256 } else { 0 };
     let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone(), broadcast::channel(1).0).unwrap());
-    builder(options, credentials, &random, &relaying).unwrap().max_tls_tickets(tickets).bind().await.unwrap()
+    builder(options, credentials, crate::test_backend::backend(), &relaying).unwrap().max_tls_tickets(tickets).bind().await.unwrap()
 }
 
 /// Dials the node whose key is `key` at `reach` under `admission`'s protocol, its newest version first,
@@ -424,12 +442,13 @@ impl Endpoint {
     /// An endpoint on `options.listen` — every IPv6 and IPv4 address of the host when it is an
     /// unspecified IPv6 address —, proving `credentials`, asking to be admitted to the network of
     /// `options.network` — or the root its chain ends at —, admitting peers by `policy` — the
-    /// revocations and the access rules by default (`crate::access`) —, drawing every TLS random byte
-    /// from `random`, its own records ordered by `ordering` (`crate::order`; spec 007, FR-020), its
-    /// members' table in memory. Its record is signed before it returns. Runs on the current tokio
-    /// runtime.
-    pub async fn bind(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom, ordering: Box<dyn Ordering>) -> Result<Endpoint, Error> {
-        Endpoint::bind_with(options, credentials, policy, random, ordering, MemoryStore::new()).await
+    /// revocations and the access rules by default (`crate::access`) —, its every primitive but the
+    /// identity's Ed25519 the application's `backend`'s (`crate::backend`; spec 004, FR-037) — checked
+    /// first, and refused, saying what it lacks, before anything is built —, its own records ordered by
+    /// `ordering` (`crate::order`; spec 007, FR-020), its members' table in memory. Its record is signed
+    /// before it returns. Runs on the current tokio runtime.
+    pub async fn bind<B: Backend>(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, backend: &'static B, ordering: Box<dyn Ordering>) -> Result<Endpoint, Error> {
+        Endpoint::bind_with(options, credentials, policy, backend, ordering, MemoryStore::new()).await
     }
 }
 
@@ -438,8 +457,9 @@ impl<S: Store> Endpoint<S> {
     /// FR-021): every record `store` holds is judged again first — a signature or three each, on a
     /// blocking thread, off the runtime's —, and each one refused is taken out of it
     /// ([`Members::refused_at_start`]).
-    pub async fn bind_with(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, random: SharedRandom, ordering: Box<dyn Ordering>, store: S) -> Result<Endpoint<S>, Error> {
+    pub async fn bind_with<B: Backend>(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, backend: &'static B, ordering: Box<dyn Ordering>, store: S) -> Result<Endpoint<S>, Error> {
         options.validate()?;
+        usable(backend, &options.relays)?;
         let address = options.listen;
         let network = crate::config::Config::network(&options, &credentials);
         let members = if store.is_empty() {
@@ -453,7 +473,7 @@ impl<S: Store> Endpoint<S> {
         let transport = transport(&options)?;
         let (events, _) = broadcast::channel(EVENTS);
         let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone(), events.clone())?);
-        let iroh = builder(&options, &credentials, &random, &relaying)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
+        let iroh = builder(&options, &credentials, backend, &relaying)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
         let mut tokens = ValidationTokenConfig::default();
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(transport).set_validation_token_config(tokens).build());

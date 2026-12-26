@@ -109,14 +109,14 @@ display and debug, and see no key bytes.
 
 ### Functional Requirements
 
-- **FR-001** `[pending]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator of the cryptographic backend the application plugs in (`specs/004-transport`, FR-037), and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and ship no generator of its own.
+- **FR-001** `[implemented]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator of the cryptographic backend the application plugs in (`specs/004-transport`, FR-037), and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and ship no generator of its own.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/mod.rs`
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/backend/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-002** `[implemented]` — The system MUST fail the operation that needed random bytes, with an error, when the generator fails to provide them, and NEVER fall back to another source or invent bytes.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`
-  - **Test**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/kx/tests.rs`
+  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-sntrup761/src/lib.rs`
+  - **Test**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-sntrup761/src/tests.rs`
 - **FR-003** `[implemented]` — The system MUST accept the private key of an identity from the application as an Ed25519 key in PKCS #8, in DER or in PEM, or as its 32-byte seed; refuse a key of any other algorithm, of another length or malformed, saying why; and give its public key.
   - **Standard**: [RFC-8032] §5.1.5 · [RFC-5958] §2 · [RFC-7468] §10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/tls/mod.rs`

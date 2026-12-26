@@ -28,18 +28,26 @@ failures=0
 library="crates/cygnus-core"
 
 # Each wrapped crate and the paths, under the library's src/, where it may be
-# named: a folder ends in /, a file is named whole.
+# named: a folder ends in /, a file is named whole, and - is nowhere — the
+# library names no key exchange's implementation, no generator and no
+# cryptographic backend: those are the application's (Principle III).
 rules="
 	iroh=transport/
 	iroh_relay=transport/relayed.rs
 	rustls=tls/
-	sntrup761=tls/kx.rs,tls/kx/
-	curve25519_dalek=tls/kx.rs
+	sntrup761=-
+	curve25519_dalek=-
 	ed25519_dalek=identity/key.rs
-	getrandom=random/
+	getrandom=-
+	aws_lc_rs=-
+	ring=-
 	toml=config/
 	serde=config/
 	futures_util=transport/mod.rs"
+# The workspace's crates made to wrap a construction, and the crates each may
+# name: cygnus-sntrup761, the hybrid key exchange an application may put in its
+# backend, is made of sntrup761 and curve25519-dalek, and names nothing else.
+wrapping="cygnus-sntrup761:sntrup761,curve25519_dalek"
 
 check() {
 	if [ "$2" = ok ]; then
@@ -63,7 +71,8 @@ allowed() {
 
 # Every line of the Rust files under `$1` (whose paths are reported relative to
 # `$1`) that names a wrapped crate where it may not, as <file>:<line>:<crate>.
-# With `$2` = any, every naming is an offence: the tree is not the library's.
+# With `$2` = any, every naming is an offence — the tree is not the library's —
+# but of the crates `$3` names, which that crate exists to wrap.
 offences() {
 	(cd "$1" && find . -name '*.rs' | sed 's|^\./||' | sort) | while read -r file; do
 		for rule in $rules; do
@@ -72,6 +81,7 @@ offences() {
 			if [ "${2:-}" != any ] && allowed "$file" "$places"; then
 				continue
 			fi
+			case ",${3:-}," in *",$crate,"*) continue ;; esac
 			awk -v crate="$crate" -v file="$file" '
 				/^[[:space:]]*\/\// { next }
 				{
@@ -103,9 +113,14 @@ others=""
 for crate in "$repo"/crates/*/; do
 	[ "${crate%/}" = "$repo/$library" ] && continue
 	[ -d "$crate/src" ] || continue
-	others="$others$(offences "$crate/src" any | sed "s|^|$(basename "$crate")/|" | tr '\n' ' ')"
+	name="$(basename "$crate")"
+	wraps=""
+	for entry in $wrapping; do
+		[ "${entry%%:*}" = "$name" ] && wraps="${entry#*:}"
+	done
+	others="$others$(offences "$crate/src" any "$wraps" | sed "s|^|$name/|" | tr '\n' ' ')"
 done
-if [ -z "$others" ]; then check "no other crate of the workspace names a wrapped crate" ok; else check "no other crate of the workspace names a wrapped crate" "$others"; fi
+if [ -z "$others" ]; then check "no other crate of the workspace names a wrapped crate, but what a crate of its own wraps" ok; else check "no other crate of the workspace names a wrapped crate, but what a crate of its own wraps" "$others"; fi
 
 [ "$failures" -eq 0 ] || exit 1
 printf 'all checks passed\n'

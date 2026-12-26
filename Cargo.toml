@@ -1,7 +1,8 @@
-# cygnus — the workspace: the transfer layer (cygnus-core) and the VPN (cygnus-vpn), an application on it.
+# cygnus — the workspace: the transfer layer (cygnus-core), the VPN (cygnus-vpn), an application on it,
+# and the hybrid key exchange an application may put in its backend (cygnus-sntrup761).
 [workspace]
 resolver = "3"
-members = ["crates/cygnus-core", "crates/cygnus-vpn"]
+members = ["crates/cygnus-core", "crates/cygnus-sntrup761", "crates/cygnus-vpn"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,12 +1,10 @@
 //! The tests of the configuration: the defaults, validation, and the TOML form (spec 005).
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use super::*;
 use crate::chain::tests::{key, text};
 use crate::relay::{Check, Relay};
-use crate::tls::KeyExchange;
 
 /// The chain of the throwaway node `name` as a TOML literal string of its armour.
 fn chain_armour(name: &str) -> String {
@@ -32,8 +30,6 @@ fn the_defaults_are_the_recommended_ones() {
     assert!(options.listen.ip().is_unspecified());
     assert_eq!(options.alpn, b"cygnus");
     assert_eq!(options.versions, vec![1]);
-    assert_eq!(options.peers, Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519], cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm] });
-    assert_eq!(options.group, 0xFE31);
     assert_eq!(options.message, 4 * 1024 * 1024);
     assert_eq!((options.connections, options.streams), (64, 16));
     assert_eq!((options.opening, options.idle), (Duration::from_secs(10), Duration::from_secs(30)));
@@ -67,7 +63,7 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\ngroup = 0xFE42\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.crypto]\nkey-exchanges = [\"sntrup761-x25519\", \"mlkem1024\"]\ncipher-suites = [\"aes-256-gcm\", \"aes-128-gcm\"]\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
     let relays = format!("\n[[relays.home]]\nurl = \"https://home.example\"\nkey = \"{}\"\n\n[[relays.home]]\nurl = \"https://stock.example:8443\"\nwebpki = true\n\n[[relays.dial]]\nurl = \"https://[2001:db8::9]\"\nwebpki = true\n", key("node-b"));
     let found = format!("{found}{relays}");
@@ -76,8 +72,6 @@ fn the_toml_form_gives_the_same_configuration() {
         listen: "127.0.0.1:4000".parse().unwrap(),
         alpn: b"mine".to_vec(),
         versions: vec![2, 1],
-        peers: Profile { key_exchanges: vec![KeyExchange::Sntrup761X25519, KeyExchange::MlKem1024], cipher_suites: vec![CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm] },
-        group: 0xFE42,
         message: 1024,
         connections: 8,
         streams: 4,
@@ -155,69 +149,17 @@ fn a_prefix_is_no_option() {
     }
 }
 
-/// FR-002 (spec 004, FR-002, FR-032, FR-033): a profile with nothing of a kind, a number named twice,
-/// suites without AES-128-GCM, or an application's suite with a key TLS cannot hold is refused at its
-/// path; and a word cygnus does not offer is refused where the TOML names it.
+/// FR-001, FR-003 (spec 004, FR-037): the configuration names no cryptography — the
+/// application's backend gives it all —, so a text that still names a key exchange, a suite or a
+/// group number is refused, naming where.
+#[cfg(feature = "toml")]
 #[test]
-fn a_profile_out_of_bounds_is_refused() {
-    let suite = |key_len| CipherSuite::Custom(Arc::new(Keyed(key_len)));
-    let cases = [
-        (Options { peers: Profile { key_exchanges: Vec::new(), ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.key-exchanges"),
-        (Options { peers: Profile { cipher_suites: Vec::new(), ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
-        (Options { peers: Profile { cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
-        (Options { peers: Profile { key_exchanges: vec![KeyExchange::X25519, KeyExchange::X25519], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.key-exchanges"),
-        (Options { group: 0x11EC, peers: Profile { key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::Sntrup761X25519], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.key-exchanges"),
-        (Options { peers: Profile { cipher_suites: vec![CipherSuite::ChaCha20Poly1305, suite(32)], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
-        (Options { peers: Profile { cipher_suites: vec![suite(33), CipherSuite::Aes128Gcm], ..Profile::peers() }, ..Options::default() }, "endpoint.crypto.cipher-suites"),
-    ];
-    for (options, expected) in cases {
-        match options.validate() {
-            Err(Error::Invalid { path, .. }) => assert_eq!(path, expected),
-            other => panic!("{expected}: {other:?}"),
+fn the_configuration_names_no_cryptography() {
+    for text in ["[endpoint.crypto]\nkey-exchanges = [\"x25519\"]\n", "[endpoint]\ngroup = 0xFE31\n"] {
+        match Config::from_toml(&toml_with(text, "")) {
+            Err(error) => assert!(error.to_string().contains("crypto") || error.to_string().contains("group"), "{error}"),
+            Ok(_) => panic!("{text} was read"),
         }
-    }
-    #[cfg(feature = "toml")]
-    {
-        let unknown = toml_with("[endpoint.crypto]\nkey-exchanges = [\"x448\"]\n", "");
-        assert!(matches!(Config::from_toml(&unknown), Err(Error::Invalid { path: "endpoint.crypto.key-exchanges", .. })));
-        let unknown = toml_with("[endpoint.crypto]\ncipher-suites = [\"aes-128-cbc\"]\n", "");
-        assert!(matches!(Config::from_toml(&unknown), Err(Error::Invalid { path: "endpoint.crypto.cipher-suites", .. })));
-    }
-}
-
-/// A suite that only says its number, 0x1303, and the length of its key: enough for validation.
-#[derive(Debug)]
-struct Keyed(usize);
-
-impl crate::tls::CustomCipherSuite for Keyed {
-    /// ChaCha20-Poly1305's number, so that a list naming both names it twice.
-    fn suite(&self) -> u16 {
-        0x1303
-    }
-
-    /// SHA-256.
-    fn hash(&self) -> crate::tls::Hash {
-        crate::tls::Hash::Sha256
-    }
-
-    /// The length given.
-    fn key_len(&self) -> usize {
-        self.0
-    }
-
-    /// Never used.
-    fn seal(&self, _: &[u8], _: &[u8; 12], _: &[u8], _: &mut [u8]) -> Result<[u8; 16], crate::tls::CryptoError> {
-        Err(crate::tls::CryptoError::new("not a suite"))
-    }
-
-    /// Never used.
-    fn open(&self, _: &[u8], _: &[u8; 12], _: &[u8], _: &mut [u8], _: &[u8; 16]) -> Result<(), crate::tls::CryptoError> {
-        Err(crate::tls::CryptoError::new("not a suite"))
-    }
-
-    /// Never used.
-    fn header_mask(&self, _: &[u8], _: &[u8; 16]) -> Result<[u8; 5], crate::tls::CryptoError> {
-        Err(crate::tls::CryptoError::new("not a suite"))
     }
 }
 

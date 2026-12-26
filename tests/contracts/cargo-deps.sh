@@ -13,15 +13,20 @@
 # patches or replaces a package: cygnus-core is built on from crates.io, which
 # carries no workspace's patches. A crate held
 # to the exact version that was checked keeps that pin. No random-number crate
-# is a dependency: every random byte comes from the randomness interface, whose
-# one shipped implementation is the operating system's generator (getrandom).
+# is a dependency: every random byte comes from the randomness interface, which
+# the application's cryptographic backend implements, cygnus shipping none.
 # The locked packages have a ceiling, and the transport's crates a floor, the
 # releases reviewed. iroh's relay server is a test's alone: it never enters
 # cygnus-core's own dependencies, so no crate built on cygnus-core carries it.
+# Nor does any cryptographic backend (constitution, Principle III; spec 004,
+# SC-004): AWS-LC and ring are the tests' alone, in no manifest's own
+# dependencies and turned on by no feature outside them, and a crate whose
+# default features would turn one on is taken without its defaults.
 #
 # Before it reads the repository it proves itself on tests/fixtures/cargo-deps/:
-# good/ passes, and bad/ is refused on exactly the lines and rules bad.expect
-# lists, each offence as <manifest>:<line>:<rule>.
+# good/ passes, bad/ is refused on exactly the lines and rules bad.expect lists,
+# each offence as <manifest>:<line>:<rule>, and backend/ on exactly those
+# backend.expect lists.
 #
 #   sh tests/contracts/cargo-deps.sh
 #
@@ -37,10 +42,15 @@ failures=0
 # reason is beside it in the manifest, and its audit status in the plan.
 core_dependencies="
 	iroh rustls
-	sntrup761 curve25519-dalek ed25519-dalek zeroize subtle tokio
-	thiserror getrandom toml serde futures-util"
+	ed25519-dalek zeroize subtle tokio
+	thiserror toml serde futures-util"
 core_build=""
-core_dev="tokio iroh-relay patchbay"
+core_dev="tokio aws-lc-rs rustls iroh-relay patchbay"
+
+# The closed lists of crates/cygnus-sntrup761/Cargo.toml.
+hybrid_dependencies="cygnus-core sntrup761 curve25519-dalek zeroize"
+hybrid_build=""
+hybrid_dev="aws-lc-rs rustls tokio"
 
 # The closed lists of crates/cygnus-vpn/Cargo.toml.
 vpn_dependencies="cygnus-core thiserror"
@@ -60,7 +70,10 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 441 since refactor 025,
+# The locked packages: today's count is the ceiling, raised only on purpose. 442 since feature 026,
+# whose one more package is the workspace's own cygnus-sntrup761; cygnus-core's own build goes from
+# 250 crates to 233, AWS-LC, sntrup761 and the crates that build AWS-LC's C sources leaving it — the
+# tests alone build a backend. 441 since refactor 025,
 # the transport's 1.7.0 release, whose seven more are the tests' relay server's (ml-kem, sha3 and
 # theirs, for ring's post-quantum group; tempfile under tokio-rustls-acme) and noq's newer AES-GCM
 # family; cygnus-core's own build goes from 251 crates to 250. 434 since feature 023,
@@ -73,13 +86,16 @@ random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=441
+ceiling=442
 
-# What only cygnus-core's tests may use, refused in its own dependencies: iroh's relay server and
-# the simulated networks' lab, crates of their own, and the features that bring the relay server
-# along: iroh-relay's `server`, and iroh's `test-utils`, which turns it on.
-test_crates="iroh-relay patchbay"
-test_only="server test-utils"
+# What only the tests may use, refused in every manifest's own dependencies: iroh's relay server, the
+# simulated networks' lab and the tests' cryptographic backend, crates of their own, and the features
+# that bring one along: iroh-relay's `server`, iroh's `test-utils`, which turns it on, and every
+# feature that turns on AWS-LC or ring. A crate whose default features turn one on is taken without
+# its defaults.
+test_crates="iroh-relay patchbay aws-lc-rs aws-lc-sys ring"
+test_only="server test-utils aws_lc_rs aws-lc-rs ring tls-aws-lc-rs tls-ring tls-ring-ml-kem prefer-post-quantum"
+defaulted="iroh iroh-relay rustls"
 
 # The transport's floors: the releases reviewed.
 floors="iroh@1.7.0 iroh-relay@1.7.0 noq@1.7.0 noq-proto@1.7.0 rustls@0.23.46"
@@ -152,16 +168,21 @@ stale() {
 }
 
 # Every line of the manifest $1 outside its dev-dependencies that names a crate of $2, or turns on
-# a feature of $3, as <manifest>:<line>:test-only.
+# a feature of $3, as <manifest>:<line>:test-only; and every one that takes a crate of $defaulted
+# with its default features, as <manifest>:<line>:defaults.
 test_only_offences() {
-	awk -v file="$1" -v crates="$2" -v features="$3" '
-		BEGIN { n = split(crates, names, " "); for (k = 1; k <= n; k++) crate[names[k]] = 1 }
+	awk -v file="$1" -v crates="$2" -v features="$3" -v defaulted="$defaulted" '
+		BEGIN {
+			n = split(crates, names, " "); for (k = 1; k <= n; k++) crate[names[k]] = 1
+			n = split(defaulted, names, " "); for (k = 1; k <= n; k++) bare[names[k]] = 1
+		}
 		/^[[:space:]]*#/ { next }
 		/^[[:space:]]*\[/ { dev = ($0 ~ /dev-dependencies/); next }
 		dev { next }
 		/^[[:space:]]*[A-Za-z0-9_-]+[[:space:]]*=/ {
 			name = $0; sub(/^[[:space:]]*/, "", name); sub(/[[:space:]]*=.*/, "", name)
 			if (name in crate) { print file ":" NR ":test-only"; next }
+			if ((name in bare) && $0 !~ /default-features[[:space:]]*=[[:space:]]*false/) { print file ":" NR ":defaults"; next }
 		}
 		/features[[:space:]]*=/ {
 			n = split(features, list, " ")
@@ -198,6 +219,14 @@ else
 	check "the fixture bad/ is refused on the lines and rules bad.expect lists" "refused on: $found; expected: $expected"
 fi
 
+found="$(test_only_offences tests/fixtures/cargo-deps/backend/Cargo.toml "$test_crates" "$test_only" | tr '\n' ' ')"
+expected="$(tr '\n' ' ' <"$fixtures/backend.expect")"
+if [ "$found" = "$expected" ]; then
+	check "the fixture backend/ is refused on the lines and rules backend.expect lists" ok
+else
+	check "the fixture backend/ is refused on the lines and rules backend.expect lists" "refused on: $found; expected: $expected"
+fi
+
 # Then the repository.
 manifest="crates/cygnus-core/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
@@ -207,8 +236,12 @@ manifest="crates/cygnus-vpn/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$vpn_dependencies" "$vpn_build" "$vpn_dev"; stale "$repo" "$manifest" "$vpn_dependencies $vpn_build $vpn_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-vpn is on its closed list, from crates.io or the workspace's own by path and version" ok; else check "every dependency of cygnus-vpn is on its closed list, from crates.io or the workspace's own by path and version" "$found"; fi
 
-found="$(test_only_offences crates/cygnus-core/Cargo.toml "$test_crates" "$test_only" | tr '\n' ' ')"
-if [ -z "$found" ]; then check "iroh's relay server and the simulated networks' lab are cygnus-core's in its tests alone, never in its own dependencies" ok; else check "iroh's relay server and the simulated networks' lab are cygnus-core's in its tests alone, never in its own dependencies" "$found"; fi
+manifest="crates/cygnus-sntrup761/Cargo.toml"
+found="$( { offences "$repo" "$manifest" "$hybrid_dependencies" "$hybrid_build" "$hybrid_dev"; stale "$repo" "$manifest" "$hybrid_dependencies $hybrid_build $hybrid_dev"; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "every dependency of cygnus-sntrup761 is on its closed list, from crates.io or the workspace's own by path and version, pinned where it must be" ok; else check "every dependency of cygnus-sntrup761 is on its closed list, from crates.io or the workspace's own by path and version, pinned where it must be" "$found"; fi
+
+found="$(for manifest in crates/cygnus-core/Cargo.toml crates/cygnus-sntrup761/Cargo.toml crates/cygnus-vpn/Cargo.toml; do test_only_offences "$manifest" "$test_crates" "$test_only"; done | tr '\n' ' ')"
+if [ -z "$found" ]; then check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" ok; else check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" "$found"; fi
 
 found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"
 if [ -z "$found" ]; then check "the workspace's manifest declares no dependency and patches nothing" ok; else check "the workspace's manifest declares no dependency and patches nothing" "$found"; fi

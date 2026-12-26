@@ -238,10 +238,10 @@ not list, and see no connection open.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-002** `[pending]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the endpoint's backend gives, in its order of preference, and agree the first both ends support, in the dialing end's order, agreeing nothing the accepting end's lists leave out and refusing a peer that offers none of its key exchanges; and protect the Initial packets as QUIC fixes them, with the backend's AES-128-GCM — whether a session may agree it too is the backend's choice (AD-05).
+- **FR-002** `[implemented]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the endpoint's backend gives, in its order of preference, and agree the first both ends support, in the dialing end's order, agreeing nothing the accepting end's lists leave out and refusing a peer that offers none of its key exchanges; and protect the Initial packets as QUIC fixes them, with the backend's AES-128-GCM — whether a session may agree it too is the backend's choice (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-003** `[implemented]` — The system MUST take, as an end's credentials, its identity key and its chain — its links, leaf first, the leaf's key the identity's public key, up to an authority the peer holds, or none when its own key is one —, refusing credentials whose two parts do not match; use the same credentials when dialing and when accepting; and wipe the key and every copy when it stops being used.
   - **Standard**: [RFC-8446] §4.4.2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
@@ -290,10 +290,10 @@ not list, and see no connection open.
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/simulated.rs`
-- **FR-018** `[pending]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares of its key exchanges — from the generator of the endpoint's backend (`specs/001-keys-and-identity`, FR-001), the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
+- **FR-018** `[implemented]` — The system MUST draw every random value of the TLS handshake — its random fields, and the key shares of its key exchanges — from the generator of the endpoint's backend (`specs/001-keys-and-identity`, FR-001), the transport's own random values from its generator (AD-06); and issue no address-validation token and send no Retry.
   - **Standard**: [RFC-8446] §4.1.2 · [RFC-9000] §8.1 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-020** `[implemented]` — The system MUST show the application only the endpoint, its connections, streams, datagrams, options, events and errors — no type of the transport, of the QUIC library, of the TLS library or of a network socket, no packet, token, record or route.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `tests/contracts/wrapped-libraries.sh`
@@ -326,18 +326,18 @@ not list, and see no connection open.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/admission/mod.rs`
   - **Test**: `crates/cygnus-core/src/admission/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-032** `[pending]` — The system MUST take the endpoint's key exchanges from its backend, each through an interface cygnus declares — one that names its TLS group number, starts an exchange with a public share drawn from the backend's generator, completes it with the peer's share into a secret, and refuses a share that is not one —, with no type of the TLS library in the interface.
+- **FR-032** `[implemented]` — The system MUST take the endpoint's key exchanges from its backend, each through an interface cygnus declares — one that names its TLS group number, starts an exchange with a public share drawn from the backend's generator, completes it with the peer's share into a secret, and refuses a share that is not one —, with no type of the TLS library in the interface.
   - **Standard**: [RFC-8446] §4.2.8 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
-  - **Test**: —
-- **FR-033** `[pending]` — The system MUST take the endpoint's cipher suites from its backend, each through an interface cygnus declares — one that names its TLS suite number, seals and opens a packet under a key and a nonce, gives QUIC's header-protection mask from a key and a sample, and gives the hash, the keyed hash and the key derivation of its key schedule —, with no type of the TLS library in the interface.
+  - **Code**: `crates/cygnus-core/src/backend/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/backend/tests.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-033** `[implemented]` — The system MUST take the endpoint's cipher suites from its backend, each through an interface cygnus declares — one that names its TLS suite number, seals and opens a packet under a key and a nonce, gives QUIC's header-protection mask from a key and a sample, and gives the hash, the keyed hash and the key derivation of its key schedule —, with no type of the TLS library in the interface.
   - **Standard**: [RFC-8446] §5.2, §7.1, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
-  - **Test**: —
-- **FR-034** `[pending]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with the key exchanges and cipher suites of the endpoint's backend, the transport taking one set for its peers and its servers, so that a server that speaks none of them is not reached; check the certificate of a relay declared by its Ed25519 key or announced by the network (`specs/013-relays`, FR-001) by that key alone, with the identity's Ed25519 (`specs/001-keys-and-identity`, FR-015) — the certificate's key is it and signs the handshake, and nothing else the certificate says is read —; and check any other server's certificate under the Web PKI with the backend's verifier (FR-040); while a peer's proof stays Ed25519 alone.
+  - **Code**: `crates/cygnus-core/src/backend/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/backend/tests.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-034** `[implemented]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with the key exchanges and cipher suites of the endpoint's backend, the transport taking one set for its peers and its servers, so that a server that speaks none of them is not reached; check the certificate of a relay declared by its Ed25519 key or announced by the network (`specs/013-relays`, FR-001) by that key alone, with the identity's Ed25519 (`specs/001-keys-and-identity`, FR-015) — the certificate's key is it and signs the handshake, and nothing else the certificate says is read —; and check any other server's certificate under the Web PKI with the backend's verifier (FR-040); while a peer's proof stays Ed25519 alone.
   - **Standard**: [RFC-8446] §4.2.3, §4.2.7, §4.4.2 · [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/relay.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: —
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/relayed.rs`
 - **FR-035** `[implemented]` — The system MUST contact nothing the configuration does not name: an endpoint given only its credentials sends no packet to any address — no relay, no router, no local network, no server of the transport's operator — until the application dials a peer or the configuration names a peer, a relay or a mechanism to use; and it sends no telemetry and asks no one for updates.
   - **Standard**: [NIST-800-53] CM-7 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/mod.rs`
@@ -347,26 +347,26 @@ not list, and see no connection open.
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/silence.rs`
 
-- **FR-037** `[pending]` — The system MUST build each endpoint with the cryptographic backend the application gives it — through an interface it declares, with no type of the TLS library in it — and take from that backend every cryptographic primitive the endpoint uses: its key exchanges (FR-032) and cipher suites (FR-033), the AES-128-GCM of QUIC's Initial packets, the verifier of servers' certificates under the Web PKI (FR-040), and the generator of every random value (`specs/001-keys-and-identity`, FR-001); and refuse a backend that lacks what an endpoint needs, saying what, before the endpoint is built.
+- **FR-037** `[implemented]` — The system MUST build each endpoint with the cryptographic backend the application gives it — through an interface it declares, with no type of the TLS library in it — and take from that backend every cryptographic primitive the endpoint uses: its key exchanges (FR-032) and cipher suites (FR-033), the AES-128-GCM of QUIC's Initial packets, the verifier of servers' certificates under the Web PKI (FR-040), and the generator of every random value (`specs/001-keys-and-identity`, FR-001); and refuse a backend that lacks what an endpoint needs, saying what, before the endpoint is built.
   - **Standard**: [RFC-8446] §4.2.7, §7.1, §B.4 · [RFC-9001] §5.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-038** `[pending]` — The system MUST compile, in every build, no implementation of a key exchange, a cipher, a hash of a key schedule or a random generator, and none of a signature scheme but the identity's Ed25519 (`specs/001-keys-and-identity`, FR-015) — none of its own and none of a library's —, and offer none as a default: the backend is the application's alone; its own tests take one as a development dependency, never shipped.
+  - **Code**: `crates/cygnus-core/src/backend/mod.rs`, `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/backend/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-038** `[implemented]` — The system MUST compile, in every build, no implementation of a key exchange, a cipher, a hash of a key schedule or a random generator, and none of a signature scheme but the identity's Ed25519 (`specs/001-keys-and-identity`, FR-015) — none of its own and none of a library's —, and offer none as a default: the backend is the application's alone; its own tests take one as a development dependency, never shipped.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-040** `[pending]` — The system MUST check a server's certificate under the Web PKI only with the verifier the endpoint's backend gives, and refuse, naming it, a server that only the Web PKI could vouch for when the backend gives none — before any packet is sent to it.
+  - **Code**: `crates/cygnus-core/Cargo.toml`, `tests/contracts/cargo-deps.sh`
+  - **Test**: `tests/contracts/cargo-deps.sh`
+- **FR-040** `[implemented]` — The system MUST check a server's certificate under the Web PKI only with the verifier the endpoint's backend gives, and refuse, naming it, a server that only the Web PKI could vouch for when the backend gives none — before any packet is sent to it.
   - **Standard**: [RFC-8446] §4.4.2 · [LIT-IROH] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-041** `[pending]` — The system MUST keep the backend each endpoint is given to that endpoint, so that two endpoints in one process run different backends side by side; and set no cryptographic default for the whole process.
+  - **Code**: `crates/cygnus-core/src/tls/relay.rs`, `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-041** `[implemented]` — The system MUST keep the backend each endpoint is given to that endpoint, so that two endpoints in one process run different backends side by side; and set no cryptographic default for the whole process.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-042** `[pending]` — The system MUST offer its sntrup761 + X25519 hybrid as a key exchange in a crate of its own, `cygnus-sntrup761`, apart from `cygnus-core` — which never depends on it —, for any backend to take through the key-exchange interface (FR-032): the two public shares concatenated, the session secret the sntrup761 secret followed by the X25519 one, under the TLS group number the backend gives it, every draw from the backend's generator; refusing a share that is not one, and an all-zero X25519 secret (AD-01, AD-02).
+  - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-042** `[implemented]` — The system MUST offer its sntrup761 + X25519 hybrid as a key exchange in a crate of its own, `cygnus-sntrup761`, apart from `cygnus-core` — which never depends on it —, for any backend to take through the key-exchange interface (FR-032): the two public shares concatenated, the session secret the sntrup761 secret followed by the X25519 one, under the TLS group number the backend gives it, every draw from the backend's generator; refusing a share that is not one, and an all-zero X25519 secret (AD-01, AD-02).
   - **Standard**: [NTRU-PRIME] · [SNTRUP-SSH] · [RFC-7748] §6.1 · [RFC-8446] §4.2.8 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-sntrup761/src/lib.rs`
+  - **Test**: `crates/cygnus-sntrup761/src/tests.rs`, `crates/cygnus-sntrup761/tests/handshake.rs`
 
 ### Key Entities
 
@@ -403,9 +403,10 @@ not list, and see no connection open.
   implementation of a key exchange, a cipher, a hash of a key schedule or a random generator, and none
   of a signature scheme but the identity's Ed25519, beyond those the transport as released brings for
   its own values (AD-06), checked on every run of the contracts.
-- **SC-005**: With the tests' backend, every key exchange and every cipher suite it implements outside
-  the lists an endpoint is given, offered alone by a peer, from either end, opens no connection, in
-  100% of the tests.
+- **SC-005**: With the tests' backend, every key exchange it implements outside the lists an endpoint
+  is given, offered alone by a peer, from either end, opens no connection, and every cipher suite
+  outside them is never agreed — the two ends falling to the AES-128-GCM every backend gives
+  (AD-05) —, in 100% of the tests.
 
 ## Accepted Deviations
 
@@ -413,23 +414,23 @@ not list, and see no connection open.
 
 - **Standard**: [NTRU-PRIME] (clause not verified)
 - **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: computes the post-quantum half of cygnus's own sntrup761 + X25519 group — an option the application may choose, never the default (FR-031) — with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee
+- **What the system does**: `cygnus-sntrup761` computes the post-quantum half of its sntrup761 + X25519 key exchange — a piece an application may put in its backend, never a default, and never in `cygnus-core` (FR-042) — with a Rust sntrup761 implementation that states it has had no security audit and makes no constant-time guarantee
 - **Concept**: the post-quantum half is kept even unaudited, because the classical half alone falls to a quantum computer
-- **Reason**: no audited implementation of sntrup761 is available to the workspace; the maintainer chose to keep the hybrid as a choice beside the default, a lattice of another construction than ML-KEM's
-- **Goal**: sessions that stay secret against a future quantum computer
+- **Reason**: no audited implementation of sntrup761 is available to the workspace; the maintainer chose to keep the hybrid as a choice an application may make, a lattice of another construction than ML-KEM's, in a crate of its own
+- **Goal**: sessions that stay secret against a future quantum computer, for an application that chooses this hybrid
 - **How it reaches the goal**: the session secret depends on both halves, so breaking it takes breaking sntrup761 and X25519
-- **Safeguard**: X25519 still protects the session if the sntrup761 implementation fails; the implementation is pinned to one reviewed version and tested against the published known answers; it lives in one module, and the migration path is an audited post-quantum backend, at the maintainer's decision
+- **Safeguard**: X25519 still protects the session if the sntrup761 implementation fails; the implementation is pinned to one reviewed version and tested against the published known answers; it lives in one crate, which `cygnus-core` never depends on, so no application compiles it unless it chooses it; the migration path is an audited post-quantum implementation, at the maintainer's decision
 
 ### AD-02 — The hybrid combiner and X25519 written in cygnus
 
 - **Standard**: [SNTRUP-SSH] · [RFC-7748] §6.1 (clause not verified)
 - **What the standard asks**: the hybrid model combines both secrets; X25519 refuses an all-zero shared secret
-- **What the system does**: implements its sntrup761 + X25519 option in cygnus's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-031)
+- **What the system does**: `cygnus-sntrup761` implements its sntrup761 + X25519 key exchange in cygnus's own code — the two shares concatenated, the secret the sntrup761 secret followed by the X25519 one, X25519 on an audited curve implementation's Montgomery ladder — rather than through an audited library's group (FR-042)
 - **Concept**: a small, reviewed piece of glue between two primitives, instead of an unavailable audited hybrid
 - **Reason**: no audited library offers the sntrup761 + X25519 group
-- **Goal**: the hybrid key exchange in TLS 1.3, under a group number only cygnus nodes speak — configurable, private-use by default, since no number is registered for this hybrid
+- **Goal**: the hybrid key exchange in TLS 1.3, under a group number the application chooses — a private-use one, since no number is registered for this hybrid
 - **How it reaches the goal**: the concatenated secret feeds TLS 1.3's key schedule, which hashes it with the transcript
-- **Safeguard**: the code is short and tested with the RFC 7748 vectors, small-order keys are refused, and the migration path is an audited hybrid group, at the maintainer's decision
+- **Safeguard**: the code is short and tested with the RFC 7748 vectors, small-order keys are refused, and a handshake of two endpoints whose one key exchange it is agrees it; the migration path is an audited hybrid group, at the maintainer's decision
 
 ### AD-03 — A peer-to-peer transport and QUIC stack without a public audit
 
@@ -446,34 +447,23 @@ not list, and see no connection open.
 
 - **Standard**: [RFC-9001] §5.2 · [RFC-8446] §2.2, §4.1.1, §4.2.7, §4.2.9 (clause not verified)
 - **What the standard asks**: QUIC protects its Initial packets with AES-128-GCM, a cipher apart from the suites TLS negotiates; TLS 1.3 lets a server issue tickets and accept early data, which constitution Principle VI forbids cygnus, and lets the server agree the client's order of suites and groups or its own
-- **What the system does**: builds the transport and its TLS library from their crates.io releases unchanged (FR-002, FR-006, FR-034): the transport takes the Initial packets' AES-128-GCM from the instance's suites, so every list holds it, last by default, and two peers that share no other suite agree it; the TLS library's server agrees in the dialing end's order; one set of key exchanges and suites serves the peers and the transport's servers; and an accepting endpoint issues each peer it admits two tickets, kept by its TLS library for single use, and would take early data from a client that kept one
+- **What the system does**: builds the transport and its TLS library from their crates.io releases unchanged (FR-002, FR-006, FR-034): the transport takes the Initial packets' AES-128-GCM from the backend's suites, so every backend gives it, and whether a session may agree it too is the backend's — where it puts it in its list (the maintainer, 2026-12-26); the TLS library's server agrees in the dialing end's order; one set of key exchanges and suites serves the peers and the transport's servers; and an accepting endpoint issues each peer it admits two tickets, kept by its TLS library for single use, and would take early data from a client that kept one
 - **Concept**: the transport as everyone gets it from the public registry, with every setting it offers turned to the strictest
 - **Reason**: the maintainer chose the transport as released: a crate on crates.io cannot carry its workspace's patches to those who build on it, and cygnus-core is built on from there; the release offers no setting for the Initial cipher, the server's order, the servers' set or the tickets an accepting end issues
-- **Goal**: what each end ranks first between two nodes of the default profile, a full handshake on every connection a node dials, and the transport's stock servers usable
-- **How it reaches the goal**: an endpoint keeps no ticket, so it never resumes and never sends early data; an accepting end agrees nothing its own lists leave out; the default profile ranks the post-quantum hybrid and ChaCha20-Poly1305 first, so two nodes of it agree them whichever end dials; the transport hands cygnus a connection only once its handshake is complete, and cygnus admits the peer before the application learns of it
-- **Safeguard**: AES-128-GCM is agreed only when a dialing application ranks it above every suite the accepting end shares, or when two applications chose lists with nothing else in common; a ticket is single-use, issued only to a peer whose handshake proved its key, and resumes only that key, with a fresh key exchange (`psk_dhe_ke`); cygnus's own tests show on every run that two nodes of the default profile agree the post-quantum hybrid whichever end dials, that the dialing end's order decides the key exchange and the suite, that two peers sharing no other suite agree AES-128-GCM, and that no second connection of a node can start with early data; the migration path is the transport offering these settings, raised upstream at the maintainer's decision
+- **Goal**: what each end's backend ranks first, a full handshake on every connection a node dials, and the transport's stock servers usable
+- **How it reaches the goal**: an endpoint keeps no ticket, so it never resumes and never sends early data; an accepting end agrees nothing its own backend leaves out; two nodes whose backends give one order agree its first whichever end dials; the transport hands cygnus a connection only once its handshake is complete, and cygnus admits the peer before the application learns of it
+- **Safeguard**: a session agrees AES-128-GCM only when a dialing end's backend ranks it above every suite the accepting end's shares, or when two backends share nothing else — a backend that wants it for the Initial packets alone lists it last; a ticket is single-use, issued only to a peer whose handshake proved its key, and resumes only that key, with a fresh key exchange (`psk_dhe_ke`); cygnus's own tests show on every run that the dialing end's order decides the key exchange and the suite, that two nodes of one order agree its first, that two peers sharing no other suite agree AES-128-GCM, and that no second connection of a node can start with early data; the migration path is cygnus's own client, which replaces the transport, or the transport offering these settings
 
-### AD-06 — The transport's own random values and keys
+### AD-06 — The transport's own random values and primitives
 
-- **Standard**: [RFC-9000] §10.3 (clause not verified)
-- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider; constitution Principle III draws every random byte through cygnus's randomness interface and keeps to its list of primitives
-- **What the system does**: lets the transport draw its connection IDs, path challenges and reset and token keys from its own generator, seeded by the operating system, and build them with its own primitives (FR-018)
+- **Standard**: [RFC-9000] §10.3 · [RFC-9001] §5.8 (clause not verified)
+- **What the standard asks**: stateless reset tokens and connection IDs unpredictable to an outsider; constitution Principle III takes every primitive, and every random byte, from the application's backend, but the identity's Ed25519
+- **What the system does**: lets the transport draw its connection IDs, path challenges and reset keys from its own generator, seeded by the operating system, and build them with its own primitives — BLAKE3 for its reset keys, the AES-128-GCM RFC 9001 fixes for a Retry packet's integrity tag —, and sign its side of the handshake with its own copy of the identity's Ed25519 (FR-018; SC-004)
 - **Concept**: values internal to QUIC stay with the stack that uses them
-- **Reason**: the transport offers no way to supply its generator or its key constructions
+- **Reason**: the transport as released offers no way to supply its generator or these constructions; iroh is the transport until cygnus's own client replaces it (the maintainer, 2026-12-26)
 - **Goal**: QUIC's own secrets unpredictable to an outsider
 - **How it reaches the goal**: the transport's generator is seeded by the operating system's
-- **Safeguard**: none of these values protects application data, which the TLS keys — drawn through the interface — protect; the migration path is a transport that takes its generator from the application
-
-### AD-07 — The backend's own draws for the key shares of its groups
-
-- **Standard**: [RFC-4086] · [RFC-8446] §4.2.8 (clause not verified)
-- **What the standard asks**: key shares unpredictable to anyone; constitution Principle III draws every random byte through cygnus's randomness interface
-- **What the system does**: lets the cryptographic backend generate the ephemeral keys of its own groups — X25519MLKEM768, the default, among them — from its own generator, seeded by the operating system, not from the randomness interface (FR-018)
-- **Concept**: a validated implementation keeps the keys it generates inside itself, from its own generator
-- **Reason**: the backend offers no way to supply the generator of its key generation, and the maintainer chose it as the default profile's implementation, formally verified and validated
-- **Goal**: key shares unpredictable to anyone, from a generator inside a validated module
-- **How it reaches the goal**: AWS-LC's generator, seeded by the operating system, is part of the module its FIPS 140-3 validation covers
-- **Safeguard**: the handshake's random fields still come from the randomness interface; an application that wants every draw through its own generator chooses cygnus's sntrup761 + X25519 group, or plugs in a key exchange of its own (FR-032); the migration path is a backend that takes the generator
+- **Safeguard**: none of these values protects application data, which the keys of the backend's key exchanges and suites protect; the transport sends no Retry (FR-018); the contract `tests/contracts/cargo-deps.sh` keeps every cryptographic backend out of `cygnus-core`'s own dependencies; the migration path is cygnus's own client, which takes every primitive from the backend
 
 ## Assumptions
 

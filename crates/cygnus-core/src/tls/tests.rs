@@ -1,28 +1,19 @@
-//! The tests of the TLS profile and the credentials, with the throwaway keys and chains
+//! The tests of TLS: the provider made of the application's backend, its adapters checked against
+//! RFC 9001's vectors and against an implementation they share no code with — rustls's own over AWS-LC
+//! —, the checks of the transport's servers, and the credentials, with the throwaway keys and chains
 //! `scripts/chain.sh testset` makes. Real handshakes, over the transport, are in `crate::transport`'s
 //! socket suite.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use rustls::crypto::cipher::{AeadKey, InboundOpaqueMessage, Iv, OutboundChunks, OutboundPlainMessage};
+use rustls::crypto::tls13::OkmBlock;
+use rustls::quic::{Keys, Version};
+use rustls::{ContentType, ProtocolVersion, Tls13CipherSuite};
+
 use super::*;
 use crate::chain::tests::{chain, chains_dir, key};
-use crate::random::{Random, RandomError};
-
-/// A generator for the tests: the operating system's, counting what is drawn from it.
-pub(crate) struct Counting(pub(crate) AtomicUsize);
-
-impl Random for Counting {
-    /// Fills from the operating system and counts.
-    fn fill(&self, dest: &mut [u8]) -> Result<(), RandomError> {
-        self.0.fetch_add(dest.len(), Ordering::SeqCst);
-        crate::random::OsRandom.fill(dest)
-    }
-}
-
-/// A fresh counting generator.
-pub(crate) fn counting() -> Arc<Counting> {
-    Arc::new(Counting(AtomicUsize::new(0)))
-}
+use crate::test_backend::{backend, exchange, suite, CountedExchange, Tests};
 
 /// The identity key of the throwaway node `name`.
 pub(crate) fn identity(name: &str) -> IdentityKey {
@@ -35,120 +26,6 @@ pub(crate) fn credentials(name: &str) -> Credentials {
     Credentials::new(chain(name), identity(name)).unwrap()
 }
 
-/// A key exchange of the tests' own: X25519, through the backend's, by hand under its own number —
-/// so that it agrees with the built-in X25519 on the wire only if cygnus's adapter is right. It counts
-/// the exchanges started and those completed.
-#[derive(Debug, Default)]
-pub(crate) struct ByHandX25519 {
-    /// The exchanges started, as the dialing end or the accepting one.
-    pub(crate) started: AtomicUsize,
-    /// The exchanges completed into a secret.
-    pub(crate) completed: Arc<AtomicUsize>,
-}
-
-/// An exchange of [`ByHandX25519`] started.
-struct ByHandPending {
-    /// The backend's exchange.
-    active: Box<dyn rustls::crypto::ActiveKeyExchange>,
-    /// Where completions are counted.
-    completed: Arc<AtomicUsize>,
-}
-
-impl PendingExchange for ByHandPending {
-    /// The backend's share.
-    fn share(&self) -> &[u8] {
-        self.active.pub_key()
-    }
-
-    /// The backend's secret, counted.
-    fn complete(self: Box<Self>, peer: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
-        let secret = self.active.complete(peer).map_err(|error| CryptoError::new(error.to_string()))?;
-        self.completed.fetch_add(1, Ordering::SeqCst);
-        Ok(Zeroizing::new(secret.secret_bytes().to_vec()))
-    }
-}
-
-impl CustomKeyExchange for ByHandX25519 {
-    /// X25519's number, 0x001D.
-    fn group(&self) -> u16 {
-        0x001D
-    }
-
-    /// A fresh X25519 exchange, counted.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
-        let active = rustls::crypto::aws_lc_rs::kx_group::X25519.start().map_err(|error| CryptoError::new(error.to_string()))?;
-        self.started.fetch_add(1, Ordering::SeqCst);
-        Ok(Box::new(ByHandPending { active, completed: Arc::clone(&self.completed) }))
-    }
-}
-
-/// A cipher suite of the tests' own: ChaCha20-Poly1305 through the backend's primitives, by hand under
-/// its own number — so that it agrees with the built-in suite on the wire only if cygnus's adapter
-/// builds the nonces and applies the header mask exactly as RFC 9001 says. It counts what it seals.
-#[derive(Debug, Default)]
-pub(crate) struct ByHandChaCha {
-    /// The packets sealed.
-    pub(crate) sealed: AtomicUsize,
-}
-
-/// The backend's ChaCha20-Poly1305 packet protection.
-fn chacha() -> &'static dyn rustls::quic::Algorithm {
-    match rustls::crypto::aws_lc_rs::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256 {
-        SupportedCipherSuite::Tls13(suite) => suite.quic.unwrap(),
-        SupportedCipherSuite::Tls12(_) => unreachable!(),
-    }
-}
-
-/// `key` as the backend takes it.
-fn aead_key(key: &[u8]) -> Result<rustls::crypto::cipher::AeadKey, CryptoError> {
-    let bytes: [u8; 32] = key.try_into().map_err(|_| CryptoError::new("a key of 32 bytes"))?;
-    Ok(rustls::crypto::cipher::AeadKey::from(bytes))
-}
-
-impl CustomCipherSuite for ByHandChaCha {
-    /// ChaCha20-Poly1305's number, 0x1303.
-    fn suite(&self) -> u16 {
-        0x1303
-    }
-
-    /// SHA-256.
-    fn hash(&self) -> Hash {
-        Hash::Sha256
-    }
-
-    /// 32 bytes.
-    fn key_len(&self) -> usize {
-        32
-    }
-
-    /// Seals under the nonce given: the backend's packet key, its IV the nonce and the packet number
-    /// zero.
-    fn seal(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8]) -> Result<[u8; 16], CryptoError> {
-        let packets = chacha().packet_key(aead_key(key)?, rustls::crypto::cipher::Iv::new(*nonce));
-        let tag = packets.encrypt_in_place(0, aad, payload).map_err(|error| CryptoError::new(error.to_string()))?;
-        self.sealed.fetch_add(1, Ordering::SeqCst);
-        tag.as_ref().try_into().map_err(|_| CryptoError::new("a tag of 16 bytes"))
-    }
-
-    /// Opens under the nonce given, as [`ByHandChaCha::seal`] seals.
-    fn open(&self, key: &[u8], nonce: &[u8; 12], aad: &[u8], payload: &mut [u8], tag: &[u8; 16]) -> Result<(), CryptoError> {
-        let packets = chacha().packet_key(aead_key(key)?, rustls::crypto::cipher::Iv::new(*nonce));
-        let mut whole = [&payload[..], &tag[..]].concat();
-        let plain = packets.decrypt_in_place(0, aad, &mut whole).map_err(|error| CryptoError::new(error.to_string()))?;
-        payload.copy_from_slice(plain);
-        Ok(())
-    }
-
-    /// The backend's mask, read off a short header whose first byte says four packet-number bytes: the
-    /// low five bits of the first byte's mask, and the four bytes of the packet number's.
-    fn header_mask(&self, key: &[u8], sample: &[u8; 16]) -> Result<[u8; 5], CryptoError> {
-        let headers = chacha().header_protection_key(aead_key(key)?);
-        let (mut first, mut number) = (0x03u8, [0u8; 4]);
-        headers.encrypt_in_place(sample, &mut first, &mut number).map_err(|error| CryptoError::new(error.to_string()))?;
-        Ok([first ^ 0x03, number[0], number[1], number[2], number[3]])
-    }
-}
-
 /// The numbers of a provider's groups, in order.
 fn group_numbers(provider: &CryptoProvider) -> Vec<u16> {
     provider.kx_groups.iter().map(|group| u16::from(group.name())).collect()
@@ -159,71 +36,273 @@ fn suite_numbers(provider: &CryptoProvider) -> Vec<u16> {
     provider.cipher_suites.iter().map(|suite| u16::from(suite.suite())).collect()
 }
 
-/// FR-002 (constitution, Principle III): by default, X25519MLKEM768 then X25519 and ChaCha20-Poly1305
-/// then AES-256-GCM, then AES-128-GCM last, which QUIC's Initial packets take; Ed25519 alone checked.
+/// FR-032, FR-033, FR-037: the provider offers the backend's key exchanges and suites, each in the
+/// backend's order — whatever it is —, and checks a peer's signature with Ed25519 alone, the
+/// identity's.
 #[test]
-fn the_peers_provider_offers_the_default_in_order() {
-    let random: SharedRandom = counting();
-    let provider = provider(&random, DEFAULT_GROUP, &Profile::peers());
-    assert_eq!(group_numbers(&provider), vec![0x11EC, 0x001D]);
-    assert_eq!(suite_numbers(&provider), vec![0x1303, 0x1302, 0x1301]);
-    assert_eq!(provider.signature_verification_algorithms.supported_schemes(), vec![SignatureScheme::ED25519]);
+fn the_provider_offers_the_backends_lists_in_its_order() {
+    let default = provider(backend());
+    assert_eq!(group_numbers(&default), vec![0x11EC, 0x001D]);
+    assert_eq!(suite_numbers(&default), vec![0x1303, 0x1302, 0x1301]);
+    assert_eq!(default.signature_verification_algorithms.supported_schemes(), vec![SignatureScheme::ED25519]);
+    let other = provider(Tests::chosen(&["secp256r1", "x25519"], &["aes-128-gcm", "aes-256-gcm"]));
+    assert_eq!(group_numbers(&other), vec![0x0017, 0x001D]);
+    assert_eq!(suite_numbers(&other), vec![0x1301, 0x1302]);
 }
 
-/// FR-034: the transport's servers' certificates are checked with every signature scheme the Web PKI
-/// uses, where a peer's proof is Ed25519 alone.
+/// FR-041: each object of a backend is made the TLS library's once, recognized by its own pointer —
+/// two backends that hold the same object share it, and another object under the same number is one
+/// of its own —, each backend's generator is its own source, and no provider is set for the whole
+/// process.
 #[test]
-fn the_servers_are_checked_under_the_web_pki() {
-    let schemes = web_pki_provider().signature_verification_algorithms.supported_schemes();
+fn each_object_is_made_once_and_known_by_its_pointer() {
+    let counted = CountedExchange::of("x25519");
+    let one = Tests::of(vec![counted], vec![suite("aes-128-gcm")], Vec::new());
+    let two = Tests::of(vec![counted, exchange("x25519mlkem768")], vec![suite("aes-128-gcm")], Vec::new());
+    let three = Tests::of(vec![CountedExchange::of("x25519")], vec![suite("aes-128-gcm")], Vec::new());
+    let (first, second, third) = (provider(one), provider(two), provider(three));
+    assert!(std::ptr::addr_eq(first.kx_groups[0], second.kx_groups[0]), "one object, one group");
+    assert!(!std::ptr::addr_eq(first.kx_groups[0], third.kx_groups[0]), "another object under the same number");
+    let common = |provider: &CryptoProvider| match provider.cipher_suites[0] {
+        SupportedCipherSuite::Tls13(suite) => suite as *const Tls13CipherSuite,
+        SupportedCipherSuite::Tls12(_) => unreachable!("cygnus speaks TLS 1.3 alone"),
+    };
+    assert_eq!(common(&first), common(&second), "one suite, made once");
+    assert!(!std::ptr::addr_eq(first.secure_random, second.secure_random), "each backend draws from its own generator");
+    assert!(std::ptr::addr_eq(first.secure_random, provider(one).secure_random));
+    assert!(CryptoProvider::get_default().is_none(), "a provider set for the whole process");
+}
+
+/// FR-018: what TLS draws comes from the backend's generator.
+#[test]
+fn the_provider_draws_from_the_backends_generator() {
+    let chosen = Tests::chosen(&["x25519"], &["aes-128-gcm"]);
+    let mut buf = [0u8; 32];
+    provider(chosen).secure_random.fill(&mut buf).unwrap();
+    assert_eq!(chosen.drawn(), 32);
+}
+
+/// A backend whose generator always fails, with the tests' lists.
+struct Exhausted;
+
+impl Random for Exhausted {
+    /// Always fails.
+    fn fill(&self, dest: &mut [u8]) -> Result<(), crate::random::RandomError> {
+        Err(crate::random::RandomError::Failed { length: dest.len(), reason: "the test's generator always fails".into() })
+    }
+}
+
+impl Backend for Exhausted {
+    /// The tests' key exchanges.
+    fn key_exchanges(&self) -> &[&'static dyn crate::backend::KeyExchange] {
+        backend().key_exchanges()
+    }
+
+    /// The tests' cipher suites.
+    fn cipher_suites(&self) -> &[&'static dyn crate::backend::CipherSuite] {
+        backend().cipher_suites()
+    }
+}
+
+/// Spec 001 FR-002, FR-018: a generator that fails fails what TLS draws from it — no handshake
+/// starts —, and nothing is drawn elsewhere or invented.
+#[test]
+fn a_failing_generator_fails_the_handshake() {
+    static EXHAUSTED: Exhausted = Exhausted;
+    let exhausted = provider(&EXHAUSTED);
+    let mut buf = [0u8; 32];
+    assert!(exhausted.secure_random.fill(&mut buf).is_err());
+    assert_eq!(buf, [0u8; 32], "nothing invented");
+    let config = rustls::ClientConfig::builder_with_provider(exhausted)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(Refusing(AtomicUsize::new(0))))
+        .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from("peer.invalid").unwrap();
+    let error = rustls::ClientConnection::new(Arc::new(config), name).unwrap_err();
+    assert_eq!(error, rustls::Error::FailedToGetRandomBytes);
+}
+
+/// FR-034, FR-040: the transport's servers are checked with the backend's own Web PKI algorithms —
+/// every scheme the Web PKI uses, here AWS-LC's —, a handshake's Ed25519 by the identity's own, and,
+/// with a backend that gives none, with no Web PKI at all.
+#[test]
+fn the_servers_are_checked_by_the_backends_algorithms() {
+    let checks = web_pki(backend());
+    let algorithms = checks.web_pki.expect("the tests' backend gives Web PKI checks");
+    let schemes = algorithms.supported_schemes();
     for scheme in [SignatureScheme::ECDSA_NISTP256_SHA256, SignatureScheme::ECDSA_NISTP384_SHA384, SignatureScheme::RSA_PSS_SHA256, SignatureScheme::ED25519] {
         assert!(schemes.contains(&scheme), "{scheme:?}");
     }
+    let handshakes = checks.handshakes.supported_schemes();
+    assert_eq!(handshakes[0], SignatureScheme::ED25519);
+    assert!(handshakes.contains(&SignatureScheme::ECDSA_NISTP256_SHA256));
+    assert!(std::ptr::addr_eq(checks.handshakes.mapping[0].1[0], &ED25519 as &dyn SignatureVerificationAlgorithm), "Ed25519 is the identity's");
+    assert!(std::ptr::addr_eq(web_pki(backend()).handshakes.all, checks.handshakes.all), "one list, made once");
+    let bare = web_pki(Tests::of(vec![exchange("x25519")], vec![suite("aes-128-gcm")], Vec::new()));
+    assert!(bare.web_pki.is_none());
+    assert_eq!(bare.handshakes.supported_schemes(), vec![SignatureScheme::ED25519]);
 }
 
-/// FR-031: every built-in key exchange and suite, in the order given, cygnus's hybrid under the number
-/// given; each named by its word.
-#[test]
-fn every_built_in_is_offered_in_the_order_given() {
-    let random: SharedRandom = counting();
-    let exchanges: Vec<KeyExchange> = KEY_EXCHANGES.iter().rev().map(|(_, kx)| kx.clone()).collect();
-    let suites: Vec<CipherSuite> = CIPHER_SUITES.iter().rev().map(|(_, suite)| suite.clone()).collect();
-    let provider = provider(&random, 0xFE42, &Profile { key_exchanges: exchanges.clone(), cipher_suites: suites.clone() });
-    assert_eq!(group_numbers(&provider), vec![0xFE42, 0x0018, 0x0017, 0x001D, 0x0202, 0x0201, 0x11EB, 0x11EC]);
-    assert_eq!(suite_numbers(&provider), vec![0x1301, 0x1302, 0x1303]);
-    for kx in exchanges {
-        assert_eq!(KeyExchange::from_word(kx.word().unwrap()), Some(kx));
+/// The backend's suite of `word`, as the TLS library takes it.
+fn adapted(word: &str) -> &'static Tls13CipherSuite {
+    match adapt::suite(suite(word)) {
+        SupportedCipherSuite::Tls13(suite) => suite,
+        SupportedCipherSuite::Tls12(_) => unreachable!("cygnus speaks TLS 1.3 alone"),
     }
-    for suite in suites {
-        assert_eq!(CipherSuite::from_word(suite.word().unwrap()), Some(suite));
+}
+
+/// rustls's own suite over AWS-LC of `word`: an implementation the adapters share no code with.
+fn stock(word: &str) -> &'static Tls13CipherSuite {
+    use rustls::crypto::aws_lc_rs::cipher_suite::{TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384, TLS13_CHACHA20_POLY1305_SHA256};
+    let suite = match word {
+        "chacha20-poly1305" => TLS13_CHACHA20_POLY1305_SHA256,
+        "aes-256-gcm" => TLS13_AES_256_GCM_SHA384,
+        _ => TLS13_AES_128_GCM_SHA256,
+    };
+    suite.tls13().expect("a TLS 1.3 suite")
+}
+
+/// The bytes of a hexadecimal text.
+fn hex(text: &str) -> Vec<u8> {
+    (0..text.len()).step_by(2).map(|at| u8::from_str_radix(&text[at..at + 2], 16).unwrap()).collect()
+}
+
+/// The QUIC Initial keys of `suite` for the RFC's connection ID, on `side`.
+fn initial(suite: &'static Tls13CipherSuite, side: rustls::Side) -> Keys {
+    Keys::initial(Version::V1, suite, suite.quic.expect("a QUIC suite"), &hex("8394c8f03e515708"), side)
+}
+
+/// FR-002 (004 AD-05): the backend's AES-128-GCM protects QUIC's Initial packets as RFC 9001's
+/// Appendix A says — its key schedule derives the RFC's keys, its mask hides the client's and the
+/// server's headers exactly as there.
+#[test]
+fn the_initial_packets_are_protected_as_rfc_9001_says() {
+    let aes = adapted("aes-128-gcm");
+    let (client, server) = (initial(aes, rustls::Side::Client), initial(aes, rustls::Side::Server));
+    let (mut first, mut number) = (0xc3u8, [0x00u8, 0x00, 0x00, 0x02]);
+    client.local.header.encrypt_in_place(&hex("d1b1c98dd7689fb8ec11d242b123dc9b"), &mut first, &mut number).unwrap();
+    assert_eq!((first, number), (0xc0, [0x7b, 0x9a, 0xec, 0x34]), "A.2, the client's Initial");
+    let (mut first, mut number) = (0xc1u8, [0x00u8, 0x01]);
+    server.local.header.encrypt_in_place(&hex("2cd0991cd25b0aac406a5816b6394100"), &mut first, &mut number).unwrap();
+    assert_eq!((first, number), (0xcf, [0xc0, 0xd9]), "A.3, the server's Initial");
+    let theirs = initial(stock("aes-128-gcm"), rustls::Side::Client);
+    let header = hex("c300000001088394c8f03e5157080000449e00000002");
+    let (mut ours_sealed, mut theirs_sealed) = (b"CRYPTO frame".to_vec(), b"CRYPTO frame".to_vec());
+    let ours_tag = client.local.packet.encrypt_in_place(2, &header, &mut ours_sealed).unwrap();
+    let theirs_tag = theirs.local.packet.encrypt_in_place(2, &header, &mut theirs_sealed).unwrap();
+    assert_eq!((ours_sealed, ours_tag.as_ref()), (theirs_sealed, theirs_tag.as_ref()), "the RFC's key and IV");
+}
+
+/// FR-033: every suite of the backend seals and masks QUIC's packets as an implementation the
+/// adapters share no code with does — on path 0 and on another path of a multipath connection, a long
+/// header and a short one —, and opens what that one seals.
+#[test]
+fn packets_match_an_implementation_of_their_own() {
+    for word in ["chacha20-poly1305", "aes-256-gcm", "aes-128-gcm"] {
+        let (ours, theirs) = (initial(adapted(word), rustls::Side::Client), initial(stock(word), rustls::Side::Client));
+        let header = b"a packet's header";
+        for (path, number) in [(0u32, 0u64), (0, 1 << 40), (3, 7)] {
+            let (mut ours_sealed, mut theirs_sealed) = (b"a payload".to_vec(), b"a payload".to_vec());
+            let ours_tag = if path == 0 { ours.local.packet.encrypt_in_place(number, header, &mut ours_sealed) } else { ours.local.packet.encrypt_in_place_for_path(path, number, header, &mut ours_sealed) }.unwrap();
+            let theirs_tag = if path == 0 { theirs.local.packet.encrypt_in_place(number, header, &mut theirs_sealed) } else { theirs.local.packet.encrypt_in_place_for_path(path, number, header, &mut theirs_sealed) }.unwrap();
+            assert_eq!((&ours_sealed, ours_tag.as_ref()), (&theirs_sealed, theirs_tag.as_ref()), "{word}, path {path}, packet {number}");
+            let open = |sealed: &mut Vec<u8>| if path == 0 { ours.local.packet.decrypt_in_place(number, header, sealed).map(<[u8]>::to_vec) } else { ours.local.packet.decrypt_in_place_for_path(path, number, header, sealed).map(<[u8]>::to_vec) };
+            let sealed = [&theirs_sealed[..], theirs_tag.as_ref()].concat();
+            assert_eq!(open(&mut sealed.clone()).unwrap(), b"a payload", "{word}, path {path}");
+            let mut damaged = sealed;
+            damaged[0] ^= 1;
+            assert!(open(&mut damaged).is_err(), "{word}, path {path}: a damaged packet opened");
+        }
+        assert_eq!(ours.local.packet.tag_len(), 16);
+        assert_eq!(ours.local.packet.confidentiality_limit(), theirs.local.packet.confidentiality_limit(), "{word}");
+        assert_eq!(ours.local.packet.integrity_limit(), theirs.local.packet.integrity_limit(), "{word}");
+        for first in [0xc3u8, 0x41] {
+            let sample = [0x5au8; 16];
+            let (mut ours_first, mut ours_number) = (first, [1u8, 2, 3, 4]);
+            let (mut theirs_first, mut theirs_number) = (first, [1u8, 2, 3, 4]);
+            ours.local.header.encrypt_in_place(&sample, &mut ours_first, &mut ours_number).unwrap();
+            theirs.local.header.encrypt_in_place(&sample, &mut theirs_first, &mut theirs_number).unwrap();
+            assert_eq!((ours_first, ours_number), (theirs_first, theirs_number), "{word}, first byte {first:#x}");
+            ours.local.header.decrypt_in_place(&sample, &mut ours_first, &mut ours_number).unwrap();
+            assert_eq!((ours_first, ours_number), (first, [1, 2, 3, 4]), "{word}, unmasked");
+        }
     }
-    assert_eq!(KeyExchange::from_word("x448"), None);
 }
 
-/// FR-032, FR-033: an application's own key exchange and suite are offered under their numbers, each
-/// made once however many providers name it.
-#[test]
-fn an_applications_own_is_offered_and_kept_once() {
-    let random: SharedRandom = counting();
-    let kx = KeyExchange::Custom(Arc::new(ByHandX25519::default()));
-    let suite = CipherSuite::Custom(Arc::new(ByHandChaCha::default()));
-    assert_eq!(kx.word(), None);
-    let profile = Profile { key_exchanges: vec![kx], cipher_suites: vec![suite] };
-    let first = provider(&random, DEFAULT_GROUP, &profile);
-    let second = provider(&random, DEFAULT_GROUP, &profile);
-    assert_eq!(group_numbers(&first), vec![0x001D]);
-    assert_eq!(suite_numbers(&first), vec![0x1303]);
-    assert!(std::ptr::addr_eq(first.kx_groups[0], second.kx_groups[0]));
+/// A record of `typ` holding `payload`.
+fn record(typ: ContentType, payload: &[u8]) -> OutboundPlainMessage<'_> {
+    OutboundPlainMessage { typ, version: ProtocolVersion::TLSv1_3, payload: OutboundChunks::Single(payload) }
 }
 
-/// FR-018: what TLS draws comes from the instance's generator.
+/// FR-033: every suite of the backend seals TLS's records as an implementation the adapters share no
+/// code with does — its content type inside, its header the associated data, its nonce the IV with the
+/// sequence number —, opens what that one seals, and refuses one damaged.
 #[test]
-fn the_provider_draws_from_the_instances_generator() {
-    let generator = counting();
-    let random: SharedRandom = generator.clone();
-    let provider = provider(&random, DEFAULT_GROUP, &Profile::peers());
-    let mut buf = [0u8; 32];
-    provider.secure_random.fill(&mut buf).unwrap();
-    assert_eq!(generator.0.load(Ordering::SeqCst), 32);
+fn records_match_an_implementation_of_their_own() {
+    for word in ["chacha20-poly1305", "aes-256-gcm"] {
+        let (ours, theirs) = (adapted(word), stock(word));
+        let (key, iv) = (|| AeadKey::from([7u8; 32]), || Iv::new([9u8; 12]));
+        let sealed = ours.aead_alg.encrypter(key(), iv()).encrypt(record(ContentType::Handshake, b"a record"), 5).unwrap().encode();
+        let expected = theirs.aead_alg.encrypter(key(), iv()).encrypt(record(ContentType::Handshake, b"a record"), 5).unwrap().encode();
+        assert_eq!(sealed, expected, "{word}");
+        let mut body = expected[5..].to_vec();
+        let opened = ours.aead_alg.decrypter(key(), iv()).decrypt(InboundOpaqueMessage::new(ContentType::ApplicationData, ProtocolVersion::TLSv1_2, &mut body), 5).unwrap();
+        assert_eq!((opened.typ, opened.payload), (ContentType::Handshake, &b"a record"[..]), "{word}");
+        let mut damaged = expected[5..].to_vec();
+        damaged[0] ^= 1;
+        let refused = ours.aead_alg.decrypter(key(), iv()).decrypt(InboundOpaqueMessage::new(ContentType::ApplicationData, ProtocolVersion::TLSv1_2, &mut damaged), 5);
+        assert!(matches!(refused, Err(rustls::Error::DecryptError)), "{word}");
+    }
+}
+
+/// A key the backend refuses refuses every record and packet: nothing is sent unprotected. Here a
+/// 32-byte key to AES-128-GCM, which takes 16.
+#[test]
+fn a_key_the_backend_refuses_seals_nothing() {
+    let aes = adapted("aes-128-gcm");
+    let refused = aes.aead_alg.encrypter(AeadKey::from([7u8; 32]), Iv::new([9u8; 12])).encrypt(record(ContentType::ApplicationData, b"plain"), 0);
+    assert!(matches!(refused, Err(rustls::Error::EncryptError)));
+    let packets = aes.quic.unwrap().packet_key(AeadKey::from([7u8; 32]), Iv::new([9u8; 12]));
+    assert!(packets.encrypt_in_place(0, b"header", &mut b"plain".to_vec()).is_err());
+    let headers = aes.quic.unwrap().header_protection_key(AeadKey::from([7u8; 32]));
+    assert!(headers.encrypt_in_place(&[0u8; 16], &mut 0xc3, &mut [0u8; 4]).is_err());
+}
+
+/// FR-033: the backend's key schedule hashes, extracts, expands and signs as an implementation the
+/// adapters share no code with does, and an HKDF output past 255 hashes is refused before the
+/// backend is asked.
+#[test]
+fn the_key_schedule_matches_an_implementation_of_its_own() {
+    for word in ["chacha20-poly1305", "aes-256-gcm"] {
+        let (ours, theirs) = (adapted(word), stock(word));
+        assert_eq!(ours.common.hash_provider.algorithm(), theirs.common.hash_provider.algorithm());
+        assert_eq!(ours.common.hash_provider.hash(b"abc").as_ref(), theirs.common.hash_provider.hash(b"abc").as_ref(), "{word}");
+        let (mut running, mut expected) = (ours.common.hash_provider.start(), theirs.common.hash_provider.start());
+        running.update(b"a transcript");
+        expected.update(b"a transcript");
+        assert_eq!(running.fork_finish().as_ref(), expected.fork_finish().as_ref());
+        running.update(b", on");
+        expected.update(b", on");
+        assert_eq!(running.finish().as_ref(), expected.finish().as_ref());
+        for salt in [None, Some(&b"a salt"[..])] {
+            let (ours_prk, theirs_prk) = (ours.hkdf_provider.extract_from_secret(salt, b"a secret"), theirs.hkdf_provider.extract_from_secret(salt, b"a secret"));
+            assert_eq!(ours_prk.expand_block(&[b"info", b" parts"]).as_ref(), theirs_prk.expand_block(&[b"info", b" parts"]).as_ref(), "{word}, {salt:?}");
+            let (zero, theirs_zero) = (ours.hkdf_provider.extract_from_zero_ikm(salt), theirs.hkdf_provider.extract_from_zero_ikm(salt));
+            assert_eq!(zero.expand_block(&[b"info"]).as_ref(), theirs_zero.expand_block(&[b"info"]).as_ref(), "{word}, zeros");
+            let (mut long, mut theirs_long) = (vec![0u8; 100], vec![0u8; 100]);
+            ours_prk.expand_slice(&[b"long"], &mut long).unwrap();
+            theirs_prk.expand_slice(&[b"long"], &mut theirs_long).unwrap();
+            assert_eq!(long, theirs_long);
+            let most = 255 * ours_prk.hash_len();
+            assert!(ours_prk.expand_slice(&[b"most"], &mut vec![0u8; most]).is_ok());
+            assert!(ours_prk.expand_slice(&[b"past"], &mut vec![0u8; most + 1]).is_err());
+        }
+        let block = OkmBlock::new(b"a key of the schedule");
+        assert_eq!(ours.hkdf_provider.hmac_sign(&block, b"a message").as_ref(), theirs.hkdf_provider.hmac_sign(&block, b"a message").as_ref(), "{word}");
+        assert_eq!(ours.hkdf_provider.expander_for_okm(&block).expand_block(&[b"x"]).as_ref(), theirs.hkdf_provider.expander_for_okm(&block).expand_block(&[b"x"]).as_ref());
+    }
 }
 
 /// FR-003: credentials must hold their chain's leaf key; a node whose key is an authority presents an
@@ -305,9 +384,10 @@ impl rustls::client::danger::ServerCertVerifier for Refusing {
     }
 }
 
-/// Spec 013 FR-001, spec 004 FR-034: a relay's certificate passes when its key is one pinned for the
+/// Spec 013 FR-001, spec 004 FR-034, FR-040: a relay's certificate passes when its key is one pinned for the
 /// host — whatever its name says —, fails when it is another key or no relay is known there, and goes
-/// to the Web PKI only where a relay is declared under it.
+/// to the Web PKI only where a relay is declared under it — and is refused there when the backend gives
+/// no Web PKI check.
 #[test]
 fn a_relay_is_checked_by_its_key() {
     use rustls::client::danger::ServerCertVerifier;
@@ -315,7 +395,8 @@ fn a_relay_is_checked_by_its_key() {
     let check = |keys: Vec<PublicKey>, web_pki: bool| {
         let refusing = Arc::new(Refusing(AtomicUsize::new(0)));
         let pins = Arc::new(Fixed(crate::relay::known::Pinned { keys, web_pki }, std::sync::Mutex::new(Vec::new())));
-        (relay::verifier(Arc::clone(&pins) as Arc<dyn relay::Pins>, Arc::clone(&refusing) as Arc<dyn ServerCertVerifier>, web_pki_provider()), refusing, pins)
+        let verifier = relay::verifier(Arc::clone(&pins) as Arc<dyn relay::Pins>, Some(Arc::clone(&refusing) as Arc<dyn ServerCertVerifier>), super::web_pki(backend()).handshakes);
+        (verifier, refusing, pins)
     };
     let certificate = relay_certificate("relay");
     let name = ServerName::try_from("elsewhere.example").expect("a name");
@@ -334,4 +415,8 @@ fn a_relay_is_checked_by_its_key() {
     assert_eq!(*told.1.lock().unwrap(), ["it is not valid under the Web PKI"]);
     assert_eq!(asked.0.load(Ordering::SeqCst), 0, "a pinned key never asks the Web PKI");
     assert!(pinned.supported_verify_schemes().contains(&SignatureScheme::ED25519));
+    let pins = Arc::new(Fixed(crate::relay::known::Pinned { keys: Vec::new(), web_pki: true }, std::sync::Mutex::new(Vec::new())));
+    let bare = relay::verifier(Arc::clone(&pins) as Arc<dyn relay::Pins>, None, web_pki(Tests::of(vec![exchange("x25519")], vec![suite("aes-128-gcm")], Vec::new())).handshakes);
+    assert!(verify(&bare).is_err(), "a backend with no Web PKI check checks no relay under it");
+    assert_eq!(*pins.1.lock().unwrap(), ["the backend gives no Web PKI check"]);
 }

@@ -20,7 +20,7 @@ use crate::identity::PublicKey;
 use crate::lists::Whitelist;
 use crate::members::MAX_LOCATORS;
 use crate::relay::{RelayUrl, Relays};
-use crate::tls::{CipherSuite, Credentials, Profile};
+use crate::tls::Credentials;
 
 /// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
 /// on a port of its own, and the recommended practice is for each project built on cygnus — or each node
@@ -59,14 +59,6 @@ pub struct Options {
     pub alpn: Vec<u8>,
     /// The versions of the protocol spoken, newest first, 1 to [`VERSIONS`]; `[1]` by default.
     pub versions: Vec<u16>,
-    /// What TLS offers, each list in its order of preference: by default X25519MLKEM768 then X25519,
-    /// ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM ([`Profile::peers`]). The transport's
-    /// servers — relays, their address discovery, DNS over HTTPS — are offered the same lists (spec
-    /// 004, FR-034).
-    pub peers: Profile,
-    /// The TLS group number of cygnus's own sntrup761 + X25519 hybrid, when a profile names it; the
-    /// private-use 0xFE31 by default.
-    pub group: u16,
     /// The ceiling of one message on a stream; 4 MiB by default.
     pub message: usize,
     /// The connections the endpoint holds, those opening included; 64 by default.
@@ -140,8 +132,6 @@ impl Default for Options {
             listen: SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), DEFAULT_PORT),
             alpn: b"cygnus".to_vec(),
             versions: vec![1],
-            peers: Profile::peers(),
-            group: crate::tls::DEFAULT_GROUP,
             message: 4 * 1024 * 1024,
             connections: 64,
             streams: 16,
@@ -207,50 +197,7 @@ pub enum Error {
     },
 }
 
-/// The longest key a cipher suite may take, in bytes: what the TLS library holds.
-const LONGEST_KEY: usize = 32;
-
-/// Where the TOML form names the lists between peers: key exchanges, cipher suites.
-const PEERS_PATHS: (&str, &str) = ("endpoint.crypto.key-exchanges", "endpoint.crypto.cipher-suites");
-
 impl Options {
-    /// Whether `profile`, its lists at `exchanges` and `suites`, offers something of each kind, names
-    /// each number once, holds AES-128-GCM — which the transport takes QUIC's Initial packets' cipher
-    /// from (spec 004, FR-002, AD-05) —, and gives an application's suite a key the TLS library can
-    /// hold (spec 005, FR-002).
-    fn profile_validate(&self, (exchanges, suites): (&'static str, &'static str), profile: &Profile) -> Result<(), Error> {
-        let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
-        let groups: Vec<u16> = profile.key_exchanges.iter().map(|kx| kx.number(self.group)).collect();
-        let numbers: Vec<u16> = profile.cipher_suites.iter().map(CipherSuite::number).collect();
-        if groups.is_empty() {
-            return invalid(exchanges, "[]".to_string(), "at least one key exchange");
-        }
-        if numbers.is_empty() {
-            return invalid(suites, "[]".to_string(), "at least one cipher suite");
-        }
-        for (at, number) in groups.iter().enumerate() {
-            if groups[..at].contains(number) {
-                return invalid(exchanges, format!("0x{number:04x}"), "a group number is named twice");
-            }
-        }
-        for (at, number) in numbers.iter().enumerate() {
-            if numbers[..at].contains(number) {
-                return invalid(suites, format!("0x{number:04x}"), "a suite number is named twice");
-            }
-        }
-        if !profile.cipher_suites.contains(&CipherSuite::Aes128Gcm) {
-            return invalid(suites, format!("{} suite(s)", numbers.len()), "AES-128-GCM among them, which QUIC's Initial packets take");
-        }
-        for suite in &profile.cipher_suites {
-            if let CipherSuite::Custom(own) = suite
-                && (own.key_len() == 0 || own.key_len() > LONGEST_KEY)
-            {
-                return invalid(suites, own.key_len().to_string(), "a key of 1 to 32 bytes");
-            }
-        }
-        Ok(())
-    }
-
     /// Whether the peers named are within their bounds: at most [`MAX_NAMED`], each key once and one
     /// cygnus accepts, each with 1 to [`MAX_LOCATORS`] locators.
     fn found_validate(&self) -> Result<(), Error> {
@@ -316,8 +263,7 @@ impl Options {
             return invalid("endpoint.members-alpn", String::from_utf8_lossy(&self.members_alpn).into_owned(), "a name apart from the application protocol's");
         }
         self.found_validate()?;
-        self.relays.validate().map_err(|source| Error::Relay { source })?;
-        self.profile_validate(PEERS_PATHS, &self.peers)
+        self.relays.validate().map_err(|source| Error::Relay { source })
     }
 }
 

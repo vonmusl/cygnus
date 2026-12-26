@@ -22,7 +22,7 @@
 //! while it counts, and none sees the route it adds. It refuses to run outside the container, where
 //! other programs send too.
 
-#![cfg(all(target_os = "linux", feature = "os-random"))]
+#![cfg(target_os = "linux")]
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -34,9 +34,12 @@ use cygnus_core::identity::IdentityKey;
 use cygnus_core::access::{Access, Direction, Rule};
 use cygnus_core::lists::Blacklist;
 use cygnus_core::order::Timeless;
-use cygnus_core::random::OsRandom;
 use cygnus_core::tls::Credentials;
 use cygnus_core::transport::{Endpoint, Error};
+
+/// The tests' backend (`tests/backend/mod.rs`): AWS-LC, the tests' alone.
+#[allow(dead_code, reason = "the test uses part of the tests' backend")]
+mod backend;
 
 /// The counters of packets sent, as `file`, the heading and the name each has there.
 const SENT: [(&str, &str, &str); 14] = [
@@ -139,7 +142,7 @@ async fn an_endpoint_with_only_its_credentials_sends_nothing() {
     let access = Access::new(public, Vec::new(), vec![relays], Blacklist::default());
     let before = sent();
     assert!(before.len() >= 10, "the kernel keeps too few of the counters: {before:?}");
-    let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(access), Arc::new(OsRandom), Box::new(Timeless::new(0))).await.expect("binding the endpoint");
+    let endpoint = Endpoint::bind(Options::default(), credentials, Arc::new(access), backend::backend(), Box::new(Timeless::new(0))).await.expect("binding the endpoint");
     tokio::time::sleep(WATCHED / 2).await;
     let stranger = IdentityKey::from_seed([8; 32]).public_key();
     match endpoint.dial(stranger, &[]).await {
