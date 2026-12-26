@@ -6,13 +6,14 @@
 # application can opt out of any.
 [package]
 name = "cygnus-core"
-description = "The transfer layer of cygnus: identity, chain validation, membership lists and a post-quantum peer-to-peer transport on iroh"
+description = "Peer-to-peer connections between Ed25519 keys on iroh: chains of keys, allow-only access rules, revocation lists, signed member records, relays and a post-quantum transport"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["vpn", "p2p", "quic", "post-quantum", "networking"]
+readme = "README.md"
+keywords = ["p2p", "quic", "post-quantum", "networking", "iroh"]
 categories = ["network-programming", "cryptography"]
 
 [features]
