@@ -6,7 +6,10 @@
 
 Two cygnus nodes talk over the connections of a peer-to-peer transport, iroh's protocol: QUIC whose
 handshake is mutual TLS 1.3 with raw public keys, a cipher suite and a key exchange — cygnus's default
-profile, those the application chose, or the application's own — and one signature scheme, Ed25519.
+profile, those the application chose, its closed profile, or the application's own — and one signature
+scheme, Ed25519. The cryptography is the build's choice too: the default backend, AWS-LC's, is compiled
+only into a build that asks for it, and a build without it carries only what cygnus writes itself and
+what the application plugs in.
 A node has one **endpoint**, bound to one UDP port, from which it dials peers by their key and
 accepts them. Right after the handshake the two ends exchange their chains of keys, check them, and
 hand each other, with the network each asks to be admitted to, to the **admission policy** the
@@ -22,7 +25,8 @@ network.
 the dial, or held in its network's table (`specs/007-lookup`) — and publishing them in no public table and on no local
 network; asking the local router to open a port, when turned
 on; contacting nothing unwritten; the TLS profile: the default, the key exchanges and cipher suites an
-instance may choose, and the interfaces of an application's own; credentials; admission right after
+instance may choose, the closed profile, and the interfaces of an application's own; the cryptographic
+backend a build compiles, and a build with none; the cryptography kept to each endpoint; credentials; admission right after
 the handshake, the network named inside it, and the interface of an admission policy; the protocol
 name and its version; streams, messages and datagrams; limits and deadlines; keep-alive; the
 randomness of the handshake; how a connection ends; what the application sees of a connection.
@@ -185,12 +189,46 @@ timeout and see the connection end as silent.
 2. **Given** a peer silent past the idle timeout, **When** the timeout passes, **Then** the connection
    ends and is reported as ended by silence
 
+### User Story 7 - The cryptography an application builds in (Priority: P1)
+
+An application builds cygnus without its default backend, so that AWS-LC is never compiled into it, and
+gives its own key exchange and cipher suite — or takes cygnus's closed profile: one key exchange, one
+cipher, one signature scheme, and nothing else ever agreed with a peer.
+
+**Why this priority**: an application may have to show that no other cryptography is in its binary —
+a closed list it is held to —, may run where AWS-LC cannot be built — a microcontroller (constitution,
+Principle XV) —, or may trust its own implementations over cygnus's backend.
+
+**Independent Test**: build without the default backend and list the dependency graph: no AWS-LC in
+it. Connect two endpoints of the closed profile, and see them agree its key exchange and its cipher;
+then offer one of them, from either end, only other key exchanges or only other suites, and see no
+connection open.
+
+**Acceptance Scenarios**:
+
+1. **Given** a build without the default backend, **When** its dependency graph is listed, **Then**
+   AWS-LC is not in it
+2. **Given** that build, and a key exchange and a cipher suite of the application's own, **When** two
+   endpoints connect, **Then** they agree those
+3. **Given** two endpoints of the closed profile, **When** either dials the other, **Then** they agree
+   sntrup761 + X25519 and ChaCha20-Poly1305
+4. **Given** an endpoint of the closed profile, **When** a peer that offers only other key exchanges, or
+   only other cipher suites, dials it or is dialed by it, **Then** no connection opens
+5. **Given** two endpoints in one process, one of the default profile and one of the closed, **When**
+   each connects to a peer of its own profile, **Then** each agrees its own profile's key exchange and
+   cipher
+
 ### Edge Cases
 
 - A chain message larger than its bound, or one that does not arrive within the opening deadline,
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
   was sending.
+- A configuration that names a key exchange or a cipher suite the build does not carry — one of the
+  default backend's, in a build without it — is refused at its path, naming it, before any endpoint is
+  built.
+- A relay vouched for only by the Web PKI, in a build without the default backend and with no
+  verifier of the application's, is refused, naming it, before any packet is sent to it.
 
 ## Requirements *(mandatory)*
 
@@ -313,6 +351,27 @@ timeout and see the connection end as silent.
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/silence.rs`
 
+- **FR-037** `[pending]` — The system MUST compile its default cryptographic backend, AWS-LC's (FR-031), only into a build that asks for it — the default build does — and build without it, compiling then no part of AWS-LC: offer, in such a build, only the key exchanges and cipher suites cygnus implements itself and those the application plugs in (FR-032, FR-033), and refuse a configuration that names a key exchange or a suite the build does not carry, naming it.
+  - **Standard**: [RFC-8446] §4.2.7, §B.4 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-038** `[pending]` — The system MUST carry, in a build without the default backend, the rest of what a handshake needs, written in Rust alone: the hash, the keyed hash and the key derivation of the key schedule — SHA-256 and SHA-384, as TLS 1.3's suites fix them —, the check of a peer's Ed25519 proof, and the protection of QUIC's Initial packets with AES-128-GCM; drawing every random value it needs through the randomness interface (FR-018); so that such a build, given a key exchange and a cipher suite, completes a handshake.
+  - **Standard**: [RFC-8446] §7.1 · [RFC-9001] §5.2 · [RFC-8032] §5.1.7 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-039** `[pending]` — The system MUST offer a **closed profile** — cygnus's sntrup761 + X25519 its only key exchange (FR-031), ChaCha20-Poly1305 its only cipher suite, Ed25519 its only proof —, carried by a build without the default backend [NEEDS CLARIFICATION: does the closed profile leave out only AWS-LC, or every cryptographic code not written in Rust — C and assembly too, whichever library carries it?], under which an endpoint agrees with a peer nothing outside it, whichever end dials: a peer that offers only other key exchanges, or only other cipher suites, is refused at the handshake, and AES-128-GCM protects QUIC's Initial packets and never a session.
+  - **Standard**: [RFC-8446] §4.2.7, §B.4 · [RFC-8439] §2.8 · [NTRU-PRIME] · [SNTRUP-SSH] · [RFC-9001] §5.2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-040** `[pending]` — The system MUST, in a build without the default backend, check a relay declared by its Ed25519 key or announced by its network (`specs/013-relays`, FR-001) by that key alone, as in every build (FR-034); check a relay under the Web PKI only with a verifier the application gives, refusing such a relay, naming it, when none is given; and, under the closed profile, speak to relays [NEEDS CLARIFICATION: with its own key exchange alone, so that it reaches only relays that speak sntrup761 + X25519, or also with X25519 alone toward relays — never toward a peer —, so that the transport's stock relays, which have no sntrup761 group, still serve it?].
+  - **Standard**: [RFC-8446] §4.4.2 · [LIT-IROH] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-041** `[pending]` — The system MUST keep the cryptography each endpoint is given to that endpoint — the backend's or the application's key exchanges and suites, its profile, its relays' verifier —, so that two endpoints in one process run different profiles side by side; and set no cryptographic default for the whole process.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+
 ### Key Entities
 
 - **Endpoint**: one UDP port and one identity, from which a node dials and accepts.
@@ -323,8 +382,12 @@ timeout and see the connection end as silent.
 - **Credentials**: the identity key and the chain whose leaf carries its public key.
 - **Proven peer**: chain, key, network and group.
 - **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
-  cygnus's default, those the application chose, or the application's own; the signature scheme is always
-  Ed25519.
+  cygnus's default, those the application chose, the closed profile, or the application's own; the
+  signature scheme is always Ed25519.
+- **Cryptographic backend**: the implementation of the key exchanges and cipher suites a build
+  compiles — AWS-LC's by default —, or none, when the application gives its own.
+- **Closed profile**: sntrup761 + X25519, ChaCha20-Poly1305 and Ed25519, and nothing else agreed with a
+  peer.
 - **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
   the use and the side, whether a peer is admitted, into which group, and whether it stays; the
   revocations and the access rules by default (`specs/003-membership`).
@@ -341,6 +404,10 @@ timeout and see the connection end as silent.
   millisecond, with no packet sent.
 - **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
   silent peer are each handled as this specification says in 100% of the tests.
+- **SC-004**: A build without the default backend holds no part of AWS-LC in its dependency graph,
+  checked on every run of the contracts.
+- **SC-005**: Under the closed profile, every key exchange and every cipher suite cygnus knows outside
+  it, offered alone by a peer, from either end, opens no connection, in 100% of the tests.
 
 ## Accepted Deviations
 
