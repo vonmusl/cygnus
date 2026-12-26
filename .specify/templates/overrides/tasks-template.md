@@ -116,7 +116,7 @@ description: "Template of a feature's task list"
 **Purpose**: no commit leaves the specification and the code disagreeing. This phase is not optional and not the last thing remembered: it is what ends the feature.
 
 - [ ] TXXX Update the state of every requirement touched in `specs/[NNN-domain]/spec.md` (`[pending]` → `[implemented]` or `[field validation]`)
-- [ ] TXXX Remove from `specs/deviations.md` the row of every requirement that stopped being `[pending]` — in the same commit that changes its state; the list ends empty
+- [ ] TXXX Remove from `specs/deviations.md` the row of every requirement that stopped being `[pending]` — in the same commit that changes its state; the rows of the crates this work reaches into end gone
 - [ ] TXXX Fill **Code** and **Test** of every requirement touched with the real paths
 - [ ] TXXX Add to `specs/[NNN-domain]/checklists/field.md` what only a real network confirms
 - [ ] TXXX [P] Correct in `docs/` what the feature made false

@@ -16,7 +16,8 @@
 #   - every [field validation] requirement with its item in
 #     checklists/field.md;
 #   - every [pending] requirement with its row in specs/deviations.md, and
-#     every row with its [pending] requirement;
+#     every row with its [pending] requirement and the crate it belongs to,
+#     one the constitution names;
 #   - no metadata of a document with a past (dates, status, input).
 #
 # Before it reads the real specifications it proves itself on the fixtures in
@@ -279,6 +280,10 @@ cross_check() {
 		BEGIN {
 			while ((getline row < pending_file) > 0) { pending[row] = 1; split(row, part, " "); domains[part[1]] = 1 }
 			close(pending_file)
+			# The crates a row may name: those the constitution names.
+			constitution = root "/.specify/memory/constitution.md"
+			while ((getline line < constitution) > 0) named = named line "\n"
+			close(constitution)
 		}
 		/^[ \t]*```/ { fence = !fence; next }
 		fence { next }
@@ -295,9 +300,11 @@ cross_check() {
 				print where ": there is no specification specs/" name
 			else if (!(key in pending))
 				print where ": " key " is not a [pending] requirement — the row leaves when the requirement stops deviating"
-			if (count != 5 || cells[3] == "" || cells[4] == "" || cells[5] == "")
-				print where ": " key " must say what the specification requires, what the code does today and why it is open"
-			today = cells[4]
+			if (count != 6 || cells[3] == "" || cells[4] == "" || cells[5] == "" || cells[6] == "")
+				print where ": " key " must name its crate, say what the specification requires, what the code does today and why it is open"
+			else if (cells[3] !~ /^`[a-z0-9-]+`$/ || !index(named, cells[3]))
+				print where ": " key " — " cells[3] " is not a crate the constitution names"
+			today = cells[5]
 			while (match(today, /`[^`]+`/)) {
 				path = substr(today, RSTART + 1, RLENGTH - 2)
 				if (path ~ /\// && !exists(path)) print where ": " key " — the path `" path "` does not exist"

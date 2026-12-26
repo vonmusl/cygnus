@@ -25,7 +25,7 @@
 | `.specify/templates/overrides/` | The templates of a specification, a plan, a task list, a checklist and the constitution |
 | `.specify/extensions/git/git-config.yml` | How Spec Kit's git extension names branches and commits |
 | `specs/standards.md` | The catalogue of standards the specifications may cite |
-| `specs/deviations.md` | Every `[pending]` requirement, one row each — empty before any new feature |
+| `specs/deviations.md` | Every `[pending]` requirement, one row each with its crate — a crate's rows gone before any new feature of it |
 | `specs/agent-setup.sh` | Sets a checkout up for one coding agent, with Spec Kit pinned |
 | `specs/branch-number.sh` | The next branch number, one sequence across every branch type |
 | `specs/status.sh` | What the specification still asks for, by domain |

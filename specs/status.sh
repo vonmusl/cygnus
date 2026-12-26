@@ -8,9 +8,10 @@
 # followed by how many field checks (checklists/field.md) are still open.
 #
 # A `[pending]` requirement is a SPECIFICATION DEVIATION: the code does not do
-# what the specification says. Each one is also written out, with what the code
-# does today, in specs/deviations.md — and that list has to be empty before any
-# new feature starts (constitution, "Specification deviations come first").
+# what the specification says. Each one is also written out, with its crate and
+# what the code does today, in specs/deviations.md — and a crate's rows have to
+# be gone before any new feature of that crate starts (constitution,
+# "Specification deviations come first").
 #
 # It is a view, computed on every run and stored nowhere — the specification is
 # the only place a state is written. That is why there is no backlog file to
@@ -113,12 +114,30 @@ awk -v summary="$summary" '
 		printf "\nTOTAL — %d requirement(s): %d implemented · %d pending · %d field validation · %d open field check(s)\n", \
 			all, all_done, all_pending, all_field, all_checks
 
-		# Every [pending] requirement is a specification deviation, and each
-		# has its row in specs/deviations.md (tests/contracts/spec-format.sh
-		# holds the two together). That list is empty before anything new starts.
-		if (all_pending > 0)
-			printf "\n%d open specification deviation(s) — specs/deviations.md. Close them before any new feature.\n", all_pending
-		else
-			printf "\nNo open specification deviation.\n"
 	}
 ' "$@"
+
+# Every [pending] requirement is a specification deviation, and each has its
+# row in specs/deviations.md, naming its crate (tests/contracts/spec-format.sh
+# holds the two together). A crate's rows are gone before a new feature of
+# that crate starts; another crate's rows do not hold it back.
+if [ -f specs/deviations.md ]; then
+	awk '
+		/^[ \t]*```/ { fence = !fence; next }
+		fence { next }
+		index($0, "| `") == 1 {
+			n = split($0, cell, "|")
+			crate = cell[4]
+			gsub(/[` \t]/, "", crate)
+			if (!(crate in rows)) order[++crates] = crate
+			rows[crate]++
+			all++
+		}
+		END {
+			if (all == 0) { printf "\nNo open specification deviation.\n"; exit }
+			printf "\n%d open specification deviation(s) — specs/deviations.md:\n", all
+			for (k = 1; k <= crates; k++) printf "  %-14s %d\n", order[k], rows[order[k]]
+			printf "A crate with rows closes them before any new feature of its own; a crate not listed has none.\n"
+		}
+	' specs/deviations.md
+fi

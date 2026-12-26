@@ -453,6 +453,8 @@ fn pending_of(text: &str, domain: &str) -> Vec<String> {
 /// written twice, so each must have the other.
 fn cross_check(root: &Path, pending: &BTreeSet<String>) -> Vec<String> {
     let text = fs::read_to_string(under(root, "specs/deviations.md")).unwrap_or_default();
+    // The crates a row may name: those the constitution names.
+    let named = fs::read_to_string(under(root, ".specify/memory/constitution.md")).unwrap_or_default();
     let mut problems = Vec::new();
     let mut listed = HashSet::new();
     let mut fence = false;
@@ -478,10 +480,12 @@ fn cross_check(root: &Path, pending: &BTreeSet<String>) -> Vec<String> {
         } else if !pending.contains(&key) {
             problems.push(format!("{place}: {key} is not a [pending] requirement — the row leaves when the requirement stops deviating"));
         }
-        if cells.len() != 5 || cell(3).is_empty() || cell(4).is_empty() || cell(5).is_empty() {
-            problems.push(format!("{place}: {key} must say what the specification requires, what the code does today and why it is open"));
+        if cells.len() != 6 || (3..=6).any(|k| cell(k).is_empty()) {
+            problems.push(format!("{place}: {key} must name its crate, say what the specification requires, what the code does today and why it is open"));
+        } else if !is_crate(cell(3)) || !named.contains(cell(3)) {
+            problems.push(format!("{place}: {key} — {} is not a crate the constitution names", cell(3)));
         }
-        for path in paths(cell(4)) {
+        for path in paths(cell(5)) {
             if path.contains('/') && !under(root, path).exists() {
                 problems.push(format!("{place}: {key} — the path `{path}` does not exist"));
             }
@@ -494,6 +498,13 @@ fn cross_check(root: &Path, pending: &BTreeSet<String>) -> Vec<String> {
         }
     }
     problems
+}
+
+/// A crate's name in a row: in backticks, lowercase letters, digits and hyphens only.
+fn is_crate(cell: &str) -> bool {
+    cell.strip_prefix('`')
+        .and_then(|rest| rest.strip_suffix('`'))
+        .is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 
 /// The domain directories of a tree, `specs/NNN-…/`, in order.

@@ -53,7 +53,7 @@ The domains, one specification each, are under `specs/`; `README.md` is the intr
 In this order, every time, before exploring code. There is no small-change exemption.
 
 1. **`.specify/memory/constitution.md`, in full — its philosophy and its goals first.** Everything else derives from them, and it is read before any specification.
-2. **`specs/deviations.md`** — every requirement the code does not meet yet. If it has a row, that comes before any new feature.
+2. **`specs/deviations.md`** — every requirement the code does not meet yet, each with its crate. If the crate you are about to work on has a row, that comes before any new feature of it.
 3. **`specs/standards.md`** — the catalogue of standards and references the specifications may cite.
 4. **The specification of the domain you are about to change** — `specs/NNN-<domain>/spec.md`. When a change touches several domains, each one's. Do not grep the code to find out what is implemented: the specification says it, and `mise run spec-status` lists what is pending.
 
@@ -119,9 +119,9 @@ Numbering is per domain, and a number is never reused. `tests/contracts/spec-for
 
 ### Specification deviations come first
 
-A **specification deviation** is a requirement the specification demands and the code does not meet: the requirement is `[pending]`, and it has its row in `specs/deviations.md`. The two move together.
+A **specification deviation** is a requirement the specification demands and the code does not meet: the requirement is `[pending]`, and it has its row in `specs/deviations.md`, naming the crate whose code must meet it — one the constitution names. The two move together.
 
-- **The deviation list MUST be empty before any new feature starts**, and before any specification is extended. The code catches up with what is written first.
+- **A crate's rows MUST all be gone before any new feature of that crate starts**, and before any specification is extended for it. The crate's code catches up with what is written first; another crate's rows do not hold it back, and a feature that reaches into several crates waits for each one's.
 - **A deviation closes in one of two ways**: the code is fixed until it meets the requirement; or the maintainer changes the requirement — and the code is made to comply with the new text immediately, on the same branch.
 - **The row leaves in the same commit that changes the requirement's state.**
 - **Code that contradicts an `[implemented]` requirement is a deviation you found**: report it with the evidence, put the requirement back to `[pending]`, add its row, and fix it first.
