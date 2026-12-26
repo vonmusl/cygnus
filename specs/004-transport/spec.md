@@ -214,9 +214,7 @@ not list, and see no connection open.
    AES-128-GCM
 3. **Given** an endpoint and its backend, **When** a peer that offers only key exchanges, or only
    cipher suites, the backend does not list dials it or is dialed by it, **Then** no connection opens
-4. **Given** a backend whose AES-128-GCM is kept to the Initial packets, **When** a peer offers
-   AES-128-GCM as its only cipher suite, **Then** no connection opens
-5. **Given** two endpoints in one process with different backends, **When** each connects to a peer of
+4. **Given** two endpoints in one process with different backends, **When** each connects to a peer of
    its own backend, **Then** each agrees its own backend's key exchange and cipher
 
 ### Edge Cases
@@ -239,7 +237,7 @@ not list, and see no connection open.
   - **Standard**: [RFC-9000] §5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-002** `[pending]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the endpoint's backend gives, in its order of preference, and agree the first both ends support, in the dialing end's order, agreeing nothing the accepting end's lists leave out and refusing a peer that offers none of its key exchanges; and protect the Initial packets as QUIC fixes them, with the backend's AES-128-GCM (FR-039; AD-05).
+- **FR-002** `[pending]` — The system MUST open every connection between peers with the TLS 1.3 handshake inside QUIC version 1, each end proving its Ed25519 key as a raw public key, with no certificate in the handshake; offer exactly the key exchanges and the cipher suites the endpoint's backend gives, in its order of preference, and agree the first both ends support, in the dialing end's order, agreeing nothing the accepting end's lists leave out and refusing a peer that offers none of its key exchanges; and protect the Initial packets as QUIC fixes them, with the backend's AES-128-GCM — whether a session may agree it too is the backend's choice (AD-05).
   - **Standard**: [RFC-8446] §4.2.7 · [RFC-7250] §4.1 · [RFC-9001] §5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: —
@@ -356,16 +354,16 @@ not list, and see no connection open.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-039** `[pending]` — The system MUST let the application keep the AES-128-GCM its backend gives for QUIC's Initial packets to those packets alone, never agreed for a session, so that an endpoint agrees with a peer nothing but the key exchanges and cipher suites the backend lists, whichever end dials: a peer that offers only others opens no connection.
-  - **Standard**: [RFC-9001] §5.2 · [RFC-8446] §4.1.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
 - **FR-040** `[pending]` — The system MUST check a server's certificate under the Web PKI only with the verifier the endpoint's backend gives, and refuse, naming it, a server that only the Web PKI could vouch for when the backend gives none — before any packet is sent to it.
   - **Standard**: [RFC-8446] §4.4.2 · [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-041** `[pending]` — The system MUST keep the backend each endpoint is given to that endpoint, so that two endpoints in one process run different backends side by side; and set no cryptographic default for the whole process.
   - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-042** `[pending]` — The system MUST offer its sntrup761 + X25519 hybrid as a key exchange in a crate of its own, `cygnus-sntrup761`, apart from `cygnus-core` — which never depends on it —, for any backend to take through the key-exchange interface (FR-032): the two public shares concatenated, the session secret the sntrup761 secret followed by the X25519 one, under the TLS group number the backend gives it, every draw from the backend's generator; refusing a share that is not one, and an all-zero X25519 secret (AD-01, AD-02).
+  - **Standard**: [NTRU-PRIME] · [SNTRUP-SSH] · [RFC-7748] §6.1 · [RFC-8446] §4.2.8 (clause not verified)
   - **Code**: —
   - **Test**: —
 
@@ -405,8 +403,8 @@ not list, and see no connection open.
   those the transport as released brings for its own values (AD-06), checked on every run of the
   contracts.
 - **SC-005**: With the tests' backend, every key exchange and every cipher suite it implements outside
-  the lists an endpoint is given — AES-128-GCM among them when kept to the Initial packets —, offered
-  alone by a peer, from either end, opens no connection, in 100% of the tests.
+  the lists an endpoint is given, offered alone by a peer, from either end, opens no connection, in
+  100% of the tests.
 
 ## Accepted Deviations
 

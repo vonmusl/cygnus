@@ -185,6 +185,10 @@ implementation:
 - **No implementation in the library.** `cygnus-core` compiles no implementation of a key exchange, a
   cipher, a hash, a signature scheme or a random generator. Its tests take one as a development
   dependency, never shipped: AWS-LC through aws-lc-rs, with X25519MLKEM768 ([LIT-AWS-LC]).
+- **The one construction this repository writes is a crate of its own.** cygnus's sntrup761 + X25519
+  hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) lives in `cygnus-sntrup761`, a key exchange any backend may
+  take through `cygnus-core`'s interface, or leave; `cygnus-core` never depends on it, and its
+  unaudited parts are Accepted Deviations of the specification that offers it (Principle IV).
 - **The application's choice, kept as given.** An endpoint offers exactly the key exchanges and cipher
   suites its backend gives, in that order, and TLS 1.3 agrees the first both ends support, in the
   dialing end's order — a choice its signed transcript keeps anyone in between from lowering. An
@@ -794,4 +798,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 12.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 12.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
