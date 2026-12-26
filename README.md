@@ -166,4 +166,4 @@ mise run spec-status              # what the specification still asks for
 
 ## ⚖️ License
 
-📄 cygnus is free software, and it stays that way: it is under the **GNU Lesser General Public License, version 3 or later**. Changes to cygnus itself stay free, and a program that links cygnus must let its users rebuild it with a modified cygnus. The terms are in `LICENSE`, the LGPL's own text, and the GPL it builds on is in `COPYING`. Copyright © 2026 vonmusl.
+📄 cygnus is free software, and it stays that way: it is under the **GNU Lesser General Public License, version 3 or later**. Changes to cygnus itself stay free, and a program that links cygnus must let its users rebuild it with a modified cygnus. The terms are in `LICENSE`, the LGPL's own text. Copyright © 2026 vonmusl.
