@@ -660,9 +660,10 @@ They admit no exception, and every plan is checked against each one.
     the mark `(clause not verified)`.
 16. **The specification is alive and has no past.** Each domain's specification says what the system
     does and must do now, in the present tense, edited in place. The past belongs to git.
-17. **Specification deviations come first.** The list in `specs/deviations.md` MUST be empty before
-    any new feature and before any specification is extended. The whole rule is in the Development
-    Workflow, below.
+17. **A crate's specification deviations come first.** A crate's rows in `specs/deviations.md` MUST
+    all be closed before any new feature of that crate, and before any specification is extended for
+    it; another crate's open rows do not hold it back. The whole rule is in the Development Workflow,
+    below.
 18. **Specifications are the *what*; documents are the *how* and the *why*.** Everything fundamental
     is in `specs/`, in full. No requirement sends its reader to a document to learn what is required.
     Where the two disagree, the specification prevails, and the document is corrected in the same
@@ -723,11 +724,17 @@ changes behaviour changes the specification in the same change.
 A **specification deviation** is a requirement the specification demands and the code does not meet.
 It is written in two places that move together: the requirement carries the `[pending]` state in its
 domain's specification, and gets a row in [`specs/deviations.md`](../../specs/deviations.md) — **one
-deviation per row**, with what the specification requires and what the code does today. (Not to be
-confused with a *standards deviation*, Principle XII.)
+deviation per row**, with the crate whose code must meet it, what the specification requires and what
+the code does today. (Not to be confused with a *standards deviation*, Principle XII.)
 
-- **The deviation list MUST be empty before any new feature** — and before any extension or update
-  of a specification. The code first catches up with what is already written.
+- **Every deviation belongs to one crate**: the crate whose code must meet the requirement. A domain
+  may hold requirements of several crates — the relays' domain holds what a peer does, `cygnus-core`'s,
+  and what the relay daemon does, `cygnus-relay`'s —, so the row names its crate, and only a crate this
+  constitution names.
+- **A crate's deviations MUST all be closed before any new feature of that crate** — and before any
+  extension or update of a specification for it. The crate's code first catches up with what is
+  already written for it. Each crate is built, published and built on by itself, so another crate's
+  open rows do not hold it back; a feature that reaches into several crates waits for each one's rows.
 - **A deviation closes in one of two ways, and only these.** Either the code is fixed until it meets
   the requirement; or the maintainer changes the requirement that deviates — and the code is brought to
   meet the new text **immediately, in the same task and on the same branch**.
@@ -796,4 +803,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 10.3.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 11.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
