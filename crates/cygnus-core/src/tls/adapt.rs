@@ -88,6 +88,11 @@ impl fmt::Debug for Group {
 }
 
 impl SupportedKxGroup for Group {
+    /// The number the backend gave.
+    fn name(&self) -> NamedGroup {
+        NamedGroup::from(self.0.group())
+    }
+
     /// The dialing end's half.
     fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, TlsError> {
         let pending = self.0.start().map_err(|error| TlsError::General(format!("the key exchange could not start: {error}")))?;
@@ -103,11 +108,6 @@ impl SupportedKxGroup for Group {
     /// Not a finite-field group.
     fn ffdhe_group(&self) -> Option<FfdheGroup<'static>> {
         None
-    }
-
-    /// The number the backend gave.
-    fn name(&self) -> NamedGroup {
-        NamedGroup::from(self.0.group())
     }
 
     /// TLS 1.3 only, the one version cygnus speaks.
@@ -234,6 +234,11 @@ struct Expander {
 }
 
 impl HkdfExpander for Expander {
+    /// The hash's length.
+    fn hash_len(&self) -> usize {
+        self.schedule.hash().output_len()
+    }
+
     /// `output` filled, refused past 255 blocks of the hash before the backend is asked.
     fn expand_slice(&self, info: &[&[u8]], output: &mut [u8]) -> Result<(), OutputLengthError> {
         if output.len() > HKDF_BLOCKS * self.hash_len() {
@@ -248,11 +253,6 @@ impl HkdfExpander for Expander {
         let mut block = [0u8; 64];
         self.schedule.expand(self.prk.as_ref(), info, &mut block[..self.hash_len()]);
         OkmBlock::new(&block[..self.hash_len()])
-    }
-
-    /// The hash's length.
-    fn hash_len(&self) -> usize {
-        self.schedule.hash().output_len()
     }
 }
 
@@ -414,6 +414,11 @@ struct Records {
 }
 
 impl MessageEncrypter for Records {
+    /// The bytes, the content type and the tag.
+    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
+        payload_len + 1 + TAG_LEN
+    }
+
     /// Seals a record.
     fn encrypt(&mut self, msg: OutboundPlainMessage<'_>, seq: u64) -> Result<OutboundOpaqueMessage, TlsError> {
         let total = self.encrypted_payload_len(msg.payload.len());
@@ -423,11 +428,6 @@ impl MessageEncrypter for Records {
         let tag = self.aead.seal(&Nonce::new(&self.iv, seq).0, &make_tls13_aad(total), payload.as_mut()).map_err(|_| TlsError::EncryptError)?;
         payload.extend_from_slice(&tag);
         Ok(OutboundOpaqueMessage::new(ContentType::ApplicationData, ProtocolVersion::TLSv1_2, payload))
-    }
-
-    /// The bytes, the content type and the tag.
-    fn encrypted_payload_len(&self, payload_len: usize) -> usize {
-        payload_len + 1 + TAG_LEN
     }
 }
 

@@ -203,8 +203,8 @@ microcontroller (constitution, Principle XV) —, or may trust its own implement
 
 **Independent Test**: list `cygnus-core`'s dependency graph: no implementation of a key exchange, a
 cipher, a hash of a key schedule or a generator in it, and none of a signature scheme but Ed25519's. Give two endpoints the tests' backend and see
-them connect; offer one of them, from either end, only key exchanges or only suites the backend does
-not list, and see no connection open.
+them connect; offer one of them, from either end, only key exchanges the backend does not list, and
+see no connection open; offer it suites the backend does not list, and see none of them agreed.
 
 **Acceptance Scenarios**:
 
@@ -213,8 +213,10 @@ not list, and see no connection open.
 2. **Given** two endpoints and the application's backend, **When** they connect, **Then** they agree
    what that backend lists, in its order, and QUIC's Initial packets are protected with its
    AES-128-GCM
-3. **Given** an endpoint and its backend, **When** a peer that offers only key exchanges, or only
-   cipher suites, the backend does not list dials it or is dialed by it, **Then** no connection opens
+3. **Given** an endpoint and its backend, **When** a peer that offers only key exchanges the backend
+   does not list dials it or is dialed by it, **Then** no connection opens; and when the peer offers
+   cipher suites the backend does not list, **Then** none of them is agreed — the AES-128-GCM every
+   backend gives being the floor two ends share (AD-05)
 4. **Given** two endpoints in one process with different backends, **When** each connects to a peer of
    its own backend, **Then** each agrees its own backend's key exchange and cipher
 

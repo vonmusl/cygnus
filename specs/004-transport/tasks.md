@@ -91,11 +91,26 @@ tasks around it.
   FR-001, 004 FR-002, FR-018, FR-032, FR-033, FR-034, FR-037, FR-038, FR-040, FR-041, FR-042, 005
   FR-001, FR-003 `[implemented]`, with **Code** and **Test**; their rows leave `specs/deviations.md`
   in the same commit; `checklists/requirements.md`
-- [ ] T022 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; stale build
+- [x] T022 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; stale build
   output of the workspace's own crates removed
-- [ ] T023 `/speckit-converge`
+- [x] T023 `/speckit-converge`
 - [ ] T024 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
   `tasks.md` to `features/026-crypto-backends/`
+
+## Phase 7: Convergence
+
+- [x] T025 `crates/cygnus-core/src/tls/adapt.rs`: `name`, `encrypted_payload_len` and `hash_len`
+  moved before the functions that call them (constitution, *A function appears after every function it
+  calls*)
+- [x] T026 `crates/cygnus-core/src/transport/tests.rs`: SC-005 for every key exchange of the tests'
+  backend, from either end, the refusal seen at once by the accepting end's alert, and for the suites
+  outside an end's lists, never agreed (`nothing_outside_an_ends_lists_is_agreed`); SC-005, US7's
+  scenario 3 and its Independent Test say so, since every backend gives AES-128-GCM (004 AD-05)
+- [x] T027 `crates/cygnus-core/src/transport/tests.rs`: QUIC's Initial packets sealed by the backend's
+  AES-128-GCM on a connection that agrees another suite (US7 scenario 2); two peers sharing only
+  AES-128-GCM seal their session with it (004 FR-002, FR-037)
+- [x] T028 `crates/cygnus-core/src/tls/tests.rs`: a failing generator fails the handshake, with
+  nothing invented (001 FR-002); no provider set for the whole process (004 FR-041)
 
 ## Order
 

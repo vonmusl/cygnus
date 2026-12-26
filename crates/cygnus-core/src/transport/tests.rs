@@ -351,12 +351,31 @@ async fn two_nodes_of_one_order_agree_its_first() {
 /// QUIC's Initial packets, agree it — whether a session may agree it too is the backend's choice.
 #[tokio::test(flavor = "multi_thread")]
 async fn peers_sharing_no_other_suite_agree_aes_128_gcm() {
-    let chacha = CountedSuite::of("chacha20-poly1305");
-    let a = endpoint_on("node-a", offering(), Arc::new(lists()), only(vec![exchange("x25519mlkem768")], vec![chacha])).await;
+    let (chacha, aes) = (CountedSuite::of("chacha20-poly1305"), CountedSuite::of("aes-128-gcm"));
+    let a = endpoint_on("node-a", offering(), Arc::new(lists()), Tests::of(vec![exchange("x25519mlkem768")], vec![chacha, aes], Vec::new())).await;
     let b = endpoint_on("node-b", offering(), Arc::new(lists()), only(vec![exchange("x25519mlkem768")], vec![suite("aes-256-gcm")])).await;
-    let (to_b, _) = connect(&a, &b, "node-b").await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
     assert_eq!(to_b.peer().public_key(), key("node-b"));
+    let opened = aes.sealed();
+    let mut stream = to_b.open(7).await.unwrap();
+    stream.send(&[b"under AES-128-GCM"]).await.unwrap();
+    stream.finish().unwrap();
+    let (_, mut accepted) = from_a.accept().await.unwrap();
+    assert_eq!(accepted.receive().await.unwrap().unwrap(), b"under AES-128-GCM");
     assert_eq!(chacha.sealed(), 0, "a suite the accepting end does not offer was agreed");
+    assert!(aes.sealed() > opened, "the session's packets were sealed by another suite than AES-128-GCM");
+}
+
+/// FR-002, FR-037: QUIC's Initial packets are sealed by the backend's own AES-128-GCM, even when
+/// the session agrees another suite.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_initial_packets_are_sealed_by_the_backends_aes_128_gcm() {
+    let (chacha, aes) = (CountedSuite::of("chacha20-poly1305"), CountedSuite::of("aes-128-gcm"));
+    let a = endpoint_on("node-a", offering(), Arc::new(lists()), Tests::of(vec![exchange("x25519")], vec![chacha, aes], Vec::new())).await;
+    let b = endpoint("node-b").await;
+    let _ = connect(&a, &b, "node-b").await;
+    assert!(chacha.sealed() >= 1, "ChaCha20-Poly1305, both ends' first, was not agreed");
+    assert!(aes.sealed() >= 1, "the Initial packets were not sealed by the backend's AES-128-GCM");
 }
 
 /// FR-037, FR-041: each endpoint runs on its own backend's objects alone — two endpoints of one
