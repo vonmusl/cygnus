@@ -8,7 +8,8 @@ Two cygnus nodes talk over the connections of a peer-to-peer transport, iroh's p
 handshake is mutual TLS 1.3 with raw public keys, the key exchanges and cipher suites of the
 **cryptographic backend** the application plugs in, and one signature scheme, Ed25519. cygnus
 implements no cryptography and compiles none: the application chooses its backend, builds it and plugs
-it into each endpoint, and every primitive cygnus uses comes from it.
+it into each endpoint, and every primitive cygnus uses comes from it, but the identity's Ed25519,
+`cygnus-core`'s own (`specs/001-keys-and-identity`).
 A node has one **endpoint**, bound to one UDP port, from which it dials peers by their key and
 accepts them. Right after the handshake the two ends exchange their chains of keys, check them, and
 hand each other, with the network each asks to be admitted to, to the **admission policy** the
@@ -192,8 +193,8 @@ timeout and see the connection end as silent.
 
 An application chooses its cryptographic backend, builds it, and plugs it into each endpoint: its key
 exchanges, its cipher suites with the hashes of their key schedules, the AES-128-GCM QUIC protects its
-Initial packets with, its Ed25519, its verifier of servers' certificates and its generator. cygnus
-compiles none of it and offers none of its own; nothing but the application's cryptography is in the
+Initial packets with, its verifier of servers' certificates and its generator. cygnus compiles none
+of it and offers none of its own — the identity's Ed25519 alone is cygnus's —; nothing but the application's cryptography is in the
 application's program, and nothing else is ever agreed with a peer.
 
 **Why this priority**: whoever ships a program answers for every primitive in it: an application may
@@ -201,14 +202,14 @@ be held to a closed list of primitives, may run where a given library cannot be 
 microcontroller (constitution, Principle XV) —, or may trust its own implementations over anyone's.
 
 **Independent Test**: list `cygnus-core`'s dependency graph: no implementation of a key exchange, a
-cipher, a hash, a signature scheme or a generator in it. Give two endpoints the tests' backend and see
+cipher, a hash of a key schedule or a generator in it, and none of a signature scheme but Ed25519's. Give two endpoints the tests' backend and see
 them connect; offer one of them, from either end, only key exchanges or only suites the backend does
 not list, and see no connection open.
 
 **Acceptance Scenarios**:
 
 1. **Given** `cygnus-core` built for an application, **When** its dependency graph is listed, **Then**
-   no cryptographic implementation is in it
+   no cryptographic implementation is in it but the identity's Ed25519
 2. **Given** two endpoints and the application's backend, **When** they connect, **Then** they agree
    what that backend lists, in its order, and QUIC's Initial packets are protected with its
    AES-128-GCM
@@ -333,7 +334,7 @@ not list, and see no connection open.
   - **Standard**: [RFC-8446] §5.2, §7.1, §B.4 · [RFC-9001] §5.3, §5.4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/custom.rs`, `crates/cygnus-core/src/tls/mod.rs`
   - **Test**: —
-- **FR-034** `[pending]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with the key exchanges and cipher suites of the endpoint's backend, the transport taking one set for its peers and its servers, so that a server that speaks none of them is not reached; check the certificate of a relay declared by its Ed25519 key or announced by the network (`specs/013-relays`, FR-001) by that key alone, with the backend's Ed25519 — the certificate's key is it and signs the handshake, and nothing else the certificate says is read —; and check any other server's certificate under the Web PKI with the backend's verifier (FR-040); while a peer's proof stays Ed25519 alone.
+- **FR-034** `[pending]` — The system MUST speak to the transport's servers — relays, their address discovery, DNS over HTTPS — with the key exchanges and cipher suites of the endpoint's backend, the transport taking one set for its peers and its servers, so that a server that speaks none of them is not reached; check the certificate of a relay declared by its Ed25519 key or announced by the network (`specs/013-relays`, FR-001) by that key alone, with the identity's Ed25519 (`specs/001-keys-and-identity`, FR-015) — the certificate's key is it and signs the handshake, and nothing else the certificate says is read —; and check any other server's certificate under the Web PKI with the backend's verifier (FR-040); while a peer's proof stays Ed25519 alone.
   - **Standard**: [RFC-8446] §4.2.3, §4.2.7, §4.4.2 · [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/relay.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: —
@@ -346,11 +347,11 @@ not list, and see no connection open.
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/silence.rs`
 
-- **FR-037** `[pending]` — The system MUST build each endpoint with the cryptographic backend the application gives it — through an interface it declares, with no type of the TLS library in it — and take from that backend every cryptographic primitive the endpoint uses: its key exchanges (FR-032) and cipher suites (FR-033), the AES-128-GCM of QUIC's Initial packets, the Ed25519 of every signature and its check (`specs/001-keys-and-identity`, FR-015), the verifier of servers' certificates under the Web PKI (FR-040), and the generator of every random value (`specs/001-keys-and-identity`, FR-001); and refuse a backend that lacks what an endpoint needs, saying what, before the endpoint is built.
+- **FR-037** `[pending]` — The system MUST build each endpoint with the cryptographic backend the application gives it — through an interface it declares, with no type of the TLS library in it — and take from that backend every cryptographic primitive the endpoint uses: its key exchanges (FR-032) and cipher suites (FR-033), the AES-128-GCM of QUIC's Initial packets, the verifier of servers' certificates under the Web PKI (FR-040), and the generator of every random value (`specs/001-keys-and-identity`, FR-001); and refuse a backend that lacks what an endpoint needs, saying what, before the endpoint is built.
   - **Standard**: [RFC-8446] §4.2.7, §7.1, §B.4 · [RFC-9001] §5.2 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-038** `[pending]` — The system MUST compile, in every build, no implementation of a key exchange, a cipher, a hash, a signature scheme or a random generator — none of its own and none of a library's —, and offer none as a default: the backend is the application's alone; its own tests take one as a development dependency, never shipped.
+- **FR-038** `[pending]` — The system MUST compile, in every build, no implementation of a key exchange, a cipher, a hash of a key schedule or a random generator, and none of a signature scheme but the identity's Ed25519 (`specs/001-keys-and-identity`, FR-015) — none of its own and none of a library's —, and offer none as a default: the backend is the application's alone; its own tests take one as a development dependency, never shipped.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -379,9 +380,9 @@ not list, and see no connection open.
 - **Cryptographic profile**: the key exchanges and the cipher suites an endpoint offers, in order —
   its backend's; the signature scheme is always Ed25519.
 - **Cryptographic backend**: everything cryptographic an endpoint uses — its key exchanges, its cipher
-  suites with the hashes of their key schedules, the Initial packets' AES-128-GCM, its Ed25519, its
-  verifier of servers' certificates and its generator —, which the application chooses, builds and
-  plugs in; cygnus ships none.
+  suites with the hashes of their key schedules, the Initial packets' AES-128-GCM, its verifier of
+  servers' certificates and its generator —, which the application chooses, builds and plugs in;
+  cygnus ships none. The identity's Ed25519 is not the backend's: it is `cygnus-core`'s own.
 - **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
   the use and the side, whether a peer is admitted, into which group, and whether it stays; the
   revocations and the access rules by default (`specs/003-membership`).
@@ -399,9 +400,9 @@ not list, and see no connection open.
 - **SC-003**: A connection over the cap, a chain that fits no group, a message over the cap and a
   silent peer are each handled as this specification says in 100% of the tests.
 - **SC-004**: `cygnus-core`'s dependency graph, outside its development dependencies, holds no
-  implementation of a key exchange, a cipher, a hash, a signature scheme or a random generator but
-  those the transport as released brings for its own values (AD-06), checked on every run of the
-  contracts.
+  implementation of a key exchange, a cipher, a hash of a key schedule or a random generator, and none
+  of a signature scheme but the identity's Ed25519, beyond those the transport as released brings for
+  its own values (AD-06), checked on every run of the contracts.
 - **SC-005**: With the tests' backend, every key exchange and every cipher suite it implements outside
   the lists an endpoint is given, offered alone by a peer, from either end, opens no connection, in
   100% of the tests.

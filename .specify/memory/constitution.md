@@ -167,24 +167,26 @@ access, and honesty means an error says so instead of being covered by a guess.
 
 ### III. The Cryptography Is the Application's
 
-cygnus **implements no cryptography, and hardcodes none**. Every cryptographic primitive it uses — the
-key exchanges and cipher suites of the handshake, the hashes of their key schedules, the cipher of
-QUIC's Initial packets, the Ed25519 signatures and their checks, the check of a server's certificate,
-the random bytes — comes from a **cryptographic backend** the application chooses, builds and plugs in
-from outside, through interfaces cygnus declares. cygnus ships no backend and no default: there is no
-endpoint without the backend its application gave it. What cygnus fixes is the protocol, never its
-implementation:
+cygnus **implements no cryptography, and hardcodes none, but the identity's**. Every cryptographic
+primitive it uses — the key exchanges and cipher suites of the handshake, the hashes of their key
+schedules, the cipher of QUIC's Initial packets, the check of a server's certificate, the random bytes
+— comes from a **cryptographic backend** the application chooses, builds and plugs in from outside,
+through interfaces cygnus declares. cygnus ships no backend and no default: there is no endpoint
+without the backend its application gave it. What cygnus fixes is the protocol, and the one
+implementation every name rests on, the identity's:
 
 | What | Fixed by cygnus | Reference |
 |---|---|---|
 | The version | TLS 1.3 inside QUIC version 1; no RSA and no TLS before 1.3, ever | [RFC-8446] · [RFC-9001] |
-| The proof of identity, the links of a chain, the records a node signs | Ed25519 — the algorithm, never a choice, since every key and name rests on it; its implementation is the backend's | [DJB-ED25519] · [RFC-8032] |
+| The proof of identity, the links of a chain, the records a node signs | Ed25519 — the algorithm, never a choice, and its implementation, `cygnus-core`'s own: ed25519-dalek, which builds with no standard library, down to a microcontroller | [DJB-ED25519] · [RFC-8032] |
 | QUIC's Initial packets | AES-128-GCM, as QUIC fixes it, from the backend | [RFC-9001] |
 | Everything else | the backend's: the key exchanges, the cipher suites, the hashes, the random bytes | — |
 
-- **No implementation in the library.** `cygnus-core` compiles no implementation of a key exchange, a
-  cipher, a hash, a signature scheme or a random generator. Its tests take one as a development
-  dependency, never shipped: AWS-LC through aws-lc-rs, with X25519MLKEM768 ([LIT-AWS-LC]).
+- **No implementation in the library but the identity's.** `cygnus-core` compiles no implementation
+  of a key exchange, a cipher, a hash of a key schedule or a random generator; the one it compiles is
+  Ed25519's — and the hash Ed25519 itself is made of —, since every key, chain, record and proof rests
+  on it and none of it is anyone's choice. Its tests take a backend as a development dependency, never
+  shipped: AWS-LC through aws-lc-rs, with X25519MLKEM768 ([LIT-AWS-LC]).
 - **The one construction this repository writes is a crate of its own.** cygnus's sntrup761 + X25519
   hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) lives in `cygnus-sntrup761`, a key exchange any backend may
   take through `cygnus-core`'s interface, or leave; `cygnus-core` never depends on it, and its
@@ -218,7 +220,7 @@ implementation:
   ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy.
 - **The transport's own cryptography is written.** Until cygnus's own implementation of iroh's
   protocol (Principle XV), the transport as released signs the handshake with the node's key through
-  its own Ed25519 implementation, and draws its connection identifiers, tokens, path probes and reset
+  its own copy of the identity's Ed25519, and draws its connection identifiers, tokens, path probes and reset
   keys from its own generator and primitives; each is an Accepted Deviation of the transport's
   specification, as is any draw or implementation that does not come from the backend.
 - **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
@@ -618,9 +620,10 @@ abstractions (G5).
 
 They admit no exception, and every plan is checked against each one.
 
-1. **No cryptography implemented or hardcoded in `cygnus-core`** (Principle III). Every primitive
-   comes from the backend the application plugs in; cygnus fixes only the protocol — TLS 1.3 in QUIC
-   version 1, Ed25519 as the algorithm of identity, AES-128-GCM on the Initial packets. What the
+1. **No cryptography implemented or hardcoded in `cygnus-core`, but the identity's Ed25519**
+   (Principle III). Every other primitive comes from the backend the application plugs in; cygnus
+   fixes only the protocol — TLS 1.3 in QUIC version 1, Ed25519 for identity, AES-128-GCM on the
+   Initial packets. What the
    transport as released does with its own cryptography is written in *Accepted Deviations* until
    cygnus's own implementation replaces it.
 2. **No cryptographic implementation without a public audit enters without the maintainer's
@@ -798,4 +801,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 12.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 13.0.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
