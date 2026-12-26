@@ -3,7 +3,7 @@
 # of its own (constitution, Principle III), and this is the one construction its repository writes.
 #
 # Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh (constitution,
-# Principle XI). Not published until the maintainer says so.
+# Principle XI). Published on crates.io beside cygnus-core (the maintainer, 2026-12-26).
 [package]
 name = "cygnus-sntrup761"
 description = "sntrup761 + X25519, the hybrid key exchange OpenSSH also uses, as a key exchange of a cygnus backend"
@@ -13,7 +13,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 readme = "README.md"
-publish = false
+keywords = ["sntrup761", "x25519", "post-quantum", "key-exchange", "cygnus"]
+categories = ["cryptography"]
 
 [dependencies]
 # The interface it implements: the workspace's own crate, with none of its optional features.
