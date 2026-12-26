@@ -83,18 +83,19 @@ goal is not planned.]
 
 <!--
   The rows of specs/deviations.md at the time of this plan — every requirement
-  the specification demands and the code does not meet, of any domain. This
-  plan proceeds only if the list is EMPTY, or if it is the correction of those
-  deviations. A deviation closes in one of two ways: the code comes to meet the
+  the specification demands and the code does not meet, of any domain, each
+  with its crate. This plan proceeds only if no row belongs to a crate this
+  feature reaches into, or if it is the correction of those deviations; the
+  rows of other crates are listed and left open. A deviation closes in one of two ways: the code comes to meet the
   requirement, or the maintainer changes the requirement and the code comes to
   meet the new text on this same branch, in this same task. An `[implemented]`
   requirement the code turns out to break goes back to `[pending]` and onto the
   list before the plan continues.
 -->
 
-| Specification | Requirement | What the code does today | Does this plan fix it? |
-|---|---|---|---|
-| `specs/[NNN-domain]/spec.md` | FR-[NNN] | [current behaviour, with the path] | [yes / no — maintainer's decision] |
+| Specification | Requirement | Crate | What the code does today | Does this plan fix it? |
+|---|---|---|---|---|
+| `specs/[NNN-domain]/spec.md` | FR-[NNN] | `[crate]` | [current behaviour, with the path] | [yes / no — maintainer's decision] |
 
 ## Standards Deviations Found
 

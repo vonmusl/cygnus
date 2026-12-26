@@ -10,7 +10,7 @@ random byte cygnus draws comes from, how cygnus takes the private key of an iden
 application and keeps it while it lives, and what a public key is to `cygnus-core`: its 32 bytes, and
 nothing derived from them.
 
-**In scope**: the randomness interface and the generator cygnus ships; accepting and wiping an
+**In scope**: the randomness interface, through which the backend's generator is drawn from; the identity's Ed25519, `cygnus-core`'s own; accepting and wiping an
 identity's private key; the public key as a node's one name, and its text form.
 
 **Out of scope**: reading and refusing a public key (`specs/002-chains`, FR-001); chains
@@ -59,8 +59,8 @@ name.
 
 ### User Story 2 - The application chooses the randomness (Priority: P1)
 
-An application hands cygnus the generator it trusts — the operating system's, or one of its own — and
-every random byte cygnus draws, in every module, comes from it.
+An application hands cygnus the generator it trusts — its cryptographic backend's, the operating
+system's or one of its own — and every random byte cygnus draws, in every module, comes from it.
 
 **Why this priority**: the randomness under the keys and the connections is the root of their
 secrecy; the application, not cygnus, decides where it comes from.
@@ -109,14 +109,14 @@ display and debug, and see no key bytes.
 
 ### Functional Requirements
 
-- **FR-001** `[implemented]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator the application supplies through cygnus's randomness interface, and from no other source — the transport's internal draws and the key shares of the cryptographic backend's own groups being the written exceptions of `specs/004-transport` (AD-06, AD-07), and an application's own key exchange or cipher suite drawing from whatever it chooses —; and MUST ship an implementation of that interface over the operating system's generator.
+- **FR-001** `[implemented]` — The system MUST draw every random byte its own modules and its TLS handshake use from the generator of the cryptographic backend the application plugs in (`specs/004-transport`, FR-037), and from no other source — the transport's internal draws being the written exception of `specs/004-transport` (AD-06) —; and ship no generator of its own.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`
-  - **Test**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/tls/kx/tests.rs`
+  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/backend/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-002** `[implemented]` — The system MUST fail the operation that needed random bytes, with an error, when the generator fails to provide them, and NEVER fall back to another source or invent bytes.
   - **Standard**: [RFC-4086] §3 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/kx.rs`
-  - **Test**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/kx/tests.rs`
+  - **Code**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/adapt.rs`, `crates/cygnus-sntrup761/src/lib.rs`
+  - **Test**: `crates/cygnus-core/src/random/mod.rs`, `crates/cygnus-core/src/tls/tests.rs`, `crates/cygnus-sntrup761/src/tests.rs`
 - **FR-003** `[implemented]` — The system MUST accept the private key of an identity from the application as an Ed25519 key in PKCS #8, in DER or in PEM, or as its 32-byte seed; refuse a key of any other algorithm, of another length or malformed, saying why; and give its public key.
   - **Standard**: [RFC-8032] §5.1.5 · [RFC-5958] §2 · [RFC-7468] §10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/tls/mod.rs`
@@ -133,11 +133,15 @@ display and debug, and see no key bytes.
   - **Standard**: [RFC-8032] §5.1.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/identity/mod.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/members/tests.rs`
+- **FR-015** `[implemented]` — The system MUST make every Ed25519 operation — deriving an identity's public key from its private key, checking that 32 bytes are a public key, signing what the node signs, checking every signature: a peer's proof, a chain's links, a revocation list, a record — with its own Ed25519 implementation, in one module, built with no standard library, and take none from the cryptographic backend (`specs/004-transport`, FR-037): Ed25519 is the one signature scheme, never a choice, and the one cryptographic implementation `cygnus-core` compiles (`specs/004-transport`, FR-038).
+  - **Standard**: [RFC-8032] §5.1 (clause not verified)
+  - **Code**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/tls/mod.rs`
+  - **Test**: `crates/cygnus-core/src/identity/key.rs`, `crates/cygnus-core/src/tls/tests.rs`
 
 ### Key Entities
 
-- **Randomness interface**: what cygnus draws random bytes from; implemented by the application, with
-  an implementation over the operating system's generator shipped by cygnus.
+- **Randomness interface**: what cygnus draws random bytes from; implemented by the application's
+  cryptographic backend, with no implementation shipped by cygnus.
 - **Identity key**: an Ed25519 private key the application gives cygnus; wiped when dropped.
 - **Public key**: an Ed25519 public key, 32 bytes: the one name of a node.
 
@@ -160,5 +164,5 @@ display and debug, and see no key bytes.
 
 ## Related Documentation
 
-- [`docs/random.md`](../../docs/random.md) — the randomness interface and the generator cygnus ships
+- [`docs/random.md`](../../docs/random.md) — the randomness interface, which the backend implements
 - [`docs/identity.md`](../../docs/identity.md) — the key, a node's one name, and how a private key is held

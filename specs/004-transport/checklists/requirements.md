@@ -35,9 +35,11 @@ meant to shrink.
 
 - iroh's protocol (Purpose and Scope, AD-03): the peer-to-peer transport other nodes speak — the wire that crosses the boundary
 - QUIC version 1, TLS 1.3, raw public keys, QUIC datagrams (FR-001, FR-002, FR-012): the wire protocols that cross the boundary
-- ChaCha20-Poly1305 and X25519MLKEM768 by default, Ed25519, AES-128-GCM for the Initial packets and last in every list (FR-002); the TLS 1.3 groups and suites an instance may choose — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1, sntrup761 + X25519 under the private-use number 0xFE31, ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM (FR-031): the cryptographic primitives, the one QUIC fixes, the numbers on the wire
-- The interfaces of an application's own key exchange and cipher suite (FR-032, FR-033): the TLS group and suite numbers, the shares, the seal, the open and the header mask they name
+- Ed25519 as the one proof, TLS 1.3 in QUIC version 1, AES-128-GCM for the Initial packets (FR-002): what cygnus fixes, the protocol — the rest is the backend's
+- The interfaces of the backend's key exchanges and cipher suites (FR-032, FR-033): the TLS group and suite numbers, the shares, the seal, the open and the header mask they name
+- sntrup761 and X25519, `cygnus-sntrup761` (FR-042): the construction the crate is, a key exchange any backend may take
 - The Web PKI and its signature schemes (FR-034): what the transport's servers prove themselves by
+- The cryptographic backend and what it gives — key exchanges, cipher suites, the hash, keyed hash and key derivation of their key schedules, AES-128-GCM for QUIC's Initial packets, a Web PKI verifier, a generator (FR-037, FR-038, FR-040, SC-004, SC-005): what the backend must give is the interface's contract, and that cygnus compiles none of it is the requirement itself
 - Application-layer protocol negotiation with the version in the name, session resumption, early data, server name (FR-005, FR-006): TLS security parameters
 - UDP (FR-001): the carrier that crosses the network
 - The network named by its root key inside the admission message (FR-004): what crosses the boundary encrypted

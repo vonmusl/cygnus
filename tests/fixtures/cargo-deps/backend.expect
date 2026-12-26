@@ -1,0 +1,4 @@
+tests/fixtures/cargo-deps/backend/Cargo.toml:8:test-only
+tests/fixtures/cargo-deps/backend/Cargo.toml:9:test-only
+tests/fixtures/cargo-deps/backend/Cargo.toml:10:defaults
+tests/fixtures/cargo-deps/backend/Cargo.toml:14:test-only

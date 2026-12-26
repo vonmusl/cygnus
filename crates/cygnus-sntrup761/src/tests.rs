@@ -1,17 +1,16 @@
 //! The key exchange, share by share, and the pinned sntrup761 crate against NTRU Prime's own known
-//! answers (spec 004, FR-002; AD-01, AD-02).
+//! answers (spec 004, FR-042; AD-01, AD-02).
 
-use std::sync::Arc;
-
-use rustls::crypto::aws_lc_rs::kx_group::X25519;
-use rustls::crypto::SupportedKxGroup;
-use rustls::{NamedGroup, PeerMisbehaved};
 use sntrup761::rand::rand_core::{Infallible, TryCryptoRng, TryRng};
 use sntrup761::{CIPHERTEXT_SIZE, Ciphertext, DecapsulationKey, EncapsulationKey, PUBLIC_KEY_SIZE};
 
 use super::*;
-use crate::random::{Random, RandomError};
-use crate::tls::tests::counting;
+use cygnus_core::random::RandomError;
+
+/// The tests' backend of cygnus-core: AWS-LC, whose X25519 the hybrid's is checked against.
+#[allow(dead_code, reason = "the tests use part of the tests' backend")]
+#[path = "../../cygnus-core/tests/backend/mod.rs"]
+mod backend;
 
 /// The first three vectors of NTRU Prime's known-answer test for sntrup761 —
 /// `ntruprime-20201007/KAT/kem/sntrup761/kat_kem.rsp`.
@@ -21,9 +20,9 @@ const KAT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests
 /// encapsulation's, each as a little-endian u32 length and its bytes.
 const DRAWS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/sntrup761/kat-draws.bin"));
 
-/// The hybrid of the tests, under the default number, drawing from the operating system.
-fn hybrid() -> Hybrid {
-    Hybrid::new(DEFAULT_GROUP, counting())
+/// The hybrid of the tests, under [`GROUP`], drawing from the tests' backend.
+fn hybrid() -> Sntrup761X25519 {
+    Sntrup761X25519::new(GROUP, backend::backend())
 }
 
 /// A generator that gives the same bytes every time: two exchanges drawing from it draw the same keys.
@@ -47,22 +46,27 @@ impl Random for Failing {
     }
 }
 
-/// Both ends of one exchange reach one 64-byte secret, over shares of the sizes the wire carries.
-#[test]
-fn both_ends_reach_one_secret() {
-    let hybrid = hybrid();
-    let client = hybrid.start().unwrap();
-    assert_eq!(client.pub_key().len(), CLIENT_SHARE);
-    assert_eq!(client.group(), NamedGroup::Unknown(DEFAULT_GROUP));
-    let server = hybrid.start_and_complete(client.pub_key()).unwrap();
-    assert_eq!(server.pub_key.len(), SERVER_SHARE);
-    assert_eq!(server.group, NamedGroup::Unknown(DEFAULT_GROUP));
-    let secret = client.complete(&server.pub_key).unwrap();
-    assert_eq!(secret.secret_bytes().len(), 64);
-    assert_eq!(secret.secret_bytes(), server.secret.secret_bytes());
+/// Whether `result` is the refusal of a peer's share.
+fn refused<T>(result: Result<T, CryptoError>) -> bool {
+    result.err().is_some_and(|error| error == invalid_share())
 }
 
-/// The sizes the wire carries: 1190 bytes from the client, 1071 from the server.
+/// Both ends of one exchange reach one 64-byte secret, over shares of the sizes the wire carries, under
+/// the number the application chose.
+#[test]
+fn both_ends_reach_one_secret() {
+    let hybrid = Sntrup761X25519::new(0xFE77, backend::backend());
+    assert_eq!(hybrid.group(), 0xFE77);
+    let dialing = hybrid.start().unwrap();
+    assert_eq!(dialing.share().len(), CLIENT_SHARE);
+    let (share, secret) = hybrid.respond(dialing.share()).unwrap();
+    assert_eq!(share.len(), SERVER_SHARE);
+    let agreed = dialing.complete(&share).unwrap();
+    assert_eq!(agreed.len(), 64);
+    assert_eq!(*agreed, *secret);
+}
+
+/// The sizes the wire carries: 1190 bytes from the dialing end, 1071 from the accepting end.
 #[test]
 fn the_shares_have_their_sizes() {
     assert_eq!(CLIENT_SHARE, 1190);
@@ -74,60 +78,60 @@ fn the_shares_have_their_sizes() {
 fn every_exchange_draws_fresh_keys() {
     let hybrid = hybrid();
     let (first, second) = (hybrid.start().unwrap(), hybrid.start().unwrap());
-    assert_ne!(first.pub_key()[..PUBLIC_KEY_SIZE], second.pub_key()[..PUBLIC_KEY_SIZE]);
-    assert_ne!(first.pub_key()[PUBLIC_KEY_SIZE..], second.pub_key()[PUBLIC_KEY_SIZE..]);
-    let (one, two) = (hybrid.start_and_complete(first.pub_key()).unwrap(), hybrid.start_and_complete(first.pub_key()).unwrap());
-    assert_ne!(one.pub_key, two.pub_key);
-    assert_ne!(one.secret.secret_bytes(), two.secret.secret_bytes());
+    assert_ne!(first.share()[..PUBLIC_KEY_SIZE], second.share()[..PUBLIC_KEY_SIZE]);
+    assert_ne!(first.share()[PUBLIC_KEY_SIZE..], second.share()[PUBLIC_KEY_SIZE..]);
+    let (one, two) = (hybrid.respond(first.share()).unwrap(), hybrid.respond(first.share()).unwrap());
+    assert_ne!(one.0, two.0);
+    assert_ne!(*one.1, *two.1);
 }
 
-/// Every key of an exchange comes from the instance's generator: with one that gives the same bytes
-/// every time, two exchanges draw the very same keys — which no other source would.
+/// Every key of an exchange comes from the generator given: with one that gives the same bytes every
+/// time, two exchanges draw the very same keys — which no other source would.
 #[test]
-fn the_exchange_draws_its_keys_from_the_instances_generator() {
-    let fixed = Hybrid::new(DEFAULT_GROUP, Arc::new(Fixed));
+fn the_exchange_draws_its_keys_from_the_generator_given() {
+    let fixed = Sntrup761X25519::new(GROUP, &Fixed);
     let (first, second) = (fixed.start().unwrap(), fixed.start().unwrap());
-    assert_eq!(first.pub_key(), second.pub_key());
-    let (one, two) = (fixed.start_and_complete(first.pub_key()).unwrap(), fixed.start_and_complete(first.pub_key()).unwrap());
-    assert_eq!(one.pub_key, two.pub_key);
+    assert_eq!(first.share(), second.share());
+    let (one, two) = (fixed.respond(first.share()).unwrap(), fixed.respond(first.share()).unwrap());
+    assert_eq!(one.0, two.0);
 }
 
 /// A generator that fails fails the exchange, and nothing is invented (001 FR-002).
 #[test]
 fn a_failing_generator_fails_the_exchange() {
-    let failing = Hybrid::new(DEFAULT_GROUP, Arc::new(Failing));
-    assert_eq!(failing.start().err(), Some(TlsError::FailedToGetRandomBytes));
-    let share = hybrid().start().unwrap().pub_key().to_vec();
-    assert_eq!(failing.start_and_complete(&share).err(), Some(TlsError::FailedToGetRandomBytes));
+    let failing = Sntrup761X25519::new(GROUP, &Failing);
+    assert!(failing.start().err().is_some_and(|error| error.reason().contains("the generator failed")));
+    let share = hybrid().start().unwrap().share().to_vec();
+    assert!(failing.respond(&share).err().is_some_and(|error| error.reason().contains("the generator failed")));
 }
 
-/// The secret is the sntrup761 secret, then the X25519 one: the server's answer to a share built here
-/// from keys this test holds, taken apart and completed with those keys.
+/// The secret is the sntrup761 secret, then the X25519 one: the accepting end's answer to a share built
+/// here from keys this test holds — the X25519 half AWS-LC's —, taken apart and completed with them.
 #[test]
 fn the_secret_is_the_sntrup761_secret_then_the_x25519_one() {
     let (public, secret) = sntrup761::generate_key_from_seed([7; 32]);
-    let classic = X25519.start().unwrap();
-    let share = [public.as_ref(), classic.pub_key()].concat();
-    let server = hybrid().start_and_complete(&share).unwrap();
-    let (ciphertext, classic_peer) = server.pub_key.split_at(CIPHERTEXT_SIZE);
+    let classic = backend::exchange("x25519").start().unwrap();
+    let share = [public.as_ref(), classic.share()].concat();
+    let (answer, agreed) = hybrid().respond(&share).unwrap();
+    let (ciphertext, classic_peer) = answer.split_at(CIPHERTEXT_SIZE);
     let quantum = secret.decapsulate(&Ciphertext::try_from(ciphertext).unwrap());
     let classic = classic.complete(classic_peer).unwrap();
-    let expected = [quantum.as_ref(), classic.secret_bytes()].concat();
-    assert_eq!(server.secret.secret_bytes(), &expected[..]);
+    let expected = [quantum.as_ref(), &classic[..]].concat();
+    assert_eq!(&agreed[..], &expected[..]);
 }
 
-/// A ciphertext damaged on the way gives the client another secret, not an error — sntrup761's
+/// A ciphertext damaged on the way gives the dialing end another secret, not an error — sntrup761's
 /// implicit rejection — so the handshake fails when the two ends' keys disagree.
 #[test]
 fn a_damaged_ciphertext_gives_another_secret() {
     let hybrid = hybrid();
     for bit in [0, 7, 8 * 517 + 3, 8 * (CIPHERTEXT_SIZE - 1) + 7] {
-        let client = hybrid.start().unwrap();
-        let server = hybrid.start_and_complete(client.pub_key()).unwrap();
-        let mut damaged = server.pub_key.clone();
+        let dialing = hybrid.start().unwrap();
+        let (share, secret) = hybrid.respond(dialing.share()).unwrap();
+        let mut damaged = share.clone();
         damaged[bit / 8] ^= 1 << (bit % 8);
-        let secret = client.complete(&damaged).unwrap();
-        assert_ne!(secret.secret_bytes(), server.secret.secret_bytes(), "bit {bit}");
+        let agreed = dialing.complete(&damaged).unwrap();
+        assert_ne!(*agreed, *secret, "bit {bit}");
     }
 }
 
@@ -135,16 +139,14 @@ fn a_damaged_ciphertext_gives_another_secret() {
 #[test]
 fn a_share_of_the_wrong_length_is_refused() {
     let hybrid = hybrid();
-    let refused = TlsError::PeerMisbehaved(PeerMisbehaved::InvalidKeyShare);
-    let client = hybrid.start().unwrap();
     for len in [0, CLIENT_SHARE - 1, CLIENT_SHARE + 1, SERVER_SHARE] {
-        assert_eq!(hybrid.start_and_complete(&vec![1u8; len]).err(), Some(refused.clone()), "client share of {len}");
+        assert!(refused(hybrid.respond(&vec![1u8; len])), "dialing share of {len}");
     }
-    let server = hybrid.start_and_complete(client.pub_key()).unwrap();
+    let (answer, _) = hybrid.respond(hybrid.start().unwrap().share()).unwrap();
     for len in [0, SERVER_SHARE - 1, SERVER_SHARE + 1, CLIENT_SHARE] {
-        let client = hybrid.start().unwrap();
-        let share = [&server.pub_key[..], &[0u8; CLIENT_SHARE]].concat();
-        assert_eq!(client.complete(&share[..len]).err(), Some(refused.clone()), "server share of {len}");
+        let dialing = hybrid.start().unwrap();
+        let share = [&answer[..], &[0u8; CLIENT_SHARE]].concat();
+        assert!(refused(dialing.complete(&share[..len])), "accepting share of {len}");
     }
 }
 
@@ -236,7 +238,7 @@ fn bytes32(text: &str) -> [u8; 32] {
     hex(text).try_into().unwrap()
 }
 
-/// cygnus's X25519 is RFC 7748's: the test vector of §6.1 gives both public keys and the secret both
+/// The hybrid's X25519 is RFC 7748's: the test vector of §6.1 gives both public keys and the secret both
 /// ends reach.
 #[test]
 fn x25519_gives_rfc_7748s_answers() {
@@ -256,15 +258,14 @@ fn x25519_gives_rfc_7748s_answers() {
 #[test]
 fn an_x25519_key_of_small_order_is_refused() {
     let hybrid = hybrid();
-    let refused = TlsError::PeerMisbehaved(PeerMisbehaved::InvalidKeyShare);
     let mut one = [0u8; 32];
     one[0] = 1;
     for small in [[0u8; 32], one] {
-        let client = hybrid.start().unwrap();
-        let share = [&client.pub_key()[..PUBLIC_KEY_SIZE], &small[..]].concat();
-        assert_eq!(hybrid.start_and_complete(&share).err(), Some(refused.clone()));
-        let server = hybrid.start_and_complete(client.pub_key()).unwrap();
-        let answer = [&server.pub_key[..CIPHERTEXT_SIZE], &small[..]].concat();
-        assert_eq!(client.complete(&answer).err(), Some(refused.clone()));
+        let dialing = hybrid.start().unwrap();
+        let share = [&dialing.share()[..PUBLIC_KEY_SIZE], &small[..]].concat();
+        assert!(refused(hybrid.respond(&share)));
+        let (answer, _) = hybrid.respond(dialing.share()).unwrap();
+        let answer = [&answer[..CIPHERTEXT_SIZE], &small[..]].concat();
+        assert!(refused(dialing.complete(&answer)));
     }
 }

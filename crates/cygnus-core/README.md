@@ -1,6 +1,6 @@
 # cygnus-core
 
-**Peer-to-peer connections between Ed25519 keys: admitted by chains you sign, carried by iroh, post-quantum by default.**
+**Peer-to-peer connections between Ed25519 keys: admitted by chains you sign, carried by iroh, on cryptography you choose and build.**
 
 🧱 `cygnus-core` is the library under [cygnus](https://github.com/vonmusl/cygnus). It proves a peer's key, admits it by a chain of keys up to your network's root under whatever policy you plug in, and carries bytes and packets between peers under one end-to-end cipher. A key is all it knows a machine by: 32 bytes, nothing derived. It stores nothing, issues nothing, and trusts nothing it cannot verify. A VPN is one application on it, and [`cygnus-vpn`](https://github.com/vonmusl/cygnus/tree/master/crates/cygnus-vpn) is the first I'm building. Yours can be the next.
 
@@ -11,10 +11,15 @@
 | [`identity`](https://github.com/vonmusl/cygnus/blob/master/docs/identity.md) | A node's Ed25519 key, carried as its 32 bytes |
 | [`chain`](https://github.com/vonmusl/cygnus/blob/master/docs/chain.md) | Chains of signed links (COSE) up to a network's root: roles, groups, bounded delegation, no expiry |
 | [`admission`](https://github.com/vonmusl/cygnus/blob/master/docs/admission.md), [`access`](https://github.com/vonmusl/cygnus/blob/master/docs/access.md), [`lists`](https://github.com/vonmusl/cygnus/blob/master/docs/membership.md) | Admission as a pluggable policy. The default is allow-only rules after the revocations, which always win: the application's own, and the lists its network signs |
-| [`tls`](https://github.com/vonmusl/cygnus/blob/master/docs/tls.md), [`transport`](https://github.com/vonmusl/cygnus/blob/master/docs/transport.md) | iroh's QUIC with mutual TLS 1.3 over raw public keys: X25519MLKEM768 and ChaCha20-Poly1305 first, on AWS-LC, every list yours to rank |
+| [`backend`](https://github.com/vonmusl/cygnus/blob/master/docs/backend.md) | The interfaces of your cryptographic backend: key exchanges, cipher suites, Web PKI checks, the generator. `cygnus-core` implements none but the identity's Ed25519, and ships no default |
+| [`tls`](https://github.com/vonmusl/cygnus/blob/master/docs/tls.md), [`transport`](https://github.com/vonmusl/cygnus/blob/master/docs/transport.md) | iroh's QUIC with mutual TLS 1.3 over raw public keys, on your backend, in its order |
 | `record`, [`members`](https://github.com/vonmusl/cygnus/blob/master/docs/lookup.md), [`order`](https://github.com/vonmusl/cygnus/blob/master/docs/order.md) | Every member's signed record in a table, held in memory or in a store you plug in, judged before it is kept: a dial by key alone reads it |
 | [`relay`](https://github.com/vonmusl/cygnus/blob/master/docs/relays.md) | A peer's side of relays: the ones you declare, each checked by its key or under the Web PKI, and the ones your network announces. iroh's relay protocol is unchanged, so a stock iroh relay serves too |
-| [`config`](https://github.com/vonmusl/cygnus/blob/master/docs/config.md), [`random`](https://github.com/vonmusl/cygnus/blob/master/docs/random.md) | The configuration, as structures or as TOML, and the generator every random byte comes from |
+| [`config`](https://github.com/vonmusl/cygnus/blob/master/docs/config.md), [`random`](https://github.com/vonmusl/cygnus/blob/master/docs/random.md) | The configuration, as structures or as TOML, and the interface of the generator every random byte comes from — your backend's |
+
+## 🔐 Your cryptography
+
+Bind an endpoint with a backend: a `&'static` value of your own type implementing `backend::Backend`. It gives the key exchanges and suites TLS 1.3 offers, in your order, `TLS_AES_128_GCM_SHA256` among the suites for QUIC's first packets, the signature checks a relay is held to under the Web PKI, and the generator. No AWS-LC, no ring, nothing of the kind is compiled unless your backend brings it; a backend that lacks a piece is refused when the endpoint is bound, saying what. [`cygnus-sntrup761`](https://github.com/vonmusl/cygnus/tree/master/crates/cygnus-sntrup761) gives sntrup761 + X25519 as a key exchange for it.
 
 ## 🛰️ Nothing unwritten
 
@@ -24,15 +29,14 @@ An endpoint contacts nothing its configuration doesn't name: no router port mapp
 
 | Feature | Default | What it adds |
 |---|---|---|
-| `os-random` | on | The operating system's generator, through `getrandom`, as the randomness interface |
 | `toml` | on | Reading the configuration structures from TOML text |
 | `portmapper` | on | Asking the local router to map the endpoint's port; it still asks only when the configuration turns it on |
 
 ## 🚧 Status
 
-🌱 Young, and honest about it: 0.1, Rust 1.97 or later, and the interface will still move. It is tested end to end in containers with no route out: on loopback, against iroh's own relay server as released, and in simulated networks of NAT routers and firewalls.
+🌱 Young, and honest about it: 0.2, Rust 1.97 or later, and the interface will still move. It is tested end to end in containers with no route out: on loopback, against iroh's own relay server as released, and in simulated networks of NAT routers and firewalls.
 
-⚠️ Not every implementation `cygnus-core` uses has had a public security audit: the sntrup761 option and its combiner, and iroh and its QUIC stack, among them. Each is an *Accepted Deviation* in the [specification](https://github.com/vonmusl/cygnus/tree/master/specs) that uses it, with its safeguard and its way out.
+⚠️ Not every implementation `cygnus-core` uses has had a public security audit: iroh and its QUIC stack among them, and the little cryptography iroh as released brings of its own. Each is an *Accepted Deviation* in the [specification](https://github.com/vonmusl/cygnus/tree/master/specs) that uses it, with its safeguard and its way out.
 
 ## ⚖️ License
 

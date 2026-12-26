@@ -1,0 +1,18 @@
+# A manifest that brings a cryptographic backend in each way the contract refuses, and once each
+# way it allows.
+[package]
+name = "backend"
+version = "0.1.0"
+
+[dependencies]
+aws-lc-rs = "1"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
+iroh = "1"
+tokio = "1"
+
+[target.'cfg(unix)'.dependencies]
+ring = "0.17"
+
+[dev-dependencies]
+aws-lc-rs = "1"
+rustls = { version = "0.23", features = ["aws_lc_rs"] }

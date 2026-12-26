@@ -1,30 +1,29 @@
 # TLS
 
-**What every connection speaks: the key exchanges and cipher suites an endpoint ranks, X25519MLKEM768 and ChaCha20-Poly1305 first, on AWS-LC; Ed25519 to prove who is who; the application's generator.**
+**What every connection speaks: the key exchanges and cipher suites of the application's backend, in its order; Ed25519 to prove who is who; the backend's generator.**
 
 ---
 
 ## 💡 About
 
-🔒 `crates/cygnus-core/src/tls/` builds the rustls providers the transport takes, on AWS-LC through aws-lc-rs (spec 004, FR-002, FR-018, FR-031 to FR-034). A `Profile` names the key exchanges and the cipher suites an endpoint offers, each in its order of preference; TLS 1.3 agrees the first both ends support, and its signed transcript keeps anyone in between from steering it lower. The default (`Profile::peers`):
+🔒 `crates/cygnus-core/src/tls/` builds the rustls provider the transport takes, and builds it from the application's cryptographic backend alone ([backend.md](backend.md); spec 004, FR-002, FR-018, FR-032 to FR-034, FR-037, FR-040). cygnus brings no key exchange, no cipher and no default of its own: an endpoint offers the backend's key exchanges and suites, each in the backend's order, and TLS 1.3 agrees the first both ends support, its signed transcript keeping anyone in between from steering it lower.
 
-| | First | Then |
-|---|---|---|
-| Key exchange | X25519MLKEM768 — ML-KEM-768 and X25519 together, the session secret depending on both | X25519, for a peer that has no post-quantum group |
-| Cipher suite | ChaCha20-Poly1305 | AES-256-GCM, then AES-128-GCM |
+⚖️ The dialing end's order decides, as rustls's server and iroh as released do: cygnus builds on both unchanged, so `cygnus-core` can be built on from crates.io. An accepting end still agrees nothing its own backend leaves out (spec 004, AD-05).
 
-Between two nodes of the default that is always X25519MLKEM768 and ChaCha20-Poly1305, whichever end dials. AES-128-GCM is last for one reason: QUIC protects its Initial packets with it, as RFC 9001 fixes, and iroh takes that cipher from the same list, so every list must hold it — a list without it is refused when the configuration is validated. Two peers that share no other suite agree it (spec 004, AD-05).
+🧷 QUIC protects its Initial packets with `TLS_AES_128_GCM_SHA256`, as RFC 9001 fixes, and iroh takes that cipher from the same list, so every backend gives it — one without it is refused when the endpoint is bound. Whether a session may agree it too, when two ends share no other suite, is the backend's choice, not cygnus's.
 
-⚖️ The dialing end's order decides, as rustls's server and iroh as released do: cygnus builds on both unchanged, so `cygnus-core` can be built on from crates.io. An accepting end still agrees nothing its own lists leave out. A dialing node sends shares for X25519MLKEM768 and X25519 in one ClientHello, so a peer with ML-KEM agrees it at once and one without agrees X25519, with no retry either way.
+🔌 `adapt.rs` makes each piece of the backend the TLS library's, so that no type of the TLS library reaches an application:
+- a key exchange becomes a TLS group: the dialing end starts it, the accepting end answers the dialing end's share at once — a key encapsulation answers with its ciphertext;
+- a suite becomes a TLS 1.3 suite: its transcript hash and HKDF are the key schedule's, and one keyed AEAD seals QUIC's packets — the nonce the IV with the packet number, and the path on a multipath connection, folded in —, TLS's records over TCP to a relay — the nonce the IV with the record's sequence number, the record's header the associated data — and the transport's address-validation tokens; the header mask is applied as RFC 9001 §5.4.1 says;
+- the generator gives every random value TLS draws;
+- the Web PKI's signature checks become TLS's signature algorithms.
 
-🧰 Every list is the application's to change, in the structures or in TOML ([config.md](config.md)). `KeyExchange` holds every TLS 1.3 group the backend implements — X25519MLKEM768, SecP256r1MLKEM768, MLKEM768, MLKEM1024, X25519, secp256r1, secp384r1 —, cygnus's own sntrup761 + X25519 hybrid (`kx.rs`, under a configurable private-use number, `0xFE31` by default), and `Custom`; `CipherSuite` holds ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM and `Custom`.
+A key is expanded once, when TLS sets it; a key the backend refuses gives TLS one that refuses every packet and record, so nothing goes out unprotected. The tests check every adapter against RFC 9001's Initial vectors and against rustls's own suites over AWS-LC, an implementation they share no code with.
 
-🔌 An application can plug in its own (`custom.rs`), with any code and any generator it trusts, through two traits that speak cygnus's types alone. `CustomKeyExchange` names its group number, starts with a public share and completes with the peer's into a secret; a key encapsulation answers the dialer's share at once (`respond`). `CustomCipherSuite` names its suite number and the hash of its key schedule, seals and opens a QUIC packet in place under a key, a 12-byte nonce and the header, with a 16-byte tag, and gives the 5-byte header mask from a key and a 16-byte sample. cygnus builds the nonces from the IV and the packet number, and applies the mask, as RFC 9001 says; the tests check that a suite and a key exchange written by hand this way agree on the wire with the built-in ones.
+🌍 The transport's servers — relays and their address discovery — are offered the same lists: iroh takes one provider for peers and servers (FR-034). A relay's certificate is checked by its pinned key, with the identity's Ed25519, or under the Web PKI: the roots the transport embeds, the signatures checked by the backend's own algorithms alone (`tls::web_pki`, handed to iroh through its certificate-verifier hook; FR-040). A backend that gives no Web PKI check checks no relay so: an endpoint whose configuration declares one is refused when it is bound. A stock iroh relay builds on ring: it agrees what it shares with the backend — X25519 and ChaCha20-Poly1305, if the backend gives them. That TLS carries only what two peers have already encrypted end to end, or questions that are public anyway.
 
-🌍 The transport's servers — relays, their address discovery, DNS over HTTPS — are offered the same lists: iroh takes one provider for peers and servers (FR-034). Their certificates are checked under the Web PKI's embedded roots with every signature scheme the backend implements (`web_pki_provider`, handed to iroh through its certificate-verifier hook), where a peer's proof is Ed25519 alone. Stock iroh relays build on ring, with no ML-KEM: they agree X25519, and ChaCha20-Poly1305. That TLS carries only what two peers have already encrypted end to end, or questions that are public anyway.
+🪪 Whatever the backend, the handshake proves raw Ed25519 keys (RFC 7250), checked by the identity's Ed25519 alone — `cygnus-core`'s own, never the backend's: no certificate travels in it, and that part is never pluggable. Which authority trusts the proven key is settled right after, by the chains each end sends ([transport.md](transport.md)). An end's `Credentials` are its identity key and its chain, whose leaf must be that key. The provider loads no signing key: the transport signs with the node's key through its own resolver.
 
-🪪 Whatever the profile, the handshake proves raw Ed25519 keys (RFC 7250), checked by Ed25519 alone: no certificate travels in it, and that part is never pluggable. Which authority trusts the proven key is settled right after, by the chains each end sends ([transport.md](transport.md)). An end's `Credentials` are its identity key and its chain, whose leaf must be that key.
+🎲 The handshake's random values come from the backend's generator, and so does whatever its key exchanges draw ([random.md](random.md)).
 
-🎲 The handshake's random values come from the application's generator, and so do cygnus's sntrup761 hybrid's keys. The backend's groups draw their key shares from AWS-LC's own generator (spec 004, AD-07); an application's own key exchange draws from whatever it chooses.
-
-♾️ TLS takes a provider's random source, groups and suites as `'static`; those that depend on the instance — its generator, its group number, an application's own — are made once each and kept for the life of the process.
+♾️ TLS takes a provider's random source, groups and suites as `'static`: each object of a backend is made the TLS library's once, recognized by its own pointer, and kept for the life of the process — never one per endpoint or connection —, so every endpoint runs on its own backend's objects alone, and two endpoints of one process on two backends side by side (FR-041).

@@ -12,6 +12,11 @@
 //!
 //! Every lab is IPv4 alone, so that a direct route names one address a rule can be written for.
 
+/// The tests' backend (`tests/backend/mod.rs`): AWS-LC, the tests' alone.
+#[cfg(target_os = "linux")]
+#[allow(dead_code, reason = "the scenarios use part of the tests' backend")]
+mod backend;
+
 #[cfg(target_os = "linux")]
 mod lab {
     use std::collections::BTreeSet;
@@ -28,7 +33,6 @@ mod lab {
     use cygnus_core::lists::Blacklist;
     use cygnus_core::members::Taken;
     use cygnus_core::order::Timeless;
-    use cygnus_core::random::OsRandom;
     use cygnus_core::relay::{Check, Relay, RelayRef, RelayUrl, Relays};
     use cygnus_core::tls::Credentials;
     use cygnus_core::transport::{Connection, Ended, Endpoint, Event, Events, Route};
@@ -111,7 +115,7 @@ mod lab {
 
     /// The endpoint of the throwaway member `name`, with `options`, admitting by `rules`.
     async fn bind(name: &str, options: Options, rules: Vec<Rule>) -> Endpoint {
-        Endpoint::bind(options, credentials(name), policy(rules), Arc::new(OsRandom), Box::new(Timeless::new(0))).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
+        Endpoint::bind(options, credentials(name), policy(rules), crate::backend::backend(), Box::new(Timeless::new(0))).await.unwrap_or_else(|error| panic!("binding {name}: {error}"))
     }
 
     /// What `f` gives within `limit`, or a panic naming `what`.

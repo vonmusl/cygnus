@@ -16,5 +16,5 @@ publish = false
 [dependencies]
 # The transfer layer, the workspace's own crate: the key every name is derived from. The version is
 # what crates.io will give once it is published.
-cygnus-core = { path = "../cygnus-core", version = "0.1.0", default-features = false }
+cygnus-core = { path = "../cygnus-core", version = "0.2.0", default-features = false }
 thiserror = { version = "2", default-features = false }

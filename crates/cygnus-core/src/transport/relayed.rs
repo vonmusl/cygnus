@@ -272,8 +272,7 @@ async fn one_key_holds_a_relay_once() {
     let url = RelayUrl::parse("https://127.0.0.9:1").expect("a URL");
     let declared = || homed("127.0.0.1:0", vec![Relay { url: url.clone(), check: Check::Key(key("relay")) }]);
     let first = endpoint_with("node-c", declared(), Arc::new(lists())).await;
-    let random: crate::random::SharedRandom = crate::tls::tests::counting();
-    let bind = || Endpoint::bind(declared(), crate::tls::tests::credentials("node-c"), Arc::new(lists()), Arc::clone(&random), Box::new(crate::order::Timeless::new(0)));
+    let bind = || Endpoint::bind(declared(), crate::tls::tests::credentials("node-c"), Arc::new(lists()), crate::test_backend::backend(), Box::new(crate::order::Timeless::new(0)));
     let refused = bind().await.expect_err("a second endpoint of node-c on the same relay");
     assert!(matches!(&refused, Error::Relay(crate::relay::Error::Shared { url: held, key: holder }) if *held == url && *holder == key("node-c")), "{refused}");
     first.close().await;

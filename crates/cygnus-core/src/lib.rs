@@ -9,7 +9,9 @@
 //! default, rules that only allow, after the revocations, which always win — the application's own and
 //! the network's signed revocation lists ([`access`]); a whitelist of groups and a blacklist are offered
 //! too ([`lists`]). Connections run on iroh's protocol: QUIC whose handshake is mutual TLS 1.3 with raw
-//! public keys, X25519MLKEM768 and ChaCha20-Poly1305 first by default ([`tls`], [`transport`]). Every
+//! public keys ([`tls`], [`transport`]), on the application's own cryptography: cygnus implements none
+//! but the identity's Ed25519, and every key exchange, cipher, hash and random byte comes from the
+//! backend the application builds and hands over, cygnus shipping none ([`backend`]). Every
 //! member signs a record of where it is reached, and every member holds its network's records in a
 //! table, kept in a store of its own or one the application plugs in: a lookup by key reads it, and a
 //! dial by key alone takes the locators it holds ([`members`], [`record`]), the records carried between members by a replication the application plugs
@@ -22,13 +24,14 @@
 //! and nothing is published or announced anywhere.
 //!
 //! cygnus persists nothing, makes no key and signs no link or list — only the node's own record —: the
-//! application hands it its configuration ([`config`]), its key and its chain, made externally, and the
-//! generator every random byte comes from ([`random`]).
+//! application hands it its configuration ([`config`]), its key and its chain, made externally, and its
+//! cryptographic backend, whose generator every random byte comes from ([`random`]).
 
 extern crate alloc;
 
 pub mod access;
 pub mod admission;
+pub mod backend;
 pub mod chain;
 pub mod config;
 mod cose;
@@ -41,3 +44,11 @@ pub mod record;
 pub mod relay;
 pub mod tls;
 pub mod transport;
+
+/// The tests' backend — AWS-LC through aws-lc-rs, X25519MLKEM768 first —, the one file the unit tests
+/// and the integration tests share (`tests/backend/mod.rs`; spec 004, research R8).
+#[cfg(test)]
+pub(crate) mod test_backend {
+    use crate as cygnus_core;
+    include!("../tests/backend/mod.rs");
+}

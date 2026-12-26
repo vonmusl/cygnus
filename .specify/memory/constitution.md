@@ -69,7 +69,8 @@ What cygnus sets out to do, each because of the tenets it names.
 - **G6 — The middleman retired.** The everyday needs that today go through a company's computers —
   reaching one's own machines, keeping one's own files — met by one's own machines, directly.
   *From T1, T2, T3.*
-- **G7 — Secure and private by default.** The strongest cryptography, the least metadata, every limit
+- **G7 — Secure and private by default.** The strongest cryptography — recommended by cygnus, chosen
+  by its own applications, and never lowered by it in anyone's —, the least metadata, every limit
   written down. *From T8.*
 
 ## The Map
@@ -164,110 +165,104 @@ decision in another.
 **From the philosophy** — T8; G7: security without compromise means an ambiguity never turns into
 access, and honesty means an error says so instead of being covered by a guess.
 
-### III. The Strongest by Default, the Choice Left to the Application
+### III. The Cryptography Is the Application's
 
-cygnus ships one **default profile** — the strongest construction it can stand behind, on the soundest
-implementation it can find — and lets whoever builds on it choose otherwise, wherever the choice does
-not touch identity. The default profile:
+cygnus **implements no cryptography, and hardcodes none, but the identity's**. Every cryptographic
+primitive it uses — the key exchanges and cipher suites of the handshake, the hashes of their key
+schedules, the cipher of QUIC's Initial packets, the check of a server's certificate, the random bytes
+— comes from a **cryptographic backend** the application chooses, builds and plugs in from outside,
+through interfaces cygnus declares. cygnus ships no backend and no default: there is no endpoint
+without the backend its application gave it. What cygnus fixes is the protocol, and the one
+implementation every name rests on, the identity's:
 
-| For what | Default | Reference |
+| What | Fixed by cygnus | Reference |
 |---|---|---|
-| Authenticated cipher on every connection | ChaCha20-Poly1305 first, then AES-256-GCM — both of 256-bit keys, the larger margin against a quantum computer —, and AES-128-GCM last, because the transport protects QUIC's Initial packets with the AES-128-GCM of the same list | [RFC-8439] · [RFC-8446] · [DJB-CHACHA] · [DJB-POLY1305] |
-| Key exchange on every connection | X25519MLKEM768 first — ML-KEM-768 and X25519 together, post-quantum and classical at once —, then X25519 alone, for a peer that has no post-quantum group | [FIPS-203] · [TLS-MLKEM] · [DJB-CURVE25519] · [RFC-7748] |
-| The implementation of both | AWS-LC, through aws-lc-rs: formally verified ML-KEM, a FIPS 140-3 validated module | [LIT-AWS-LC] |
-| Node keys, signatures and the links of a chain | Ed25519 — fixed, never a choice | [DJB-ED25519] · [RFC-8032] |
-| Hashing, key derivation, keyed hashing | BLAKE3, whose compression is ChaCha's quarter round | [BLAKE3] |
-| Random bytes | the generator the application supplies through cygnus's randomness interface — the operating system's by default — for every draw cygnus and its TLS make | [RFC-4086] |
+| The version | TLS 1.3 inside QUIC version 1; no RSA and no TLS before 1.3, ever | [RFC-8446] · [RFC-9001] |
+| The proof of identity, the links of a chain, the records a node signs | Ed25519 — the algorithm, never a choice, and its implementation, `cygnus-core`'s own: ed25519-dalek, which builds with no standard library, down to a microcontroller | [DJB-ED25519] · [RFC-8032] |
+| QUIC's Initial packets | AES-128-GCM, as QUIC fixes it, from the backend | [RFC-9001] |
+| Everything else | the backend's: the key exchanges, the cipher suites, the hashes, the random bytes | — |
 
-- **The strongest first, and negotiated.** An endpoint offers exactly what it is configured to offer,
-  in its order of preference — post-quantum key exchanges always before classical ones, and ciphers of
-  256-bit keys before AES-128-GCM —, and TLS 1.3 agrees the first both ends support, in the dialing
-  end's order, a choice its signed transcript keeps anyone in between from lowering. An accepting end
-  agrees nothing its own lists leave out. Between two nodes of the default profile, whichever dials,
-  that is always the post-quantum hybrid and ChaCha20-Poly1305; what comes after them only serves a
-  peer whose application chose otherwise, and is never chosen over them between two defaults. Between
-  constructions, cygnus's default ranks the stronger first, even when it costs a dependency or some
-  performance. There is no RSA and no TLS before 1.3, ever.
-- **Bernstein's primitives, where the choice is free.** Where two constructions are equally sound, a
-  primitive of Daniel J. Bernstein's wins: the public record supports that trust — a generator designed
-  by the NSA and standardized by NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from
-  seeds never explained ([LIT-SAFECURVES]). So the default cipher ranked first is ChaCha20-Poly1305,
-  its classical key exchange X25519, its signatures Ed25519; no NIST curve is in the default between
-  peers.
-- **ML-KEM, by the maintainer's choice.** The post-quantum half of the default key exchange is
-  ML-KEM-768. It is trusted for what can be checked in public — years of open cryptanalysis, and an
-  implementation formally verified and validated — and never for the institution that standardized it.
-  It always runs beside X25519, so a failure of either half alone exposes nothing: a theoretical,
-  quantum-only result against structured lattices published in 2026 reaches neither ML-KEM's
-  parameters in practice nor X25519.
-- **The choice is the application's.** The key exchange and the cipher suite are pluggable. An
-  application may list, in its order of preference, any of the TLS 1.3 key exchanges and cipher suites
-  cygnus offers — those of its backend, NIST curves and AES-GCM among them, and cygnus's own sntrup761 +
-  X25519 hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) — or plug in an implementation of its own through
-  cygnus's interfaces, with whatever code and generator it trusts. What an application chooses is its
-  own; cygnus states what each choice is, and never weakens one silently. The version (TLS 1.3, QUIC
-  version 1) and the proof of identity (Ed25519 raw public keys, which every name and chain rests on)
-  are never pluggable.
-- **The transport's servers are checked by their own standard.** The TLS cygnus speaks to the
-  servers of its transport's ecosystem — relays, their address discovery, DNS over HTTPS — is not a
-  connection between peers: it carries what two peers have already encrypted end to end, or questions
-  that are public anyway. It offers the peers' key exchanges and suites — the transport takes one
-  provider for both — and checks a server's certificate under the Web PKI, with every signature scheme
-  the backend implements, where a peer's proof is Ed25519 alone; so cygnus works with the transport's
-  stock servers, which agree X25519 where they have no post-quantum group ([LIT-IROH]). A relay the
-  configuration declares by its Ed25519 key, or the network announces, is checked by that key alone:
-  its certificate's key must be it and must sign the handshake, and nothing else the certificate says
-  is read — its names, its issuer, its dates —, since cygnus reads no clock and a key is the name.
+- **No implementation in the library but the identity's.** `cygnus-core` compiles no implementation
+  of a key exchange, a cipher, a hash of a key schedule or a random generator; the one it compiles is
+  Ed25519's — and the hash Ed25519 itself is made of —, since every key, chain, record and proof rests
+  on it and none of it is anyone's choice. Its tests take a backend as a development dependency, never
+  shipped: AWS-LC through aws-lc-rs, with X25519MLKEM768 ([LIT-AWS-LC]).
+- **The one construction this repository writes is a crate of its own.** cygnus's sntrup761 + X25519
+  hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) lives in `cygnus-sntrup761`, a key exchange any backend may
+  take through `cygnus-core`'s interface, or leave; `cygnus-core` never depends on it, and its
+  unaudited parts are Accepted Deviations of the specification that offers it (Principle IV).
+- **The application's choice, kept as given.** An endpoint offers exactly the key exchanges and cipher
+  suites its backend gives, in that order, and TLS 1.3 agrees the first both ends support, in the
+  dialing end's order — a choice its signed transcript keeps anyone in between from lowering. An
+  accepting end agrees nothing its own lists leave out. cygnus adds, drops and reorders nothing, but
+  for what QUIC fixes: the Initial packets' AES-128-GCM, which the application may keep to those
+  packets alone, never agreed for a session.
+- **What cygnus recommends, and its own applications follow.** The strongest first: post-quantum key
+  exchanges before classical ones, always beside a classical half, and ciphers of 256-bit keys.
+  Bernstein's primitives where the choice is free — a generator designed by the NSA and standardized by
+  NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from seeds never explained
+  ([LIT-SAFECURVES]) —, and a post-quantum construction trusted for what can be checked in public,
+  never for the institution that standardized it. Implementations with a public audit first
+  (Principle IV). `cygnus-vpn` and `cygnus-relay` choose their backends by this, and cygnus's
+  documentation says it; the library imposes none of it.
+- **The transport's servers are checked by their own standard.** The TLS cygnus speaks to the servers
+  of its transport's ecosystem — relays, their address discovery, DNS over HTTPS — carries what two
+  peers have already encrypted end to end, or questions that are public anyway. It offers the backend's
+  key exchanges and suites — the transport takes one set for both —, so a relay that speaks none of
+  them is not reached. A relay the configuration declares by its Ed25519 key, or the network announces,
+  is checked by that key alone: its certificate's key must be it and must sign the handshake, and
+  nothing else the certificate says is read — its names, its issuer, its dates —, since cygnus reads no
+  clock and a key is the name. Any other relay is checked under the Web PKI by the backend's verifier,
+  and not reached without one.
 - **What a protocol fixes is accepted, and only that.** The hash a reused protocol fixes is accepted
-  as part of it: SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite chosen ([RFC-8446]); and
-  QUIC's Initial and Retry packets, protected with AES-128-GCM under keys derived from public values
-  ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy —
-  and, because the transport takes that cipher from the negotiable suites, AES-128-GCM in every list,
-  last by default.
-- **Any other exception is written.** Wherever cygnus's own default or built-in options depart from this
-  principle — a draw that does not come through the randomness interface, an implementation without
-  an audit — it is an entry in the *Accepted Deviations* of the specification that uses it.
-- **The transport's own draws are written too.** The random bytes the transport and its QUIC stack
-  draw for themselves — connection identifiers, tokens, path probes — and those the backend draws for
-  the key shares of its own groups come from their generators, seeded by the operating system, and not
-  through cygnus's randomness interface; each is an Accepted Deviation of the specification that uses it.
+  as part of it — SHA-256 or SHA-384 in the key schedule of the TLS 1.3 suite agreed ([RFC-8446]) —,
+  and so is AES-128-GCM on QUIC's Initial and Retry packets, under keys derived from public values
+  ([RFC-9001] §5.2, §5.8), which carry only what the TLS handshake already sends without secrecy.
+- **The transport's own cryptography is written.** Until cygnus's own implementation of iroh's
+  protocol (Principle XV), the transport as released signs the handshake with the node's key through
+  its own copy of the identity's Ed25519, and draws its connection identifiers, tokens, path probes and reset
+  keys from its own generator and primitives; each is an Accepted Deviation of the transport's
+  specification, as is any draw or implementation that does not come from the backend.
 - **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
   them. A hop of the path — a relay — authenticates whoever arrives by its key and takes the request;
   what passes it afterwards goes through untouched: the hop does not decrypt, check or encrypt it
   again. The one exception is the relay's own outer TLS, which carries already-encrypted packets
   where the network refuses UDP, written in the specification that adds relays.
-- **One place per primitive.** Each primitive, and each pluggable interface, lives in one module of
-  `cygnus-core`; replacing it is a change to that place ([ETSI-303-645] §5.5-3).
+- **One place per interface.** Each cryptographic interface lives in one module of `cygnus-core`;
+  replacing the backend behind it is the application's change, and no other module names a
+  cryptographic crate ([ETSI-303-645] §5.5-3).
 
-**Why:** the cryptography is what separates a peer's traffic from whoever should not have it. The
-default is chosen by trust in the design and in the implementation, not by what is most common; the
-choice is left open because no one profile fits every network, and new constructions will come.
+**Why:** the cryptography is what separates a peer's traffic from whoever should not have it, and
+whoever ships a program answers for every primitive in it. That one may be held to a closed list of
+primitives, may run where a given library cannot be built — a microcontroller (Principle XV) —, or may
+trust its own code over anyone's. A library that hardcodes a backend makes that choice for everyone
+who builds on it, and compiles the backend into their program whether they want it or not.
 
-**From the philosophy** — T1, T2, T4, T7, T8; G2, G5, G7: the strongest means available, preferred by
-default and lowered by no one in between, is what "without compromise" asks (T8); trusting a primitive
-because of the institution that blessed it would bring back the trusted third party cygnus exists to
-remove (T2) — so trust is earned in public, by a design whose constants are justified and an
-implementation that is verified; the transport's stock servers stay usable, and the transport is
-taken as released, so cygnus reaches wherever its transport does and can be built on from the public
-registry (T1, T7); and the core holds the mechanisms while the choices are left to whoever builds
-on it, free to plug in any construction they trust (T4, T7, G5) — except the proof of identity, which
-everything else rests on.
+**From the philosophy** — T2, T3, T4, T7, T8; G2, G5, G7: the trust placed in an implementation is its
+owner's to give, not a library's to impose — a backend chosen by someone else would be a third party
+inside every program (T2, T3); the core holds the mechanisms while the choices are left to whoever
+builds on it, free to plug in any construction they trust and to build it as they need (T4, T7, G5);
+and the strongest means available, ranked first and lowered by no one in between, is what cygnus
+recommends and its own applications follow, while what is not protected is named, not hidden (T8,
+G7) — except the protocol and the proof of identity, which everything else rests on, and which cygnus
+fixes.
 
 ### IV. Audited First
 
-Every cryptographic implementation prefers one with a **public security audit**. An implementation
-without one enters only by the maintainer's explicit decision, and is recorded as an entry in the
-*Accepted Deviations* of the specification that uses it, naming the component, what is unaudited,
-the safeguard, and the migration path to an audited implementation.
+Every cryptographic implementation prefers one with a **public security audit**. `cygnus-core` ships
+none (Principle III), so the backend an application plugs in is the application's, and so is its
+audit. What this repository does choose — the backend of `cygnus-vpn` and `cygnus-relay`, the one the
+tests take, and the transport — prefers an audited implementation; one without an audit enters only
+by the maintainer's explicit decision, and is recorded as an entry in the *Accepted Deviations* of the
+specification that uses it, naming the component, what is unaudited, the safeguard, and the migration
+path to an audited implementation.
 
 - No agent and no contributor adds or replaces a cryptographic implementation, a TLS stack or a QUIC
   stack without asking the maintainer first, with its audit status.
 - A pinned version of a cryptographic crate changes only by the maintainer's decision, with the
   reason.
-- An implementation an application plugs in through cygnus's interfaces (Principle III) is the
-  application's, and so is its audit; cygnus's default and built-in options hold to this principle.
-- The move to an audited backend is a decision the maintainer takes on its own schedule; until then
-  the accepted deviations stand, each one written.
+- The move to an audited implementation is a decision the maintainer takes on its own schedule; until
+  then the accepted deviations stand, each one written.
 
 **Why:** cryptography that has not been reviewed by someone other than its authors has failed
 nobody's scrutiny yet. Saying so, component by component, is the honest substitute for an audit.
@@ -325,8 +320,8 @@ delegation bounded by the chain, keep a leak or a careless issuer from becoming 
 ### VI. Every Wire Encrypted and Mutually Authenticated
 
 Every connection is **QUIC whose handshake is mutual TLS 1.3 with raw public keys** ([RFC-7250]):
-each end proves its Ed25519 key. The cipher suite and the key exchange are the default profile's, or
-those the application chose (Principle III; [RFC-8446] §4.2.7, §4.3.2). Every use names its
+each end proves its Ed25519 key. The cipher suite and the key exchange are those of the backend the
+application plugs in (Principle III; [RFC-8446] §4.2.7, §4.3.2). Every use names its
 application protocol and its version; a node keeps no ticket, so it resumes no session and sends no
 early data, and what the transport's accepting end still hands out is an Accepted Deviation of the
 transport's specification; neither a server name nor a network's name travels in the clear.
@@ -452,10 +447,12 @@ be direct are the owner's own (T3); and a node that contacts nothing unwritten l
 ### IX. An Opaque Library, a Typed Protocol
 
 - **`cygnus-core` is the library; applications build on it.** Every third-party crate whose use is
-  complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the post-quantum and curve
-  implementations, the chain validator and the decoder of a chain's encoding — is wrapped inside one
-  module of `cygnus-core`, and no public
-  signature exposes it: replacing it is a change inside `cygnus-core` alone.
+  complex — the peer-to-peer transport and its QUIC stack, the TLS stack, the identity's Ed25519, the
+  chain validator and the decoder of a chain's encoding — is wrapped inside one module of
+  `cygnus-core`, and no public signature exposes it: replacing it is a change inside `cygnus-core`
+  alone. The backend's interfaces speak `cygnus-core`'s own types, never the TLS stack's
+  (Principle III); a crate of the workspace made to wrap a construction an application may put in its
+  backend names what it wraps, and nothing else.
 - **Every message on the wire is a value of a type declared in `cygnus-core`**, with its version; no
   message is assembled by hand.
 - **Configuration is a set of types `cygnus-core` declares** (Principle I).
@@ -625,9 +622,12 @@ abstractions (G5).
 
 They admit no exception, and every plan is checked against each one.
 
-1. **Only the primitives of Principle III, in cygnus's default and built-in options.** Any other is an
-   exception accepted by the maintainer and written in *Accepted Deviations*; what an application
-   plugs in through cygnus's interfaces is its own.
+1. **No cryptography implemented or hardcoded in `cygnus-core`, but the identity's Ed25519**
+   (Principle III). Every other primitive comes from the backend the application plugs in; cygnus
+   fixes only the protocol — TLS 1.3 in QUIC version 1, Ed25519 for identity, AES-128-GCM on the
+   Initial packets. What the
+   transport as released does with its own cryptography is written in *Accepted Deviations* until
+   cygnus's own implementation replaces it.
 2. **No cryptographic implementation without a public audit enters without the maintainer's
    decision** (Principle IV), and none is replaced without asking.
 3. **cygnus persists nothing and generates no identity** (Principles I and V): no file written by
@@ -660,9 +660,10 @@ They admit no exception, and every plan is checked against each one.
     the mark `(clause not verified)`.
 16. **The specification is alive and has no past.** Each domain's specification says what the system
     does and must do now, in the present tense, edited in place. The past belongs to git.
-17. **Specification deviations come first.** The list in `specs/deviations.md` MUST be empty before
-    any new feature and before any specification is extended. The whole rule is in the Development
-    Workflow, below.
+17. **A crate's specification deviations come first.** A crate's rows in `specs/deviations.md` MUST
+    all be closed before any new feature of that crate, and before any specification is extended for
+    it; another crate's open rows do not hold it back. The whole rule is in the Development Workflow,
+    below.
 18. **Specifications are the *what*; documents are the *how* and the *why*.** Everything fundamental
     is in `specs/`, in full. No requirement sends its reader to a document to learn what is required.
     Where the two disagree, the specification prevails, and the document is corrected in the same
@@ -723,11 +724,17 @@ changes behaviour changes the specification in the same change.
 A **specification deviation** is a requirement the specification demands and the code does not meet.
 It is written in two places that move together: the requirement carries the `[pending]` state in its
 domain's specification, and gets a row in [`specs/deviations.md`](../../specs/deviations.md) — **one
-deviation per row**, with what the specification requires and what the code does today. (Not to be
-confused with a *standards deviation*, Principle XII.)
+deviation per row**, with the crate whose code must meet it, what the specification requires and what
+the code does today. (Not to be confused with a *standards deviation*, Principle XII.)
 
-- **The deviation list MUST be empty before any new feature** — and before any extension or update
-  of a specification. The code first catches up with what is already written.
+- **Every deviation belongs to one crate**: the crate whose code must meet the requirement. A domain
+  may hold requirements of several crates — the relays' domain holds what a peer does, `cygnus-core`'s,
+  and what the relay daemon does, `cygnus-relay`'s —, so the row names its crate, and only a crate this
+  constitution names.
+- **A crate's deviations MUST all be closed before any new feature of that crate** — and before any
+  extension or update of a specification for it. The crate's code first catches up with what is
+  already written for it. Each crate is built, published and built on by itself, so another crate's
+  open rows do not hold it back; a feature that reaches into several crates waits for each one's rows.
 - **A deviation closes in one of two ways, and only these.** Either the code is fixed until it meets
   the requirement; or the maintainer changes the requirement that deviates — and the code is brought to
   meet the new text **immediately, in the same task and on the same branch**.
@@ -796,4 +803,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 10.3.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 13.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26

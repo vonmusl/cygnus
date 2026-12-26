@@ -1,44 +1,41 @@
-//! # The TLS profiles — what every connection speaks (spec 004, FR-002, FR-003, FR-018, FR-031 to
-//! FR-034).
+//! # TLS — what every connection speaks (spec 004, FR-002, FR-003, FR-018, FR-032 to FR-034, FR-037,
+//! FR-040, FR-041).
 //!
-//! Every TLS cygnus speaks runs on AWS-LC, through aws-lc-rs. A [`Profile`] names the key exchanges and
-//! the cipher suites an endpoint offers, each in its order of preference — by default X25519MLKEM768
-//! then X25519, ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM ([`Profile::peers`]), the last
-//! because the transport takes QUIC's Initial packets' cipher from the same list —; TLS agrees the
-//! first both ends support, in the dialing end's order (spec 004, AD-05). Any TLS 1.3 group or suite
-//! the backend implements can be chosen, cygnus's own sntrup761 + X25519 hybrid ([`kx`]) too, and an
-//! application can plug in its own ([`custom`]). What is never chosen: Ed25519 alone checks a peer's
-//! signature, and the application's generator gives the handshake's random values. The transport's
-//! handshake proves each end's Ed25519 key as a raw public key; who a proven key is, and whether it is
-//! admitted, is decided right after it, from the chain each end presents (`crate::transport`).
+//! Every TLS cygnus speaks runs on the application's cryptographic backend (`crate::backend`), made
+//! the TLS library's by [`adapt`]: an endpoint offers the backend's key exchanges and cipher suites,
+//! each in the backend's order, and TLS agrees the first both ends support, in the dialing end's order
+//! (spec 004, AD-05); QUIC's Initial packets take the backend's `TLS_AES_128_GCM_SHA256`. What is never
+//! the backend's: Ed25519 alone checks a peer's signature, the identity's own (spec 001, FR-015). The
+//! transport's handshake proves each end's Ed25519 key as a raw public key; who a proven key is, and
+//! whether it is admitted, is decided right after it, from the chain each end presents
+//! (`crate::transport`).
 //!
-//! The transport's servers — relays, their address discovery, DNS over HTTPS — are offered the same
-//! lists, the transport taking one provider for both, and their certificates are checked under the
-//! Web PKI with every signature scheme the backend implements ([`web_pki_provider`]), so that stock
-//! servers work (FR-034).
+//! The transport's servers — relays and their address discovery — are offered the same lists, the
+//! transport taking one provider for both. A relay's certificate is checked by its key, with the
+//! identity's Ed25519, or under the Web PKI with the backend's signature checks ([`web_pki`]), and
+//! never with a check of cygnus's choosing (FR-034, FR-040).
 //!
-//! An end's [`Credentials`] are its identity key and its chain. TLS takes the provider's random source,
-//! its groups and its suites as `'static`; those that depend on the instance — its generator, its
-//! group number, the application's own — are made once each and kept for the life of the process.
+//! An end's [`Credentials`] are its identity key and its chain. TLS takes the provider's generator,
+//! groups, suites and signature algorithms as `'static`: each object of a backend is made the TLS
+//! library's once, kept for the life of the process and recognized by its own pointer — never one per
+//! endpoint or connection —, so that every endpoint runs on its own backend's objects alone, and two
+//! endpoints of one process on two backends side by side (FR-041).
 
-pub mod custom;
+pub(crate) mod adapt;
 pub(crate) mod relay;
-pub(crate) mod kx;
 
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use rustls::crypto::{CryptoProvider, GetRandomFailed, SecureRandom, SupportedKxGroup, WebPkiSupportedAlgorithms};
+use rustls::crypto::{CryptoProvider, SupportedKxGroup, WebPkiSupportedAlgorithms};
 use rustls::pki_types::{alg_id, AlgorithmIdentifier, InvalidSignature, SignatureVerificationAlgorithm};
 use rustls::{SignatureScheme, SupportedCipherSuite};
 use zeroize::Zeroizing;
 
+use crate::backend::{Backend, CipherSuite, KeyExchange, WebPki};
 use crate::chain::Chain;
 use crate::identity::{IdentityKey, PublicKey};
-use crate::random::SharedRandom;
-
-pub use custom::{CryptoError, CustomCipherSuite, CustomKeyExchange, Hash, PendingExchange};
-pub use kx::DEFAULT_GROUP;
+use crate::random::Random;
 
 /// Which end of a connection: the admission's, re-exported where the handshake's errors name it.
 pub use crate::admission::Side;
@@ -83,308 +80,137 @@ static ED25519: Ed25519 = Ed25519;
 /// The signatures the provider checks: Ed25519 alone.
 static ED25519_ONLY: WebPkiSupportedAlgorithms = WebPkiSupportedAlgorithms { all: &[&ED25519], mapping: &[(SignatureScheme::ED25519, &[&ED25519])] };
 
-/// What TLS draws — the randoms of every handshake, and anything else it asks for — taken from the
-/// application's generator.
-struct Source(SharedRandom);
-
-impl fmt::Debug for Source {
-    /// A fixed text: a generator's state is never shown.
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the application's generator")
-    }
-}
-
-impl SecureRandom for Source {
-    /// `buf` filled by the generator; a draw that fails fails the handshake.
-    fn fill(&self, buf: &mut [u8]) -> Result<(), GetRandomFailed> {
-        self.0.fill(buf).map_err(|_| GetRandomFailed)
-    }
-}
-
-/// A key exchange TLS may agree: the backend's, cygnus's own, or the application's (FR-002, FR-031,
-/// FR-032).
-#[derive(Clone, Debug)]
-pub enum KeyExchange {
-    /// ML-KEM-768 and X25519 together, the session secret depending on both (0x11EC); the default,
-    /// ranked first.
-    X25519MlKem768,
-    /// ML-KEM-768 and secp256r1 together (0x11EB).
-    Secp256r1MlKem768,
-    /// ML-KEM-768 alone (0x0201).
-    MlKem768,
-    /// ML-KEM-1024 alone (0x0202).
-    MlKem1024,
-    /// X25519 alone (0x001D); in the default after the hybrid, for a peer that has no post-quantum
-    /// group.
-    X25519,
-    /// secp256r1 alone (0x0017).
-    Secp256r1,
-    /// secp384r1 alone (0x0018).
-    Secp384r1,
-    /// cygnus's own sntrup761 + X25519 hybrid, under the options' group number (0xFE31 by default).
-    Sntrup761X25519,
-    /// The application's own.
-    Custom(Arc<dyn CustomKeyExchange>),
-}
-
-/// The built-in key exchanges, each with the word a TOML configuration names it by.
-const KEY_EXCHANGES: [(&str, KeyExchange); 8] = [
-    ("x25519-mlkem768", KeyExchange::X25519MlKem768),
-    ("secp256r1-mlkem768", KeyExchange::Secp256r1MlKem768),
-    ("mlkem768", KeyExchange::MlKem768),
-    ("mlkem1024", KeyExchange::MlKem1024),
-    ("x25519", KeyExchange::X25519),
-    ("secp256r1", KeyExchange::Secp256r1),
-    ("secp384r1", KeyExchange::Secp384r1),
-    ("sntrup761-x25519", KeyExchange::Sntrup761X25519),
-];
-
-impl KeyExchange {
-    /// The built-in key exchange a TOML configuration names `word`.
-    pub fn from_word(word: &str) -> Option<KeyExchange> {
-        KEY_EXCHANGES.iter().find(|(name, _)| *name == word).map(|(_, kx)| kx.clone())
-    }
-
-    /// The word a TOML configuration names it by; none for the application's own.
-    pub fn word(&self) -> Option<&'static str> {
-        KEY_EXCHANGES.iter().find(|(_, kx)| kx == self).map(|(name, _)| *name)
-    }
-
-    /// The TLS group number it goes by on the wire, cygnus's hybrid under `hybrid`.
-    pub fn number(&self, hybrid: u16) -> u16 {
-        match self {
-            KeyExchange::Sntrup761X25519 => hybrid,
-            KeyExchange::Custom(own) => own.group(),
-            backend => u16::from(backend.backend().map_or(rustls::NamedGroup::from(0), |group| group.name())),
-        }
-    }
-
-    /// The backend's group, for the backend's key exchanges.
-    fn backend(&self) -> Option<&'static dyn SupportedKxGroup> {
-        use rustls::crypto::aws_lc_rs::kx_group;
-        Some(match self {
-            KeyExchange::X25519MlKem768 => kx_group::X25519MLKEM768,
-            KeyExchange::Secp256r1MlKem768 => kx_group::SECP256R1MLKEM768,
-            KeyExchange::MlKem768 => kx_group::MLKEM768,
-            KeyExchange::MlKem1024 => kx_group::MLKEM1024,
-            KeyExchange::X25519 => kx_group::X25519,
-            KeyExchange::Secp256r1 => kx_group::SECP256R1,
-            KeyExchange::Secp384r1 => kx_group::SECP384R1,
-            KeyExchange::Sntrup761X25519 | KeyExchange::Custom(_) => return None,
-        })
-    }
-}
-
-impl PartialEq for KeyExchange {
-    /// The same built-in, or the very same application's own.
-    fn eq(&self, other: &KeyExchange) -> bool {
-        match (self, other) {
-            (KeyExchange::Custom(mine), KeyExchange::Custom(theirs)) => Arc::ptr_eq(mine, theirs),
-            (mine, theirs) => std::mem::discriminant(mine) == std::mem::discriminant(theirs),
-        }
-    }
-}
-
-impl Eq for KeyExchange {}
-
-/// A TLS 1.3 cipher suite TLS may agree: the backend's or the application's (FR-002, FR-031, FR-033).
-#[derive(Clone, Debug)]
-pub enum CipherSuite {
-    /// ChaCha20-Poly1305 with SHA-256 (0x1303); the default, ranked first.
-    ChaCha20Poly1305,
-    /// AES-256-GCM with SHA-384 (0x1302); in the default after ChaCha20-Poly1305.
-    Aes256Gcm,
-    /// AES-128-GCM with SHA-256 (0x1301); in no default, an explicit choice only.
-    Aes128Gcm,
-    /// The application's own.
-    Custom(Arc<dyn CustomCipherSuite>),
-}
-
-/// The built-in suites, each with the word a TOML configuration names it by.
-const CIPHER_SUITES: [(&str, CipherSuite); 3] =
-    [("chacha20-poly1305", CipherSuite::ChaCha20Poly1305), ("aes-256-gcm", CipherSuite::Aes256Gcm), ("aes-128-gcm", CipherSuite::Aes128Gcm)];
-
-impl CipherSuite {
-    /// The built-in suite a TOML configuration names `word`.
-    pub fn from_word(word: &str) -> Option<CipherSuite> {
-        CIPHER_SUITES.iter().find(|(name, _)| *name == word).map(|(_, suite)| suite.clone())
-    }
-
-    /// The word a TOML configuration names it by; none for the application's own.
-    pub fn word(&self) -> Option<&'static str> {
-        CIPHER_SUITES.iter().find(|(_, suite)| suite == self).map(|(name, _)| *name)
-    }
-
-    /// The TLS suite number it goes by on the wire.
-    pub fn number(&self) -> u16 {
-        match self {
-            CipherSuite::Custom(own) => own.suite(),
-            backend => u16::from(backend.backend().suite()),
-        }
-    }
-
-    /// The backend's suite; for the application's own, the backend's suite of the same hash, whose
-    /// hash and key schedule it takes.
-    fn backend(&self) -> SupportedCipherSuite {
-        use rustls::crypto::aws_lc_rs::cipher_suite;
-        match self {
-            CipherSuite::ChaCha20Poly1305 => cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
-            CipherSuite::Aes256Gcm => cipher_suite::TLS13_AES_256_GCM_SHA384,
-            CipherSuite::Aes128Gcm => cipher_suite::TLS13_AES_128_GCM_SHA256,
-            CipherSuite::Custom(own) => match own.hash() {
-                Hash::Sha256 => cipher_suite::TLS13_AES_128_GCM_SHA256,
-                Hash::Sha384 => cipher_suite::TLS13_AES_256_GCM_SHA384,
-            },
-        }
-    }
-}
-
-impl PartialEq for CipherSuite {
-    /// The same built-in, or the very same application's own.
-    fn eq(&self, other: &CipherSuite) -> bool {
-        match (self, other) {
-            (CipherSuite::Custom(mine), CipherSuite::Custom(theirs)) => Arc::ptr_eq(mine, theirs),
-            (mine, theirs) => std::mem::discriminant(mine) == std::mem::discriminant(theirs),
-        }
-    }
-}
-
-impl Eq for CipherSuite {}
-
-/// What an endpoint offers, each list in its order of preference: TLS agrees the first both ends
-/// support, in the dialing end's order (FR-002, FR-034).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Profile {
-    /// The key exchanges, the preferred first.
-    pub key_exchanges: Vec<KeyExchange>,
-    /// The cipher suites, the preferred first.
-    pub cipher_suites: Vec<CipherSuite>,
-}
-
-impl Profile {
-    /// The default (constitution, Principle III): X25519MLKEM768, then X25519; ChaCha20-Poly1305, then
-    /// AES-256-GCM, then AES-128-GCM, which QUIC's Initial packets take (spec 004, AD-05). Between two
-    /// nodes of it, always the first of each, whichever end dials.
-    pub fn peers() -> Profile {
-        Profile {
-            key_exchanges: vec![KeyExchange::X25519MlKem768, KeyExchange::X25519],
-            cipher_suites: vec![CipherSuite::ChaCha20Poly1305, CipherSuite::Aes256Gcm, CipherSuite::Aes128Gcm],
-        }
-    }
+/// How the transport's servers' signatures are checked, from what a backend gives (FR-034, FR-040).
+#[derive(Clone, Copy)]
+pub(crate) struct Checks {
+    /// The backend's own algorithms, which a certificate's path under the Web PKI is checked with; none
+    /// when the backend gives none, and then no server is checked under the Web PKI.
+    pub(crate) web_pki: Option<WebPkiSupportedAlgorithms>,
+    /// What a server's handshake signature is checked with: Ed25519 — the identity's — for a relay
+    /// checked by its key, and the backend's algorithms for every other scheme.
+    pub(crate) handshakes: WebPkiSupportedAlgorithms,
 }
 
 /// Everything made `'static` for TLS so far, each kept for the life of the process: TLS holds what a
 /// provider names for as long as any configuration made from it lives, which the process cannot tell.
-/// One entry per distinct generator, group number or application's own — not per connection. Each
-/// entry holds its `Arc`, so the address it is recognized by is never reused.
-#[derive(Default)]
+/// One entry per object of a backend — the very object, recognized by its pointer —, never one per
+/// endpoint or connection; a backend lives for the program, so no pointer is ever reused.
 struct Kept {
-    /// The random sources, by the generator's address.
-    sources: Vec<(usize, &'static Source)>,
-    /// cygnus's hybrid groups, by the generator's address and the group number.
-    hybrids: Vec<(usize, u16, &'static kx::Hybrid)>,
-    /// The application's key exchanges, by their address.
-    groups: Vec<(usize, &'static custom::Group)>,
-    /// The application's suites, by their address.
-    suites: Vec<(usize, SupportedCipherSuite)>,
+    /// The generators, as TLS's random sources.
+    sources: Vec<(&'static dyn Random, &'static adapt::Source)>,
+    /// The key exchanges, as TLS's groups.
+    groups: Vec<(&'static dyn KeyExchange, &'static adapt::Group)>,
+    /// The cipher suites, as TLS's.
+    suites: Vec<(&'static dyn CipherSuite, SupportedCipherSuite)>,
+    /// The lists of Web PKI checks, as TLS's signature algorithms.
+    checks: Vec<(Vec<&'static dyn WebPki>, Checks)>,
 }
 
 /// The one store of what was made `'static`.
-static KEPT: Mutex<Kept> = Mutex::new(Kept { sources: Vec::new(), hybrids: Vec::new(), groups: Vec::new(), suites: Vec::new() });
+static KEPT: Mutex<Kept> = Mutex::new(Kept { sources: Vec::new(), groups: Vec::new(), suites: Vec::new(), checks: Vec::new() });
 
-/// The address of an `Arc`'s data, to recognize it; only compared, never followed.
-fn address<T: ?Sized>(arc: &Arc<T>) -> usize {
-    Arc::as_ptr(arc) as *const () as usize
-}
-
-/// The `'static` random source over `random`, made on first use and kept.
-fn source(kept: &mut Kept, random: &SharedRandom) -> &'static Source {
-    let at = address(random);
-    if let Some((_, found)) = kept.sources.iter().find(|(entry, _)| *entry == at) {
-        return found;
+/// What `entries` holds for `key` — the very object, by its pointer —, made by `make` on first use and
+/// kept.
+fn entry<K: ?Sized, V: Copy>(entries: &mut Vec<(&'static K, V)>, key: &'static K, make: impl FnOnce() -> V) -> V {
+    if let Some((_, found)) = entries.iter().find(|(kept, _)| std::ptr::eq(*kept, key)) {
+        return *found;
     }
-    let made: &'static Source = Box::leak(Box::new(Source(Arc::clone(random))));
-    kept.sources.push((at, made));
+    let made = make();
+    entries.push((key, made));
     made
 }
 
-/// The key exchange groups of `profile`, in its order: the backend's, cygnus's hybrid under `group`
-/// drawing from `random`, the application's own — each made `'static` on first use and kept.
-fn groups(kept: &mut Kept, random: &SharedRandom, group: u16, profile: &Profile) -> Vec<&'static dyn SupportedKxGroup> {
-    profile
-        .key_exchanges
-        .iter()
-        .map(|kx| -> &'static dyn SupportedKxGroup {
-            match kx {
-                KeyExchange::Sntrup761X25519 => {
-                    let at = address(random);
-                    if let Some((_, _, found)) = kept.hybrids.iter().find(|(entry, number, _)| *entry == at && *number == group) {
-                        return *found;
-                    }
-                    let made: &'static kx::Hybrid = Box::leak(Box::new(kx::Hybrid::new(group, Arc::clone(random))));
-                    kept.hybrids.push((at, group, made));
-                    made
-                }
-                KeyExchange::Custom(own) => {
-                    let at = address(own);
-                    if let Some((_, found)) = kept.groups.iter().find(|(entry, _)| *entry == at) {
-                        return *found;
-                    }
-                    let made: &'static custom::Group = Box::leak(Box::new(custom::Group(Arc::clone(own))));
-                    kept.groups.push((at, made));
-                    made
-                }
-                backend => backend.backend().unwrap_or(rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768),
-            }
+/// The backend's generator, as TLS's random source.
+fn source(kept: &mut Kept, random: &'static dyn Random) -> &'static adapt::Source {
+    entry(&mut kept.sources, random, || &*Box::leak(Box::new(adapt::Source(random))))
+}
+
+/// The backend's key exchanges, in its order, as TLS's groups.
+fn groups(kept: &mut Kept, own: &[&'static dyn KeyExchange]) -> Vec<&'static dyn SupportedKxGroup> {
+    own.iter()
+        .map(|exchange| {
+            let group: &'static adapt::Group = entry(&mut kept.groups, *exchange, || &*Box::leak(Box::new(adapt::Group(*exchange))));
+            group as &'static dyn SupportedKxGroup
         })
         .collect()
 }
 
-/// The cipher suites of `profile`, in its order: the backend's, and the application's own, made
-/// `'static` on first use and kept.
-fn suites(kept: &mut Kept, profile: &Profile) -> Vec<SupportedCipherSuite> {
-    profile
-        .cipher_suites
-        .iter()
-        .map(|suite| match suite {
-            CipherSuite::Custom(own) => {
-                let at = address(own);
-                if let Some((_, found)) = kept.suites.iter().find(|(entry, _)| *entry == at) {
-                    return *found;
-                }
-                let same_hash = match suite.backend() {
-                    SupportedCipherSuite::Tls13(backend) => backend,
-                    SupportedCipherSuite::Tls12(_) => unreachable!("the backend's suites of each hash are TLS 1.3 ones"),
-                };
-                let made = custom::suite(Arc::clone(own), same_hash);
-                kept.suites.push((at, made));
-                made
-            }
-            backend => backend.backend(),
+/// The backend's cipher suites, in its order, as TLS's.
+fn suites(kept: &mut Kept, own: &[&'static dyn CipherSuite]) -> Vec<SupportedCipherSuite> {
+    own.iter().map(|suite| entry(&mut kept.suites, *suite, || adapt::suite(*suite))).collect()
+}
+
+/// `items`, kept for the life of the process.
+fn forever<T>(items: Vec<T>) -> &'static [T] {
+    Box::leak(items.into_boxed_slice())
+}
+
+/// The algorithms of `signatures` for each TLS scheme they check, in the order the schemes first appear.
+fn by_scheme(signatures: &'static [adapt::Signature]) -> Vec<(SignatureScheme, &'static [&'static dyn SignatureVerificationAlgorithm])> {
+    let mut schemes: Vec<u16> = Vec::new();
+    for scheme in signatures.iter().filter_map(|signature| signature.0.scheme()) {
+        if !schemes.contains(&scheme) {
+            schemes.push(scheme);
+        }
+    }
+    schemes
+        .into_iter()
+        .map(|scheme| {
+            let algorithms = signatures.iter().filter(|signature| signature.0.scheme() == Some(scheme)).map(|signature| signature as &'static dyn SignatureVerificationAlgorithm).collect();
+            (SignatureScheme::from(scheme), forever(algorithms))
         })
         .collect()
 }
 
-/// The provider between peers (FR-002, FR-018, FR-031 to FR-033): `profile`'s key exchanges and
-/// suites in its order, cygnus's hybrid under `group`, Ed25519 alone to check a signature, and `random`
-/// for the handshake's random values. The transport takes the Initial packets' AES-128-GCM from its
-/// suites, and offers the transport's servers the same lists (004 AD-05, FR-034).
-pub(crate) fn provider(random: &SharedRandom, group: u16, profile: &Profile) -> Arc<CryptoProvider> {
+/// The checks of `own`, a backend's Web PKI: its algorithms, and the handshakes' — Ed25519, the
+/// identity's, first and alone for its scheme, then the backend's for every other.
+fn checks_of(own: &[&'static dyn WebPki]) -> Checks {
+    if own.is_empty() {
+        return Checks { web_pki: None, handshakes: ED25519_ONLY };
+    }
+    let signatures = forever(own.iter().map(|check| adapt::Signature(*check)).collect());
+    let all = forever(signatures.iter().map(|signature| signature as &'static dyn SignatureVerificationAlgorithm).collect());
+    let mapping = by_scheme(signatures);
+    let web_pki = WebPkiSupportedAlgorithms { all, mapping: forever(mapping.clone()) };
+    let mut handshakes = vec![(SignatureScheme::ED25519, ED25519_ONLY.all)];
+    handshakes.extend(mapping.into_iter().filter(|(scheme, _)| *scheme != SignatureScheme::ED25519));
+    let handshakes_all = forever([ED25519_ONLY.all, all].concat());
+    Checks { web_pki: Some(web_pki), handshakes: WebPkiSupportedAlgorithms { all: handshakes_all, mapping: forever(handshakes) } }
+}
+
+/// The provider of an endpoint on `backend` (FR-002, FR-018, FR-032, FR-033, FR-041): the backend's
+/// key exchanges and suites in its order, Ed25519 alone to check a peer's signature, the backend's
+/// generator for the handshake's random values, and a key provider that loads no key. The transport
+/// takes the Initial packets' AES-128-GCM from its suites, and offers the transport's servers the same
+/// lists (004 AD-05, FR-034).
+pub(crate) fn provider<B: Backend>(backend: &'static B) -> Arc<CryptoProvider> {
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::new(CryptoProvider {
-        cipher_suites: suites(&mut kept, profile),
-        kx_groups: groups(&mut kept, random, group, profile),
+        cipher_suites: suites(&mut kept, backend.cipher_suites()),
+        kx_groups: groups(&mut kept, backend.key_exchanges()),
         signature_verification_algorithms: ED25519_ONLY,
-        secure_random: source(&mut kept, random),
-        ..rustls::crypto::aws_lc_rs::default_provider()
+        secure_random: source(&mut kept, backend),
+        key_provider: &adapt::NO_KEYS,
     })
 }
 
-/// The provider the transport's servers' certificates are checked with (FR-034): the backend's, with
-/// every signature scheme the Web PKI uses — where a peer's proof is Ed25519 alone. Only its signature
-/// schemes serve: what is offered to the servers is the peers' provider's.
-pub(crate) fn web_pki_provider() -> Arc<CryptoProvider> {
-    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
+/// How the transport's servers' signatures are checked on `backend`: by its Web PKI checks, made
+/// `'static` once per list (FR-034, FR-040).
+pub(crate) fn web_pki<B: Backend>(backend: &'static B) -> Checks {
+    let own = backend.web_pki();
+    let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, found)) = kept.checks.iter().find(|(list, _)| list.len() == own.len() && list.iter().zip(own).all(|(kept, given)| std::ptr::eq(*kept, *given))) {
+        return *found;
+    }
+    let made = checks_of(own);
+    kept.checks.push((own.to_vec(), made));
+    made
+}
+
+/// `provider` with the signature algorithms `algorithms` — the provider a Web PKI verifier is built
+/// with, the transport handing in its own.
+pub(crate) fn checking(provider: &CryptoProvider, algorithms: WebPkiSupportedAlgorithms) -> Arc<CryptoProvider> {
+    Arc::new(CryptoProvider { signature_verification_algorithms: algorithms, ..provider.clone() })
 }
 
 /// An end's credentials: its identity key, and the chain it presents (FR-003). Clones share the one
