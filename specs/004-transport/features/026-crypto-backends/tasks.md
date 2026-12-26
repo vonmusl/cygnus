@@ -94,7 +94,7 @@ tasks around it.
 - [x] T022 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; stale build
   output of the workspace's own crates removed
 - [x] T023 `/speckit-converge`
-- [ ] T024 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
+- [x] T024 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
   `tasks.md` to `features/026-crypto-backends/`
 
 ## Phase 7: Convergence

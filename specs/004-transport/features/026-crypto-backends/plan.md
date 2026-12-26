@@ -1,6 +1,6 @@
 # Implementation Plan: The application's cryptography
 
-**Branch**: `feature/026-crypto-backends` | **Specification**: [004-transport](spec.md), with [001-keys-and-identity](../001-keys-and-identity/spec.md), [005-configuration](../005-configuration/spec.md) and [013-relays](../013-relays/spec.md)
+**Branch**: `feature/026-crypto-backends` | **Specification**: [004-transport](../../spec.md), with [001-keys-and-identity](../../../001-keys-and-identity/spec.md), [005-configuration](../../../005-configuration/spec.md) and [013-relays](../../../013-relays/spec.md)
 
 **Input**: the maintainer's decisions of 2026-12-26 — constitution 12.0.0, 12.1.0 and 13.0.0 —, and
 the deviations they opened: 001 FR-001; 004 FR-002, FR-018, FR-032, FR-033, FR-034, FR-037, FR-038,
