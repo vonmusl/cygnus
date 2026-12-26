@@ -7,7 +7,7 @@ members = ["crates/cygnus-core", "crates/cygnus-vpn"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
-license = "LGPL-3.0-or-later"
+license = "MPL-2.0"
 repository = "https://github.com/vonmusl/cygnus"
 
 # The tests run the cryptography optimized, as every shipped build does, so that what they time means
