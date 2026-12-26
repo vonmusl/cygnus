@@ -163,9 +163,9 @@ impl Relaying {
 
 /// iroh's relay map moved from the home candidates `before` to `after` — each that left removed, each
 /// that joined inserted —, and the node's record signed anew where it names a relay no longer known.
-/// iroh as released keeps its home relay when the map holds no other candidate (research R10 of feature
-/// 022; spec 013, AD-01): cygnus then names it no more, dials through it no more, and refuses it at its
-/// next handshake.
+/// iroh as released gives up a home relay that leaves the map, but ends its connection to it only once a
+/// minute passes with nothing sent through it (research R3 of refactor 025; spec 013, AD-01): cygnus
+/// names it no more, dials through it no more, and refuses it at its next handshake.
 async fn remap<S: Store>(announcing: &Announcing<S>, before: &[RelayUrl], after: &[RelayUrl]) {
     let iroh = &announcing.iroh;
     for url in before.iter().filter(|url| !after.contains(url)).filter_map(theirs) {
