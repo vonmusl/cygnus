@@ -56,7 +56,7 @@ sh scripts/chain.sh cert relay relay.example   # relay.key.pem → relay.crt.pem
 
 🚪 It is left the moment its record leaves the table or the policy revokes it: unlisted, out of iroh's map, named in the node's record no more — signed anew at once —, and refused at its next handshake.
 
-> ⚠️ **What iroh as released keeps.** When the relay left was the node's home and no other candidate remains, iroh keeps its connection to it open until it breaks: its API can neither close one relay connection nor clear the home relay. A peer that still holds the node's older record can reach it through that relay until then (research R10 of feature 022). The maintainer accepted it while cygnus runs on stock iroh (spec 013, AD-01); cygnus's own implementation can close that connection.
+> ⚠️ **What iroh as released keeps.** When the relay left was the node's home and no other candidate remains, iroh gives it up as its home at once, but keeps its connection to it open until a minute has passed with nothing sent through it: its API cannot close one relay connection. A peer that still holds the node's older record can reach it through that relay until then (research R3 of refactor 025, R10 of feature 022). The maintainer accepted it while cygnus runs on stock iroh (spec 013, AD-01); cygnus's own implementation can close that connection.
 
 ## 📞 Dialing by key
 
