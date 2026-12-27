@@ -54,6 +54,8 @@ which only a relay does.
 | `RFC-8439` | ChaCha20-Poly1305 |
 | `NTRU-PRIME` | sntrup761 |
 | `SNTRUP-SSH` | The model of the sntrup761 + X25519 hybrid |
+| `LIT-AWS-LC` | The backend `cygnus-aws-lc` offers: AWS-LC's primitives and generator |
+| `RFC-5869` | HKDF, the key derivation of every key schedule a backend gives |
 | `RFC-7748` | X25519 |
 | `RFC-8032` | Ed25519 |
 | `RFC-6887` | Asking the local router for a port mapping |
