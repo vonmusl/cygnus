@@ -229,6 +229,14 @@ async fn exchange_over(dialer: &Endpoint, accepting: &Endpoint, name: &str, mess
     assert_eq!(received.receive().await.expect("received").expect("a message"), message);
 }
 
+/// FR-043, User Story 7 scenario 5: two endpoints that both take the profile by its name connect and
+/// carry the application's bytes; what they agree is told by the test after this one.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_endpoints_on_the_profile_connect() {
+    let (a, b) = (endpoint("node-a", AwsLc::recommended()).await, endpoint("node-b", AwsLc::recommended()).await);
+    exchange_over(&a, &b, "node-b", b"both on the profile").await;
+}
+
 /// FR-043, User Story 7 scenario 5: an endpoint on the profile dials one whose backend is the
 /// crate's pieces in the profile's order, and they agree X25519MLKEM768 and ChaCha20-Poly1305 — the
 /// accepting end completes the hybrid once and X25519 never, and seals with ChaCha20-Poly1305 and

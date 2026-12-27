@@ -52,12 +52,21 @@ Labels: `A` the crate `cygnus-aws-lc` (004 FR-043). `[P]` runs beside the tasks 
   table), `crates/cygnus-core/README.md` (where a backend comes from), `AGENTS.md` (the crate table)
 - [x] T011 004 FR-043 `[implemented]`, with **Code** and **Test**; its row leaves
   `specs/deviations.md` in the same commit; `checklists/requirements.md`
-- [ ] T012 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; the lock's
+- [x] T012 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; the lock's
   count checked against `cargo-deps.sh`'s ceiling; stale build output removed
-- [ ] T013 `cargo package -p cygnus-aws-lc` in the build image: the crate packages and builds alone
-- [ ] T014 `/speckit-converge`
-- [ ] T015 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
+- [x] T013 `cargo package -p cygnus-aws-lc` in the build image: the crate packages and builds alone
+- [x] T014 `/speckit-converge`
+- [x] T015 Move `plan.md`, `research.md`, `data-model.md`, `quickstart.md`, `contracts/` and
   `tasks.md` to `features/028-aws-lc-backend/`
+
+## Phase 5: Convergence
+
+- [x] T016 `crates/cygnus-aws-lc/tests/handshake.rs`: two endpoints that both take the profile by its
+  name connect and carry the application's bytes — User Story 7's scenario 5 as written, beside the
+  counted run that shows what is agreed (004 FR-043)
+- [x] T017 `plan.md`: the source tree names the fixtures the work changed — `cargo-deps/` alone, the
+  change to `wrapped-libraries.sh` being its list —, and `zeroize` as `cygnus-core`'s own dependency,
+  not a development one
 
 ## Order
 

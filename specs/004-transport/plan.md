@@ -31,8 +31,9 @@ applications take it from crates.io instead of copying it.
 **Crates affected**: `cygnus-aws-lc` (new, `crates/cygnus-aws-lc`); the workspace's manifest and lock.
 `cygnus-core` is untouched.
 
-**New dependencies**: none new to the lock — `aws-lc-rs`, `rustls` with AWS-LC and `zeroize`, today
-`cygnus-core`'s development dependencies, become this crate's own ([R6](research.md)).
+**New dependencies**: none new to the lock — `aws-lc-rs` and `rustls` with AWS-LC, today
+`cygnus-core`'s development dependencies, and `zeroize`, one of its own, become this crate's own
+([R6](research.md)).
 
 **Wire and disk formats**: none; the TLS groups and suites are the standard ones.
 
@@ -130,8 +131,8 @@ crates/cygnus-aws-lc/src/lib.rs               # new: the backend
 crates/cygnus-aws-lc/src/tests.rs             # new
 crates/cygnus-aws-lc/tests/handshake.rs       # new
 tests/contracts/cargo-deps.sh                 # its closed lists; AWS-LC let into its manifest alone
-tests/contracts/wrapped-libraries.sh          # it names aws_lc_rs and rustls alone
-tests/fixtures/cargo-deps/, tests/fixtures/wrapped-libraries/   # proven first
+tests/contracts/wrapped-libraries.sh          # it names aws_lc_rs and rustls alone: one entry of its list
+tests/fixtures/cargo-deps/aws-lc/             # new, proven first: AWS-LC let in, ring and the rest refused
 docs/backend.md, docs/organization.md, README.md, AGENTS.md
 ```
 
