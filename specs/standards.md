@@ -39,6 +39,7 @@
 | `RFC-8032` | RFC 8032 — *Edwards-Curve Digital Signature Algorithm (EdDSA)* | 2017 | Ed25519 | free (IETF) | `RFC-8032.txt` |
 | `BLAKE3` | J. O'Connor, J.-P. Aumasson, S. Neves, Z. Wilcox-O'Hearn — *BLAKE3: one function, fast everywhere* | version 20211102 | Hashing, key derivation and keyed hashing — its compression function is ChaCha's quarter round | free (authors) | `BLAKE3-spec.pdf` |
 | `RFC-4086` | RFC 4086 — *Randomness Requirements for Security* | 2005 | Where the random bytes of keys, nonces and identifiers come from | free (IETF) | `RFC-4086.txt` |
+| `RFC-5869` | RFC 5869 — *HMAC-based Extract-and-Expand Key Derivation Function (HKDF)* | 2010 | The key derivation of every TLS 1.3 key schedule a backend gives, and its known answers | free (IETF) | `RFC-5869.txt` |
 | `LIT-DUAL-EC` | D. J. Bernstein, T. Lange, R. Niederhagen — *Dual EC: A Standardized Back Door* | 2015-07-31 | The documented reason for preferring Bernstein over NIST and the NSA | free (authors) | `literature/PAPER-Dual-EC-Bernstein-Lange-Niederhagen-2015.pdf` |
 | `LIT-SAFECURVES` | D. J. Bernstein, T. Lange — *SafeCurves: choosing safe curves for elliptic-curve cryptography* | site, read on 2026-10-14 | Rigid constants: why Curve25519 and not NIST's curves | free (authors) | `literature/SAFECURVES-index.html`, `literature/SAFECURVES-rigid.html` |
 
