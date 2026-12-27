@@ -126,6 +126,7 @@
 |---|---|
 | `cygnus-core` | The library: a node's key, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records in a table the application may plug in, and a peer's use of relays — what a peer does, and what peers and relays share |
 | `cygnus-sntrup761` | sntrup761 and X25519 at once, a key exchange an application may put in its backend |
+| `cygnus-aws-lc` | A backend on AWS-LC an application may take whole: the key exchanges and suites cygnus recommends, and nothing else |
 | `cygnus-relay` | The relay daemon the network's owner runs: iroh's stock relay, with `cygnus-core`, egregora and merkv above it, nothing changed on the wire; it speaks of keys alone, its owner configures it, and one relay serves `cygnus-vpn` and any other application on the three blocks; it carries between two members only what its rules allow, and only their cipher |
 | `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregora |
 
@@ -135,7 +136,9 @@
 
 🥇 No TLS before 1.3, no RSA, and no cryptography of mine in your build. cygnus fixes the protocol — TLS 1.3 inside QUIC v1, Ed25519 as the one name a node has — and implements exactly one primitive: the identity's Ed25519, the same everywhere, down to a microcontroller. Every key exchange, every cipher, every hash of a key schedule and every random byte comes from a backend **you** write, choose and build, and hand to the endpoint. There's no default, and that's the point: an application that trusts AWS-LC builds AWS-LC; one that trusts other code builds that, and AWS-LC never touches its build. The one thing the protocol insists on, every backend gives: AES-128-GCM for QUIC's first packets, as RFC 9001 fixes. Whether two of your nodes may also agree it for a session is your backend's call, not mine.
 
-🧪 My tests run on AWS-LC — X25519MLKEM768 first, ML-KEM-768 and X25519 together, so a recording of today's traffic stays useless to tomorrow's quantum computer and the X25519 half still holds if the lattice half ever falls; then ChaCha20-Poly1305. That's what I'd pick, and it's what I check every adapter against: RFC 9001's own vectors, and rustls's own AWS-LC suites, packet by packet and record by record. It stays in the tests: a contract refuses AWS-LC and ring anywhere outside them.
+🧪 My tests run on AWS-LC — X25519MLKEM768 first, ML-KEM-768 and X25519 together, so a recording of today's traffic stays useless to tomorrow's quantum computer and the X25519 half still holds if the lattice half ever falls; then ChaCha20-Poly1305. That's what I'd pick, and it's what I check every adapter against: RFC 9001's own vectors, and rustls's own AWS-LC suites, packet by packet and record by record.
+
+🧱 Want exactly that, without writing it? `cygnus-aws-lc` is that backend, in a crate of its own: X25519MLKEM768 and X25519, ChaCha20-Poly1305, AES-256-GCM and AES-128-GCM, on AWS-LC — a FIPS 140-3 validated module whose ML-KEM is formally verified —, and nothing weaker. Take its profile by name, list your own from what it offers, or take its pieces into a backend of your own. It's still your choice and never a default: `cygnus-core` doesn't depend on it, and a contract keeps AWS-LC out of every other crate of mine.
 
 🦢 Want sntrup761, the lattice OpenSSH pairs with X25519? `cygnus-sntrup761` is a key exchange you can drop into your backend, under the number you choose. It's the one construction this repository writes, and `cygnus-core` never depends on it.
 

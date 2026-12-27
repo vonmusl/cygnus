@@ -373,10 +373,10 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [NTRU-PRIME] · [SNTRUP-SSH] · [RFC-7748] §6.1 · [RFC-8446] §4.2.8 (clause not verified)
   - **Code**: `crates/cygnus-sntrup761/src/lib.rs`
   - **Test**: `crates/cygnus-sntrup761/src/tests.rs`, `crates/cygnus-sntrup761/tests/handshake.rs`
-- **FR-043** `[pending]` — The system MUST offer a backend on AWS-LC in a crate of its own, `cygnus-aws-lc`, apart from `cygnus-core` — which never depends on it —, implementing every interface of the backend (FR-032, FR-033, FR-037, FR-040) with what the constitution recommends and nothing else: the key exchanges X25519MLKEM768 and X25519, the cipher suites ChaCha20-Poly1305 and AES-256-GCM, and the AES-128-GCM of QUIC's Initial packets, each suite with its confidentiality and integrity limits; AWS-LC's checks of a server's certificate under the Web PKI, and its generator; one profile — X25519MLKEM768 then X25519, ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM — that an application names to take it, or lists of its own drawn from those, in its order, refused, naming why, when one is empty, names one twice, or leaves out AES-128-GCM; writing no primitive and no construction of its own, and taking the hybrid X25519MLKEM768 from the TLS library's AWS-LC group.
-  - **Standard**: [LIT-AWS-LC] · [RFC-8446] §4.2.7 · [RFC-9001] §5.3, §6.6 · [RFC-8439] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+- **FR-043** `[implemented]` — The system MUST offer a backend on AWS-LC in a crate of its own, `cygnus-aws-lc`, apart from `cygnus-core` — which never depends on it —, implementing every interface of the backend (FR-032, FR-033, FR-037, FR-040) with what the constitution recommends and nothing else: the key exchanges X25519MLKEM768 and X25519, the cipher suites ChaCha20-Poly1305 and AES-256-GCM, and the AES-128-GCM of QUIC's Initial packets, each suite with its confidentiality and integrity limits; AWS-LC's checks of a server's certificate under the Web PKI, and its generator; one profile — X25519MLKEM768 then X25519, ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM — that an application names to take it, or lists of its own drawn from those, in its order, refused, naming why, when one is empty, names one twice, or leaves out AES-128-GCM; writing no primitive and no construction of its own, and taking the hybrid X25519MLKEM768 from the TLS library's AWS-LC group.
+  - **Standard**: [LIT-AWS-LC] · [RFC-8446] §4.2.7 · [RFC-9001] §5.3, §6.6, Appendix A · [RFC-5869] Appendix A · [RFC-8439] (clause not verified)
+  - **Code**: `crates/cygnus-aws-lc/src/lib.rs`
+  - **Test**: `crates/cygnus-aws-lc/src/tests.rs`, `crates/cygnus-aws-lc/tests/handshake.rs`
 
 ### Key Entities
 

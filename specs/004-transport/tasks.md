@@ -47,10 +47,10 @@ Labels: `A` the crate `cygnus-aws-lc` (004 FR-043). `[P]` runs beside the tasks 
 
 ## Phase 4: Documents and checks
 
-- [ ] T010 [P] `docs/backend.md` (the crate an application may take, and how to compose a backend
+- [x] T010 [P] `docs/backend.md` (the crate an application may take, and how to compose a backend
   from its pieces), `docs/organization.md` (the crate's folder and files), `README.md` (the crates
   table), `crates/cygnus-core/README.md` (where a backend comes from), `AGENTS.md` (the crate table)
-- [ ] T011 004 FR-043 `[implemented]`, with **Code** and **Test**; its row leaves
+- [x] T011 004 FR-043 `[implemented]`, with **Code** and **Test**; its row leaves
   `specs/deviations.md` in the same commit; `checklists/requirements.md`
 - [ ] T012 `mise run test`, `mise run clippy`, `mise run lint`, `mise run spec-status`; the lock's
   count checked against `cargo-deps.sh`'s ceiling; stale build output removed
