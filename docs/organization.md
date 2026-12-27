@@ -19,6 +19,8 @@
 | `crates/cygnus-core/README.md` | The library's page on crates.io: what it holds, its features, its status |
 | `crates/cygnus-core/LICENSE` | A link to `LICENSE`, so the published library carries its terms |
 | `crates/cygnus-core/tests/backend/mod.rs` | The tests' cryptographic backend, AWS-LC through aws-lc-rs: the one file the unit tests take in and the integration tests declare as a module, never a dependency of a crate built on the library |
+| `crates/cygnus-aws-lc/` | A backend an application may take whole: AWS-LC with what the constitution recommends and nothing else, its one profile, the application's own lists from those, and each piece for a backend of the application's own type; the library never depends on it |
+| `crates/cygnus-aws-lc/README.md` | The crate's page on crates.io: what it offers, how to take it |
 | `crates/cygnus-sntrup761/` | sntrup761 and X25519 at once, the hybrid key exchange an application may put in its backend: the one construction this repository writes, which the library never depends on |
 | `crates/cygnus-vpn/` | The VPN, an application on the library: for now the IPv6 names of a key — identifier, address, subnet, UUID —, `no_std` |
 | `scripts/chain.sh` | Makes keys, COSE links, chains, revocation lists and a relay's self-signed certificate with openssl in POSIX `sh`, and the tests' throwaway set: good chains and lists, one broken chain per rule, lists the policy must refuse, and the relays' certificates |

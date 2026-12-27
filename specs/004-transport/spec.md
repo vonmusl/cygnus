@@ -54,6 +54,8 @@ which only a relay does.
 | `RFC-8439` | ChaCha20-Poly1305 |
 | `NTRU-PRIME` | sntrup761 |
 | `SNTRUP-SSH` | The model of the sntrup761 + X25519 hybrid |
+| `LIT-AWS-LC` | The backend `cygnus-aws-lc` offers: AWS-LC's primitives and generator |
+| `RFC-5869` | HKDF, the key derivation of every key schedule a backend gives |
 | `RFC-7748` | X25519 |
 | `RFC-8032` | Ed25519 |
 | `RFC-6887` | Asking the local router for a port mapping |
@@ -193,9 +195,10 @@ timeout and see the connection end as silent.
 
 An application chooses its cryptographic backend, builds it, and plugs it into each endpoint: its key
 exchanges, its cipher suites with the hashes of their key schedules, the AES-128-GCM QUIC protects its
-Initial packets with, its verifier of servers' certificates and its generator. cygnus compiles none
-of it and offers none of its own — the identity's Ed25519 alone is cygnus's —; nothing but the application's cryptography is in the
-application's program, and nothing else is ever agreed with a peer.
+Initial packets with, its verifier of servers' certificates and its generator. `cygnus-core` compiles
+none of it and imposes none — the identity's Ed25519 alone is cygnus's —; the application writes its
+backend, or takes the one cygnus offers in a crate of its own, on AWS-LC; nothing but the cryptography
+it chose is in its program, and nothing else is ever agreed with a peer.
 
 **Why this priority**: whoever ships a program answers for every primitive in it: an application may
 be held to a closed list of primitives, may run where a given library cannot be built — a
@@ -219,6 +222,9 @@ see no connection open; offer it suites the backend does not list, and see none 
    backend gives being the floor two ends share (AD-05)
 4. **Given** two endpoints in one process with different backends, **When** each connects to a peer of
    its own backend, **Then** each agrees its own backend's key exchange and cipher
+5. **Given** two endpoints whose application takes `cygnus-aws-lc`'s profile, **When** they connect,
+   **Then** they agree X25519MLKEM768 and ChaCha20-Poly1305, and an application that names lists of its
+   own from what the crate offers is given exactly those, in its order
 
 ### Edge Cases
 
@@ -369,6 +375,10 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [NTRU-PRIME] · [SNTRUP-SSH] · [RFC-7748] §6.1 · [RFC-8446] §4.2.8 (clause not verified)
   - **Code**: `crates/cygnus-sntrup761/src/lib.rs`
   - **Test**: `crates/cygnus-sntrup761/src/tests.rs`, `crates/cygnus-sntrup761/tests/handshake.rs`
+- **FR-043** `[implemented]` — The system MUST offer a backend on AWS-LC in a crate of its own, `cygnus-aws-lc`, apart from `cygnus-core` — which never depends on it —, implementing every interface of the backend (FR-032, FR-033, FR-037, FR-040) with what the constitution recommends and nothing else: the key exchanges X25519MLKEM768 and X25519, the cipher suites ChaCha20-Poly1305 and AES-256-GCM, and the AES-128-GCM of QUIC's Initial packets, each suite with its confidentiality and integrity limits; AWS-LC's checks of a server's certificate under the Web PKI, and its generator; one profile — X25519MLKEM768 then X25519, ChaCha20-Poly1305 then AES-256-GCM then AES-128-GCM — that an application names to take it, or lists of its own drawn from those, in its order, refused, naming why, when one is empty, names one twice, or leaves out AES-128-GCM; writing no primitive and no construction of its own, and taking the hybrid X25519MLKEM768 from the TLS library's AWS-LC group.
+  - **Standard**: [LIT-AWS-LC] · [RFC-8446] §4.2.7 · [RFC-9001] §5.3, §6.6, Appendix A · [RFC-5869] Appendix A · [RFC-8439] (clause not verified)
+  - **Code**: `crates/cygnus-aws-lc/src/lib.rs`
+  - **Test**: `crates/cygnus-aws-lc/src/tests.rs`, `crates/cygnus-aws-lc/tests/handshake.rs`
 
 ### Key Entities
 
@@ -384,7 +394,7 @@ see no connection open; offer it suites the backend does not list, and see none 
 - **Cryptographic backend**: everything cryptographic an endpoint uses — its key exchanges, its cipher
   suites with the hashes of their key schedules, the Initial packets' AES-128-GCM, its verifier of
   servers' certificates and its generator —, which the application chooses, builds and plugs in;
-  cygnus ships none. The identity's Ed25519 is not the backend's: it is `cygnus-core`'s own.
+  `cygnus-core` ships none, and `cygnus-aws-lc` is one an application may take (FR-043). The identity's Ed25519 is not the backend's: it is `cygnus-core`'s own.
 - **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
   the use and the side, whether a peer is admitted, into which group, and whether it stays; the
   revocations and the access rules by default (`specs/003-membership`).

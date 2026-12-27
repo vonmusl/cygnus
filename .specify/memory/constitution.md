@@ -171,7 +171,7 @@ cygnus **implements no cryptography, and hardcodes none, but the identity's**. E
 primitive it uses — the key exchanges and cipher suites of the handshake, the hashes of their key
 schedules, the cipher of QUIC's Initial packets, the check of a server's certificate, the random bytes
 — comes from a **cryptographic backend** the application chooses, builds and plugs in from outside,
-through interfaces cygnus declares. cygnus ships no backend and no default: there is no endpoint
+through interfaces cygnus declares. `cygnus-core` ships no backend and no default: there is no endpoint
 without the backend its application gave it. What cygnus fixes is the protocol, and the one
 implementation every name rests on, the identity's:
 
@@ -191,6 +191,13 @@ implementation every name rests on, the identity's:
   hybrid ([NTRU-PRIME] · [SNTRUP-SSH]) lives in `cygnus-sntrup761`, a key exchange any backend may
   take through `cygnus-core`'s interface, or leave; `cygnus-core` never depends on it, and its
   unaudited parts are Accepted Deviations of the specification that offers it (Principle IV).
+- **A backend an application may take, in a crate of its own.** `cygnus-aws-lc` puts AWS-LC
+  ([LIT-AWS-LC]) behind `cygnus-core`'s interfaces, with what this principle recommends and nothing
+  else — X25519MLKEM768 and X25519, ChaCha20-Poly1305 and AES-256-GCM, and the AES-128-GCM of QUIC's
+  Initial packets —, and one profile in that order, which an application names to take it; or the
+  application lists its own from those. It writes no primitive and no construction of its own, and is
+  never a default: `cygnus-core` never depends on it, and an application that writes its own backend
+  never compiles it.
 - **The application's choice, kept as given.** An endpoint offers exactly the key exchanges and cipher
   suites its backend gives, in that order, and TLS 1.3 agrees the first both ends support, in the
   dialing end's order — a choice its signed transcript keeps anyone in between from lowering. An
@@ -451,8 +458,8 @@ be direct are the owner's own (T3); and a node that contacts nothing unwritten l
   chain validator and the decoder of a chain's encoding — is wrapped inside one module of
   `cygnus-core`, and no public signature exposes it: replacing it is a change inside `cygnus-core`
   alone. The backend's interfaces speak `cygnus-core`'s own types, never the TLS stack's
-  (Principle III); a crate of the workspace made to wrap a construction an application may put in its
-  backend names what it wraps, and nothing else.
+  (Principle III); a crate of the workspace made to wrap a construction or a backend an application may
+  put in its own names what it wraps, and nothing else.
 - **Every message on the wire is a value of a type declared in `cygnus-core`**, with its version; no
   message is assembled by hand.
 - **Configuration is a set of types `cygnus-core` declares** (Principle I).
@@ -803,4 +810,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.0.1 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 13.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26

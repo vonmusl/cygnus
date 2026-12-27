@@ -619,6 +619,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "cygnus-aws-lc"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "cygnus-core",
+ "rustls",
+ "tokio",
+ "zeroize",
+]
+
+[[package]]
 name = "cygnus-core"
 version = "0.2.0"
 dependencies = [

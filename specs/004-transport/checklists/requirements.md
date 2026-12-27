@@ -38,6 +38,7 @@ meant to shrink.
 - Ed25519 as the one proof, TLS 1.3 in QUIC version 1, AES-128-GCM for the Initial packets (FR-002): what cygnus fixes, the protocol — the rest is the backend's
 - The interfaces of the backend's key exchanges and cipher suites (FR-032, FR-033): the TLS group and suite numbers, the shares, the seal, the open and the header mask they name
 - sntrup761 and X25519, `cygnus-sntrup761` (FR-042): the construction the crate is, a key exchange any backend may take
+- AWS-LC, X25519MLKEM768, X25519, ChaCha20-Poly1305, AES-256-GCM, `cygnus-aws-lc` (FR-043): the backend the crate is, and the primitives the constitution recommends — the requirement is that it offers those and nothing else
 - The Web PKI and its signature schemes (FR-034): what the transport's servers prove themselves by
 - The cryptographic backend and what it gives — key exchanges, cipher suites, the hash, keyed hash and key derivation of their key schedules, AES-128-GCM for QUIC's Initial packets, a Web PKI verifier, a generator (FR-037, FR-038, FR-040, SC-004, SC-005): what the backend must give is the interface's contract, and that cygnus compiles none of it is the requirement itself
 - Application-layer protocol negotiation with the version in the name, session resumption, early data, server name (FR-005, FR-006): TLS security parameters

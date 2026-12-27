@@ -19,7 +19,7 @@
 
 ## 🔐 Your cryptography
 
-Bind an endpoint with a backend: a `&'static` value of your own type implementing `backend::Backend`. It gives the key exchanges and suites TLS 1.3 offers, in your order, `TLS_AES_128_GCM_SHA256` among the suites for QUIC's first packets, the signature checks a relay is held to under the Web PKI, and the generator. No AWS-LC, no ring, nothing of the kind is compiled unless your backend brings it; a backend that lacks a piece is refused when the endpoint is bound, saying what. [`cygnus-sntrup761`](https://github.com/vonmusl/cygnus/tree/master/crates/cygnus-sntrup761) gives sntrup761 + X25519 as a key exchange for it.
+Bind an endpoint with a backend: a `&'static` value of your own type implementing `backend::Backend`. It gives the key exchanges and suites TLS 1.3 offers, in your order, `TLS_AES_128_GCM_SHA256` among the suites for QUIC's first packets, the signature checks a relay is held to under the Web PKI, and the generator. No AWS-LC, no ring, nothing of the kind is compiled unless your backend brings it; a backend that lacks a piece is refused when the endpoint is bound, saying what. Or take one: [`cygnus-aws-lc`](https://github.com/vonmusl/cygnus/tree/master/crates/cygnus-aws-lc) is a backend on AWS-LC with the key exchanges and suites cygnus recommends — `AwsLc::recommended()` —, or the ones you list from those. [`cygnus-sntrup761`](https://github.com/vonmusl/cygnus/tree/master/crates/cygnus-sntrup761) gives sntrup761 + X25519 as a key exchange for a backend of yours.
 
 ## 🛰️ Nothing unwritten
 

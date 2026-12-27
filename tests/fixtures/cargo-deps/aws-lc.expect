@@ -1,0 +1,3 @@
+tests/fixtures/cargo-deps/aws-lc/Cargo.toml:11:test-only
+tests/fixtures/cargo-deps/aws-lc/Cargo.toml:14:test-only
+tests/fixtures/cargo-deps/aws-lc/Cargo.toml:15:defaults
