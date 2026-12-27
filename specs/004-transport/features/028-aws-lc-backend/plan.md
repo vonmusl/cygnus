@@ -1,6 +1,6 @@
 # Implementation Plan: A backend on AWS-LC
 
-**Branch**: `feature/028-aws-lc-backend` | **Specification**: [spec.md](spec.md)
+**Branch**: `feature/028-aws-lc-backend` | **Specification**: [spec.md](../../spec.md)
 
 **Input**: the one `[pending]` requirement this feature adds to `specs/004-transport` — FR-043,
 `cygnus-aws-lc` —, with User Story 7's scenario 5.
