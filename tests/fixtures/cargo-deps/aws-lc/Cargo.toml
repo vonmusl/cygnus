@@ -1,0 +1,18 @@
+# A manifest of the crate made to put AWS-LC behind cygnus-core's interfaces: AWS-LC is let in, each
+# way the crate takes it; ring and the tests' other crates are refused, a feature that turns one on,
+# and a TLS library taken with its defaults.
+[package]
+name = "aws-lc"
+version = "0.1.0"
+
+[dependencies]
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs"] }
+ring = "0.17"
+
+[target.'cfg(unix)'.dependencies]
+iroh = { version = "1", default-features = false, features = ["test-utils"] }
+rustls = "0.23"
+
+[dev-dependencies]
+ring = "0.17"

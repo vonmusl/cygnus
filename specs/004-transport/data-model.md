@@ -11,4 +11,4 @@
 | a key schedule | SHA-256's or SHA-384's digest, HMAC and HKDF | once for the process |
 | a Web PKI check | a TLS scheme if a handshake may use it, the key's and the signature's algorithm identifiers, AWS-LC's verifier | once for the process |
 | `AwsLc` | its key exchanges and its suites, in order | by `recommended` (once) or `new` |
-| `Error` | `Empty { what }`, `Twice { what, name }`, `NoInitialSuite` | — |
+| `cygnus_core::backend::Refused` | what `new` refuses: `NoKeyExchange`, `NoCipherSuite`, `Twice { what, number }`, `NoInitial` | — |

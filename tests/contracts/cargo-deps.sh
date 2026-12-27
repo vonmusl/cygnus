@@ -21,12 +21,15 @@
 # Nor does any cryptographic backend (constitution, Principle III; spec 004,
 # SC-004): AWS-LC and ring are the tests' alone, in no manifest's own
 # dependencies and turned on by no feature outside them, and a crate whose
-# default features would turn one on is taken without its defaults.
+# default features would turn one on is taken without its defaults — but in
+# cygnus-aws-lc's own, the crate made to put AWS-LC behind cygnus-core's
+# interfaces for an application that takes it (spec 004, FR-043), where ring
+# and the tests' other crates stay refused.
 #
 # Before it reads the repository it proves itself on tests/fixtures/cargo-deps/:
 # good/ passes, bad/ is refused on exactly the lines and rules bad.expect lists,
-# each offence as <manifest>:<line>:<rule>, and backend/ on exactly those
-# backend.expect lists.
+# each offence as <manifest>:<line>:<rule>, backend/ on exactly those
+# backend.expect lists, and aws-lc/ on exactly those aws-lc.expect lists.
 #
 #   sh tests/contracts/cargo-deps.sh
 #
@@ -52,6 +55,11 @@ hybrid_dependencies="cygnus-core sntrup761 curve25519-dalek zeroize"
 hybrid_build=""
 hybrid_dev="aws-lc-rs rustls tokio"
 
+# The closed lists of crates/cygnus-aws-lc/Cargo.toml.
+aws_lc_dependencies="cygnus-core aws-lc-rs rustls zeroize"
+aws_lc_build=""
+aws_lc_dev="tokio"
+
 # The closed lists of crates/cygnus-vpn/Cargo.toml.
 vpn_dependencies="cygnus-core thiserror"
 vpn_build=""
@@ -70,7 +78,9 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 442 since feature 026,
+# The locked packages: today's count is the ceiling, raised only on purpose. 443 since feature 028,
+# whose one more package is the workspace's own cygnus-aws-lc, built of what the tests already locked;
+# cygnus-core's own build keeps 233. 442 since feature 026,
 # whose one more package is the workspace's own cygnus-sntrup761; cygnus-core's own build goes from
 # 250 crates to 233, AWS-LC, sntrup761 and the crates that build AWS-LC's C sources leaving it — the
 # tests alone build a backend. 441 since refactor 025,
@@ -86,7 +96,7 @@ random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=442
+ceiling=443
 
 # What only the tests may use, refused in every manifest's own dependencies: iroh's relay server, the
 # simulated networks' lab and the tests' cryptographic backend, crates of their own, and the features
@@ -95,6 +105,10 @@ ceiling=442
 # its defaults.
 test_crates="iroh-relay patchbay aws-lc-rs aws-lc-sys ring"
 test_only="server test-utils aws_lc_rs aws-lc-rs ring tls-aws-lc-rs tls-ring tls-ring-ml-kem prefer-post-quantum"
+
+# The same for cygnus-aws-lc's own dependencies, AWS-LC and the features that turn it on let in.
+aws_lc_test_crates="iroh-relay patchbay ring"
+aws_lc_test_only="server test-utils ring tls-ring tls-ring-ml-kem"
 defaulted="iroh iroh-relay rustls"
 
 # The transport's floors: the releases reviewed.
@@ -227,6 +241,14 @@ else
 	check "the fixture backend/ is refused on the lines and rules backend.expect lists" "refused on: $found; expected: $expected"
 fi
 
+found="$(test_only_offences tests/fixtures/cargo-deps/aws-lc/Cargo.toml "$aws_lc_test_crates" "$aws_lc_test_only" | tr '\n' ' ')"
+expected="$(tr '\n' ' ' <"$fixtures/aws-lc.expect")"
+if [ "$found" = "$expected" ]; then
+	check "the fixture aws-lc/ is refused on the lines and rules aws-lc.expect lists" ok
+else
+	check "the fixture aws-lc/ is refused on the lines and rules aws-lc.expect lists" "refused on: $found; expected: $expected"
+fi
+
 # Then the repository.
 manifest="crates/cygnus-core/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
@@ -239,6 +261,10 @@ if [ -z "$found" ]; then check "every dependency of cygnus-vpn is on its closed 
 manifest="crates/cygnus-sntrup761/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$hybrid_dependencies" "$hybrid_build" "$hybrid_dev"; stale "$repo" "$manifest" "$hybrid_dependencies $hybrid_build $hybrid_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-sntrup761 is on its closed list, from crates.io or the workspace's own by path and version, pinned where it must be" ok; else check "every dependency of cygnus-sntrup761 is on its closed list, from crates.io or the workspace's own by path and version, pinned where it must be" "$found"; fi
+
+manifest="crates/cygnus-aws-lc/Cargo.toml"
+found="$( { offences "$repo" "$manifest" "$aws_lc_dependencies" "$aws_lc_build" "$aws_lc_dev"; stale "$repo" "$manifest" "$aws_lc_dependencies $aws_lc_build $aws_lc_dev"; test_only_offences "$manifest" "$aws_lc_test_crates" "$aws_lc_test_only"; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "every dependency of cygnus-aws-lc is on its closed list, from crates.io or the workspace's own by path and version, AWS-LC its one backend" ok; else check "every dependency of cygnus-aws-lc is on its closed list, from crates.io or the workspace's own by path and version, AWS-LC its one backend" "$found"; fi
 
 found="$(for manifest in crates/cygnus-core/Cargo.toml crates/cygnus-sntrup761/Cargo.toml crates/cygnus-vpn/Cargo.toml; do test_only_offences "$manifest" "$test_crates" "$test_only"; done | tr '\n' ' ')"
 if [ -z "$found" ]; then check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" ok; else check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" "$found"; fi

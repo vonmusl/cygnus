@@ -33,23 +33,14 @@ pub struct AwsLc { /* … */ }
 impl AwsLc {
     /// X25519MLKEM768, X25519; ChaCha20-Poly1305, AES-256-GCM, AES-128-GCM — one for the process.
     pub fn recommended() -> &'static AwsLc;
-    /// The application's lists, in its order; refused when one is empty, names a value twice, or the
-    /// suites leave out AES-128-GCM.
-    pub fn new(exchanges: &[Exchange], suites: &[Suite]) -> Result<AwsLc, Error>;
+    /// The application's lists, in its order; refused by `cygnus-core`'s own judgement of a backend
+    /// (`backend::check`) when one is empty, names a value twice, or the suites leave out AES-128-GCM.
+    pub fn new(exchanges: &[Exchange], suites: &[Suite]) -> Result<AwsLc, cygnus_core::backend::Refused>;
 }
 
 impl cygnus_core::random::Random for AwsLc { /* AWS-LC's generator */ }
 impl cygnus_core::backend::Backend for AwsLc { /* its lists, every Web PKI check */ }
 
-/// Why a list was refused.
-pub enum Error {
-    /// No key exchange, or no suite.
-    Empty { what: &'static str },
-    /// A value named twice.
-    Twice { what: &'static str, name: &'static str },
-    /// Suites without AES-128-GCM, which QUIC's Initial packets need.
-    NoInitialSuite,
-}
 ```
 
 The endpoint takes the backend as `&'static`: `recommended()` is one already; what `new` gives is kept

@@ -34,7 +34,9 @@ design, with why and what else was weighed.
 - **Decision** (maintainer): `AwsLc::recommended()` — one for the process — gives X25519MLKEM768 then
   X25519, and ChaCha20-Poly1305, AES-256-GCM, then AES-128-GCM; `AwsLc::new(exchanges, suites)` takes
   the application's lists of `Exchange` and `Suite`, in its order, and refuses, naming why, a list that
-  is empty, a value named twice, or suites without AES-128-GCM. Each piece is also public on its own —
+  is empty, a value named twice, or suites without AES-128-GCM — with `cygnus-core`'s own
+  `backend::Refused`, from `backend::check`, the judgement an endpoint makes of any backend: one rule,
+  written once. Each piece is also public on its own —
   `Exchange::get`, `Suite::get`, `web_pki()`, the generator `Generator` — so an application composes a
   backend of its own type from them and others (the sntrup761 hybrid, say).
 - **Why**: nothing is chosen unless the application names it; and the same pieces serve an application
@@ -77,9 +79,10 @@ design, with why and what else was weighed.
 
 - **Decision**: unit tests: the profile's order; each list refused as the requirement says, and
   `cygnus_core::backend::check` passing the profile and every accepted list; the key schedules against
-  RFC 5869's HKDF vectors and the suites against RFC 9001 Appendix A's client Initial — the keys, the
-  header mask, the packet sealed —, so that each suite's number, key, hash and header protection are the
-  right ones together. A handshake test (`tests/handshake.rs`): two endpoints on the profile connect,
+  RFC 5869's HKDF vectors (SHA-256) and OpenSSL 3's HKDF on the same inputs (SHA-384; RFC 5869 gives
+  none), and the suites against RFC 9001 Appendix A — the Initial secrets and keys, both masks, the
+  server's Initial sealed, the ChaCha20-Poly1305 short packet —, so that each suite's number, key, hash
+  and header protection are the right ones together. A handshake test (`tests/handshake.rs`): two endpoints on the profile connect,
   agreeing X25519MLKEM768 and ChaCha20-Poly1305 — told by counting wrappers around the crate's own
   pieces, in the test —; an endpoint on lists of its own (X25519 and AES-256-GCM) connects to one on the
   profile and agrees those (004 User Story 7, scenario 5).

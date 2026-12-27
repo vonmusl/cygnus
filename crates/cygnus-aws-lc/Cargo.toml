@@ -1,0 +1,33 @@
+# cygnus-aws-lc — a cryptographic backend for cygnus on AWS-LC (spec 004, FR-043): what the constitution
+# recommends and nothing else, behind cygnus-core's backend interfaces. cygnus-core never depends on it:
+# cygnus implements no cryptography of its own and imposes none (constitution, Principle III); an
+# application takes this crate, or writes its own backend.
+#
+# Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh (constitution,
+# Principle XI). Published on crates.io beside cygnus-core (the maintainer, 2026-12-26).
+[package]
+name = "cygnus-aws-lc"
+description = "A cryptographic backend for cygnus on AWS-LC: X25519MLKEM768 and X25519, ChaCha20-Poly1305 and AES-GCM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["aws-lc", "ml-kem", "quic", "tls", "cygnus"]
+categories = ["cryptography"]
+
+[dependencies]
+# The interfaces it implements: the workspace's own crate, with none of its optional features.
+cygnus-core = { path = "../cygnus-core", version = "0.2.0", default-features = false }
+# AWS-LC: the AEADs, QUIC's header protection, the digests, HMAC, HKDF and the generator.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
+# The key exchanges, X25519MLKEM768's combination among them, and the Web PKI's table of signature
+# checks: rustls's own over AWS-LC, without its defaults (no TLS 1.2).
+rustls = { version = "0.23.46", default-features = false, features = ["std", "aws_lc_rs"] }
+# The secrets a key exchange gives, wiped when dropped, as cygnus-core's interface hands them on.
+zeroize = "1.9"
+
+[dev-dependencies]
+# The handshakes of tests/handshake.rs.
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
