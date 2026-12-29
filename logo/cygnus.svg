@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+<!-- cygnus: the Swan (Cygnus, the Northern Cross) bridging Vega and Altair, the Summer Triangle.
+     Star positions: J2000 catalogue coordinates, projected stereographically and turned 53.1 degrees,
+     as a west-facing September evening sky shows them: Deneb, the tail, up; Albireo, the head, down. -->
+<title id="title">cygnus: the Swan bridging Vega and Altair</title>
+<defs>
+<radialGradient id="sky" cx="50%" cy="42%" r="70%"><stop offset="0" stop-color="#18234a"/><stop offset="1" stop-color="#060a18"/></radialGradient>
+<radialGradient id="glow"><stop offset="0" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="0.35" stop-color="#cfe0ff" stop-opacity="0.18"/><stop offset="1" stop-color="#cfe0ff" stop-opacity="0"/></radialGradient>
+<filter id="haze" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="16"/></filter>
+<clipPath id="frame"><rect width="512" height="512" rx="96"/></clipPath>
+</defs>
+<rect width="512" height="512" rx="96" fill="url(#sky)"/>
+<g id="milky-way" clip-path="url(#frame)" fill="none" stroke-linecap="round" filter="url(#haze)">
+<path d="M0.6 860.4 L24.6 799.9 L47.8 742.0 L70.3 686.2 L92.3 632.3 L113.8 580.0 L135.0 529.0 L155.9 479.0 L176.6 430.0 L197.2 381.6 L217.7 333.6 L238.3 286.0 L259.0 238.4 L279.9 190.7 L301.1 142.8 L322.7 94.4 L344.7 45.4 L367.2 -4.4 L390.5 -55.4 L414.5 -107.6 L439.4 -161.4 L465.4 -217.0 L492.7 -274.8" stroke="#9fb4e6" stroke-opacity="0.22" stroke-width="110"/>
+<path d="M0.6 860.4 L24.6 799.9 L47.8 742.0 L70.3 686.2 L92.3 632.3 L113.8 580.0 L135.0 529.0 L155.9 479.0 L176.6 430.0 L197.2 381.6 L217.7 333.6 L238.3 286.0 L259.0 238.4 L279.9 190.7 L301.1 142.8 L322.7 94.4 L344.7 45.4 L367.2 -4.4 L390.5 -55.4 L414.5 -107.6 L439.4 -161.4 L465.4 -217.0 L492.7 -274.8" stroke="#c9d6f5" stroke-opacity="0.16" stroke-width="44"/>
+<path d="M99.7 660.2 L116.7 617.6 L133.5 576.0 L150.1 535.2 L166.6 495.2 L183.0 455.7 L199.4 416.7 L215.7 378.1 L232.1 339.8 L248.5 301.7 L265.0 263.6 L281.6 225.6 L298.5 187.5 L315.5 149.2 L332.9 110.7" stroke="#060a18" stroke-opacity="0.35" stroke-width="16"/>
+</g>
+<g id="field" fill="#dfe8ff" fill-opacity="0.55">
+<circle cx="372.1" cy="363.7" r="1.9"/>
+<circle cx="353.6" cy="354.5" r="2.1"/>
+<circle cx="411.7" cy="340.6" r="1.4"/>
+<circle cx="427.6" cy="325.8" r="1.4"/>
+<circle cx="102.2" cy="412.4" r="2.4"/>
+<circle cx="51.3" cy="419.7" r="1.8"/>
+<circle cx="159.5" cy="331.5" r="1.9"/>
+<circle cx="167.8" cy="360.2" r="1.8"/>
+<circle cx="166.7" cy="122.2" r="2.1"/>
+<circle cx="465.2" cy="178.0" r="1.8"/>
+<circle cx="492.0" cy="182.3" r="1.7"/>
+<circle cx="445.6" cy="179.2" r="1.4"/>
+</g>
+<g id="summer-triangle" stroke="#f4a0a6" stroke-width="7" stroke-linecap="round">
+<line x1="345.3" y1="126.0" x2="424.4" y2="324.1"/>
+<line x1="412.0" y1="347.0" x2="97.9" y2="410.3"/>
+<line x1="91.9" y1="400.0" x2="327.8" y2="123.1"/>
+</g>
+<g id="swan" stroke="#8ac4f2" stroke-width="7" stroke-linecap="round">
+<line x1="331.6" y1="125.6" x2="317.6" y2="154.9"/>
+<line x1="308.0" y1="183.3" x2="297.9" y2="230.4"/>
+<line x1="291.8" y1="255.0" x2="273.7" y2="318.9"/>
+<line x1="243.6" y1="159.6" x2="296.2" y2="166.6"/>
+<line x1="325.2" y1="173.9" x2="380.4" y2="194.8"/>
+</g>
+<g id="glows">
+<circle cx="432.0" cy="343.0" r="42.2" fill="url(#glow)"/>
+<circle cx="80.0" cy="413.9" r="35.0" fill="url(#glow)"/>
+<circle cx="338.9" cy="110.1" r="30.9" fill="url(#glow)"/>
+</g>
+<g id="stars">
+<circle cx="432.0" cy="343.0" r="12.4" fill="#eef4ff"><title>Vega</title></circle>
+<circle cx="80.0" cy="413.9" r="10.3" fill="#f6f8ff"><title>Altair</title></circle>
+<circle cx="338.9" cy="110.1" r="9.1" fill="#f4f7ff"><title>Deneb</title></circle>
+<circle cx="311.1" cy="168.6" r="7.1" fill="#fff6df"><title>Sadr</title></circle>
+<circle cx="270.0" cy="332.2" r="5.8" fill="#ffe7b8"><title>Albireo</title></circle>
+<circle cx="229.1" cy="157.7" r="6.7" fill="#ffeccb"><title>Aljanah</title></circle>
+<circle cx="393.5" cy="199.7" r="6.0" fill="#f2f6ff"><title>Fawaris</title></circle>
+<circle cx="295.2" cy="242.8" r="4.7" fill="#ffeccb"><title>eta</title></circle>
+</g>
+</svg>

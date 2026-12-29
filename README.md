@@ -1,3 +1,7 @@
+<p align="center">
+  <img width="220" height="220" src="logo/cygnus.svg" alt="The cygnus logo: the Swan's cross, in sky blue, bridging Vega and Altair inside the Summer Triangle, in light red, on a night sky with the Milky Way">
+</p>
+
 # cygnus
 
 **Every computer you own, one address away — from anywhere, with nobody in the middle.**
@@ -97,6 +101,14 @@
 🪽 That is what cygnus is. Two of your machines stand on two banks — of the internet, of NATs and firewalls, of distance — and cygnus is the bridge between them: many nodes and paths, each lending its wings, making a crossing for the two it is meant for and for nobody else. The meeting on the bridge is theirs alone.
 
 🎶 The Swan has a Greek story too. Orpheus crossed into the underworld and came back with his song. His lyre — the one Hermes made from a tortoise shell, Hermes who walks between the worlds and who, in the old relief and in Rilke's poem, leads Eurydice — is the constellation Lyra, and Vega is its brightest star. Plato tells that Orpheus' soul chose to come back as a swan, and in the sky the Swan flies beside the lyre.
+
+🎨 The logo draws that crossing where the sky has it. The Swan's cross stands in the middle — Deneb, its tail, at the top; Albireo, its head, at the bottom; its wings spread across — inside the Summer Triangle. Deneb is one corner of the triangle; the other two are Vega and Altair, the two banks, and the Swan between them is what lets them meet. Every star is where it is in the sky: its catalogue position, turned as a west-facing September evening shows it. The Swan is drawn in sky blue (`#8ac4f2`) and the triangle in light red (`#f4a0a6`), always in two colours apart from the black-and-white form; the stars may be left out, the lines never.
+
+| File | What it is for |
+|---|---|
+| `logo/cygnus.svg` | The logo: the Swan and the triangle on a night sky, with the Milky Way running between Vega and Altair |
+| `logo/cygnus-transparent.svg` | The lines and the stars in their colours, on no background: for a dark page |
+| `logo/cygnus-black-and-white.svg` | Black lines and stars on white, with no shadow and no effect: for print and for a light page |
 
 🐾 cygnus was called lynx until December 2026. The plans of the features closed before then, under `specs/*/features/`, keep the old name, as they were written.
 
