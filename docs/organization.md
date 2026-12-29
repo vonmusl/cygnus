@@ -13,6 +13,7 @@
 | `README.md` | The introduction |
 | `AGENTS.md` | The day-to-day rules for people and coding agents, subordinate to the constitution |
 | `LICENSE` | The terms: the Mozilla Public License 2.0 |
+| `logo/` | The logo in its three forms — on its night sky, on no background, in black and white —: the Swan in sky blue bridging Vega and Altair, the Summer Triangle in light red, every star where the sky has it (`README.md`, "The name") |
 | `mise.toml` | The repository's tasks |
 | `Cargo.toml`, `Cargo.lock` | The workspace and every locked package |
 | `crates/cygnus-core/` | The library, which names a node by its key alone: identity, chains and the COSE envelope they share with revocation lists and members' records, the admission interface, the access rules and revocations that are its default policy, the lists, the orderings of the records a node signs, the members' records, their table and the store that keeps them, the interfaces of the application's cryptographic backend and the TLS made of it, the check of a relay's certificate by its key, a peer's use of relays — the ones it declares and the ones its network announces —, the transport, the configuration |
