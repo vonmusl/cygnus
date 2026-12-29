@@ -47,6 +47,7 @@ which only a relay does.
 | `RFC-9000` | QUIC: streams, connection IDs, idle timeout, stateless reset, address validation |
 | `RFC-9001` | TLS inside QUIC, and the Initial and Retry packets' protection |
 | `RFC-9221` | QUIC datagrams |
+| `RFC-9308` | How an application maps its data onto QUIC: in order on one stream, large and independent on a stream of its own, read as it comes; datagrams not flow-controlled |
 | `RFC-8446` | TLS 1.3: version, suite, groups, mutual authentication |
 | `RFC-7250` | Raw public keys in the TLS handshake |
 | `RFC-9325` | Secure configuration of TLS |
@@ -108,15 +109,21 @@ refusal's code, and the accepting application never told of it.
 
 ---
 
-### User Story 3 - Messages on streams, packets as datagrams (Priority: P1)
+### User Story 3 - Messages and bytes on streams, packets as datagrams (Priority: P1)
 
-The application opens tagged streams that carry whole messages, by priority, and sends datagrams that
-carry packets without retransmission.
+The application opens tagged streams, both ways or one way, by priority; on them it sends whole messages,
+and bytes of any length that the other end reads as they come, into room of its own. It sends datagrams
+several at once, which carry packets without retransmission, and none it gave is ever dropped unseen.
 
-**Why this priority**: streams carry control, datagrams carry the tunnel's packets.
+**Why this priority**: QUIC gives three ways to carry data, and an application uses each for what it
+fits: a stream for what must arrive in order, a stream of its own for what is large and independent,
+and a datagram for what fits one packet and may be lost — a tunnel's packets, a message repaired by a
+later one.
 
-**Independent Test**: send messages on two streams of different priority and datagrams at once; see
-whole messages arrive and datagrams arrive or be lost whole.
+**Independent Test**: send messages on two streams of different priority, a body larger than the
+message cap as bytes on a one-way stream, and datagrams several at once; see whole messages arrive, the
+body read as it comes with the receiver never holding more than it asked for, and datagrams arrive or
+be lost whole, none dropped at the sender without its knowing.
 
 **Acceptance Scenarios**:
 
@@ -125,6 +132,12 @@ whole messages arrive and datagrams arrive or be lost whole.
    the size and the cap
 3. **Given** a datagram over the path's current maximum, **When** it is sent, **Then** it is refused,
    naming the maximum
+4. **Given** a body many times the message cap, **When** one end writes it as bytes on a one-way
+   stream, **Then** the other end reads it as it comes, at most what it asks for at a time, and the
+   sender waits while the reader does not read
+5. **Given** datagrams waiting to be sent up to the bound the application gave, **When** the
+   application sends one more, **Then** it waits for room, or is refused when the application asked so,
+   and no datagram already given is dropped
 
 ---
 
@@ -274,15 +287,15 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-010** `[implemented]` — The system MUST let either end of a connection open bidirectional streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap at the number the application gives the streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
+- **FR-010** `[pending]` — The system MUST let either end of a connection open bidirectional streams and one-way streams, each beginning with a one-byte tag the opening end writes and the other end receives when accepting it; cap, each at the number the application gives, the bidirectional and the one-way streams the peer keeps open at once, besides the one admission uses; and, when more than one stream has something to send, send first the one with the higher priority the application gave it.
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/stream.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-011** `[implemented]` — The system MUST carry whole messages on a stream, each preceded by its length; send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap; and end the connection that receives a message larger than that cap.
-  - **Standard**: [NIST-800-53] SI-10 (clause not verified)
+- **FR-011** `[pending]` — The system MUST carry on a stream whole messages, each preceded by its length, and bytes as they come: send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap, and end the connection that receives one larger; and let the application write bytes of any length to a stream, and read from it — after the whole messages it took — the bytes that have come, at most as many as it asks for at a time, so that it reads a body of any length into room of its own while the peer's sending is paced by what it has read.
+  - **Standard**: [NIST-800-53] SI-10 · [RFC-9000] §2.2, §4 · [RFC-9308] §4.4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/stream.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-012** `[implemented]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; and bound what it holds of datagrams received and not yet taken.
+- **FR-012** `[pending]` — The system MUST let either end of a connection send and receive unreliable datagrams on it once it is admitted, each delivered whole or not at all, several at once in one call, sending the bytes the application hands over without copying them; refuse a datagram larger than the connection's current maximum, naming the maximum; tell the application that maximum as it changes; bound what it holds of datagrams given and not yet sent by the number of bytes the application gives, and, at that bound, make the sender wait for room or refuse the datagram, as the application asks, never dropping one it was given without the application's knowing; and bound what it holds of datagrams received and not yet taken.
   - **Standard**: [RFC-9221] §5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
@@ -398,8 +411,9 @@ see no connection open; offer it suites the backend does not list, and see none 
 - **Admission policy**: what decides, from a proven key, its checked chain, the network it asks for,
   the use and the side, whether a peer is admitted, into which group, and whether it stays; the
   revocations and the access rules by default (`specs/003-membership`).
-- **Stream**: a tagged, prioritized, bidirectional carrier of whole messages.
-- **Datagram**: an unreliable packet, delivered whole or not at all.
+- **Stream**: a tagged, prioritized carrier, both ways or one way, of whole messages and of bytes read as
+  they come.
+- **Datagram**: an unreliable packet, delivered whole or not at all, sent and received several at once.
 
 ## Success Criteria *(mandatory)*
 
@@ -415,6 +429,9 @@ see no connection open; offer it suites the backend does not list, and see none 
   implementation of a key exchange, a cipher, a hash of a key schedule or a random generator, and none
   of a signature scheme but the identity's Ed25519, beyond those the transport as released brings for
   its own values (AD-06), checked on every run of the contracts.
+- **SC-006**: On the reference board (Raspberry Pi 4), on loopback, a 64 MiB body written as bytes on a
+  one-way stream is read at 25 MiB/s or more by a reader that never holds more than 1 MiB of it at once,
+  and a thousand datagrams of 1 000 bytes sent in one call are all sent, none dropped at the sender.
 - **SC-005**: With the tests' backend, every key exchange it implements outside the lists an endpoint
   is given, offered alone by a peer, from either end, opens no connection, and every cipher suite
   outside them is never agreed — the two ends falling to the AES-128-GCM every backend gives
