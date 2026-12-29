@@ -17,12 +17,12 @@ what a tunnel needs of datagrams.
 
 ## Questionnaire of design decisions
 
-| # | Question | Recommendation | From |
+| # | Question | Answer | From |
 |---|---|---|---|
-| Q23 | What type carries a datagram or a chunk read from a stream? | **`cygnus-core`'s own `Packet`**, transparent over `bytes::Bytes`: no copy either way, no third-party type in the interface | [R4](research.md) |
-| Q24 | How does an application read bytes from a stream? | **Both** `read(&mut [u8])`, into its own room, and `read_chunk(max)`, without a copy | [R2](research.md) |
-| Q25 | How many one-way streams may the peer keep open at once, by default? | **32**, 0 to 255 (0: none), set per endpoint | [R3](research.md) |
-| Q26 | What does a send do when the datagrams waiting fill their buffer? | **The application says, per call**: wait, refuse, or replace the oldest and say so; the buffer 1 MiB by default | [R5](research.md) |
+| Q23 | What type carries a datagram or a chunk read from a stream? | **`cygnus-core`'s own `Packet`**, transparent over `bytes::Bytes`: no copy either way, no third-party type in the interface; a batch is a `Packets` the application keeps and reuses (maintainer, 2026-12-29) | [R4](research.md) |
+| Q24 | How does an application read bytes from a stream? | **Both** `read(&mut [u8])`, into its own room, and `read_chunk(max)`, without a copy (maintainer) | [R2](research.md) |
+| Q25 | How many one-way streams may the peer keep open at once, by default? | **32**, 0 to 255 (0: none), set per endpoint (maintainer) | [R3](research.md) |
+| Q26 | What does a send do when the datagrams waiting fill their buffer? | **The application says, per call**: wait, refuse, or replace the oldest and say so; the buffer 1 MiB by default, 64 KiB at least (maintainer) | [R5](research.md) |
 
 ## Technical Context
 
@@ -66,7 +66,7 @@ streams a message costs, the more the board carries.
 
 ## Constitution Check
 
-*Before Phase 0: passes. Again after the questionnaire's answers.*
+*Before Phase 0, and again after the questionnaire's answers: both pass.*
 
 | Principle or rule | Verdict |
 |---|---|
@@ -76,7 +76,7 @@ streams a message costs, the more the board carries.
 | XI Distrust of packages | pass — `bytes` is already compiled through iroh; it is taken directly for the copies it saves |
 | XIII Event-driven | pass — waiting for room is noq's notification, not polling |
 | XV Ready for a microcontroller | pass — the transport module stays the one place of `std` and tokio |
-| XVI Zero-cost | pass — the copies of today's datagram path go; no lock or allocation is added on the hot path |
+| XVI Zero-cost | pass — the copies of today's datagram path go; a batch reuses the application's `Packets`, so no lock, allocation or `unsafe` is added on the hot path |
 
 ## Project Structure
 
@@ -85,10 +85,11 @@ crates/cygnus-core/
 ├── Cargo.toml                 # bytes, with its reason
 └── src/
     ├── config/mod.rs          # Options::one_way, Options::datagrams_out
+    ├── config/toml.rs         # [endpoint.limits] one-way, datagrams-out
     └── transport/
         ├── mod.rs             # open_one_way, accept_one_way, send_datagrams, read_datagrams, Full, Sent
         ├── endpoint.rs        # max_concurrent_uni_streams, datagram_send_buffer_size
-        ├── packet.rs          # Packet (new)
+        ├── packet.rs          # Packet, Packets (new)
         ├── stream.rs          # Sender::write, write_chunks; Receiver::read, read_chunk
         └── tests.rs
 docs/transport.md              # streams, bytes, datagrams, and which to use for what

@@ -40,8 +40,9 @@ still be gathered whole in memory before the application sees it, and no cap fit
 
 **Decision**: the receiving half gains two reads beside `receive`: `read(&mut [u8])`, which fills the
 application's own buffer with what has come and says how much, and `read_chunk(max)`, which hands over
-what has come without a copy (R4). Both first give the bytes already read past the last whole message,
-then read the transport. The sending half gains `write(bytes)` — all of it, paced by the peer's window —
+what has come without a copy (R4). `receive` reads no byte past the message it gives: first the 4 bytes
+of its length, then that many — so bytes that follow a message on the stream are left to the reads. A
+receive given up halfway keeps what it read; a read after it gives those bytes first, in order. The sending half gains `write(bytes)` — all of it, paced by the peer's window —
 and `write_chunks(chunks)`, which hands the transport owned chunks without a copy.
 
 **Rationale**: noq 1.7's `RecvStream::read(&mut [u8]) -> Option<usize>` and `read_chunk(max) ->
@@ -49,9 +50,12 @@ Option<Bytes>` return what has come, in order, and are safe to give up waiting o
 leave the transport's buffer, so a reader that reads into room of its own paces the sender to the rate
 it reads (RFC 9000 §4). `SendStream::write_all` and `write_all_chunks(&mut [Bytes])` wait for credit.
 Today's `Receiver::receive` reads 64 KiB at a time into its own `Vec` and keeps the rest for the next
-message; the new reads take that rest first, so whole messages and bytes mix on one stream in the order
-the application wrote them — egregora writes a message's signed fields as one whole message, then the
-body as bytes.
+message, so it may hold bytes the application meant to read itself; reading the length, then exactly
+the message, with noq's `read` (safe to give up waiting on, unlike `read_exact`), lets whole messages
+and bytes mix on one stream in the order the application wrote them — egregora writes a message's
+signed fields as one whole message, then the body as bytes. The message's buffer grows as its bytes come,
+64 KiB at a time, so a peer that announces a long message and sends little makes the receiver hold
+little.
 
 **Alternatives considered**: a cap per stream instead of reads (the body is still gathered whole);
 an `AsyncRead` implementation (names `tokio`'s traits in the public interface, against Principle IX).
@@ -86,12 +90,18 @@ datagram is a slice of the packet's own buffer, handed over by reference count. 
 public interface `cygnus-core`'s own (Principle IX, FR-020): a later transport hands over its own buffer
 behind the same type.
 
+A batch is `Packets`, `cygnus-core`'s own container of packets over a `Vec<Bytes>`, which the
+application keeps and reuses: noq's batch calls take a slice of `Bytes`, and a slice of `Packet` could
+only become one through `unsafe` code, which `cygnus-core` has none of. A batch sent is drained from it,
+and a batch read fills it, so after its first use a batch costs no allocation.
+
 **Alternatives considered**: `Vec<u8>` both ways (no copy on sending, one on receiving); `bytes::Bytes`
-in the public interface (no copy, but a third-party type in every signature).
+in the public interface (no copy, but a third-party type in every signature); a slice of `Packet` cast
+to a slice of `Bytes` (no allocation, but the crate's first `unsafe` block).
 
 ## R5 — Datagrams several at once, and a full send buffer
 
-**Decision**: `send_datagrams(&[Packet], Full) -> Sent` and `read_datagrams(&mut Vec<Packet>, max)`.
+**Decision**: `send_datagrams(&mut Packets, Full) -> Sent` and `read_datagrams(&mut Packets, max)`.
 `Full` says what a send does when the buffer of datagrams waiting to be sent — `Options::datagrams_out`,
 1 MiB by default — cannot take a datagram: `Wait` waits for room, datagram by datagram, in order;
 `Refuse` sends those that fit and refuses the rest, saying how many went; `ReplaceOldest` makes room by
