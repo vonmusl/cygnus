@@ -35,6 +35,7 @@ meant to shrink.
 
 - iroh's protocol (Purpose and Scope, AD-03): the peer-to-peer transport other nodes speak — the wire that crosses the boundary
 - QUIC version 1, TLS 1.3, raw public keys, QUIC datagrams (FR-001, FR-002, FR-012): the wire protocols that cross the boundary
+- QUIC's streams both ways and one way, and their flow control (FR-010, FR-011): what the transport gives an application, as QUIC gives it
 - Ed25519 as the one proof, TLS 1.3 in QUIC version 1, AES-128-GCM for the Initial packets (FR-002): what cygnus fixes, the protocol — the rest is the backend's
 - The interfaces of the backend's key exchanges and cipher suites (FR-032, FR-033): the TLS group and suite numbers, the shares, the seal, the open and the header mask they name
 - sntrup761 and X25519, `cygnus-sntrup761` (FR-042): the construction the crate is, a key exchange any backend may take
