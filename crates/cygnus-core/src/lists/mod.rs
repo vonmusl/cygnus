@@ -97,7 +97,7 @@ pub struct Blacklist {
 }
 
 impl Blacklist {
-    /// The blacklist of `keys` and `links`.
+    /// The blacklist of `keys` and `links`; [`Blacklist::default`] is the one that blocks nothing.
     pub fn new(keys: impl IntoIterator<Item = PublicKey>, links: impl IntoIterator<Item = LinkId>) -> Blacklist {
         Blacklist { keys: keys.into_iter().collect(), links: links.into_iter().collect() }
     }

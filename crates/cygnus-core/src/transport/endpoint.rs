@@ -40,7 +40,7 @@ use tokio::time::timeout;
 
 use super::admit::{self, Admission};
 use super::relays::{self, Announcing, Relaying};
-use super::{At, Connection, Ended, Error, Event, Events, Places, Side, EVENTS};
+use super::{At, Connection, Error, Event, Events, Places, Side, EVENTS};
 use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
@@ -86,32 +86,29 @@ struct Reach {
 }
 
 impl<S: Store> Shared<S> {
-    /// Publishes that `connection`, one of the application's, opened, and spawns the watch that
-    /// publishes how it ends and the one that tells the policy every move of its path.
+    /// Publishes that `connection`, one of the application's, opened, and spawns its watch, which tells
+    /// the policy every move of its path and publishes how it ends.
     fn opened(self: &Arc<Self>, connection: &Connection) {
         let peer = connection.peer().clone();
-        connection.live.link.judged.publish(self.events.clone(), peer.public_key());
-        let _ = self.events.send(Event::Opened { peer: peer.clone(), remote: connection.remote() });
-        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events(), self.events.clone()));
-        let (shared, link) = (Arc::clone(self), Arc::clone(&connection.live.link));
-        tokio::spawn(async move {
-            let error = link.quic.closed().await;
-            let ended: Ended = link.ended(&error);
-            let _ = shared.events.send(Event::Ended { key: peer.public_key(), ended });
-        });
+        let key = peer.public_key();
+        let live = &connection.live;
+        live.link.judged.publish(self.events.clone(), key);
+        let _ = self.events.send(Event::Opened { peer, remote: connection.remote() });
+        tokio::spawn(super::watch(Arc::downgrade(live), Arc::clone(&live.link), live.link.quic.path_events(), self.events.clone(), move |link, error, published| {
+            let _ = published.send(Event::Ended { key, ended: link.ended(error) });
+        }));
     }
 
-    /// Tells the members' table that `connection`, one of the members' protocol, opened, and spawns the
-    /// watch that tells it when it ends and the one that tells the policy every move of its path.
+    /// Tells the members' table that `connection`, one of the members' protocol, opened, and spawns its
+    /// watch, which tells the policy every move of its path and the table when it ends.
     fn linked(self: &Arc<Self>, connection: &Connection) {
         let key = connection.peer().public_key();
-        tokio::spawn(super::follow(Arc::downgrade(&connection.live), connection.live.link.quic.path_events(), self.events.clone()));
+        let live = &connection.live;
         self.members.linked(key, true);
-        let (members, link) = (self.members.clone(), Arc::clone(&connection.live.link));
-        tokio::spawn(async move {
-            link.quic.closed().await;
+        let members = self.members.clone();
+        tokio::spawn(super::watch(Arc::downgrade(live), Arc::clone(&live.link), live.link.quic.path_events(), self.events.clone(), move |_, _, _| {
             members.linked(key, false);
-        });
+        }));
     }
 
     /// Where to dial `key` when the dial gives no locator (FR-025; spec 007, FR-010; spec 013, FR-002):
