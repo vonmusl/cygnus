@@ -184,10 +184,10 @@ and a peer of no group refused.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/revocation.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`
-- **FR-016** `[pending]` — The system MUST make, in `cygnus-chain` (`specs/002-chains`, FR-014), a revocation list: a signer's key pair and its chain signing, for a network's root key, an order and the keys and link identifiers it revokes — in the bytes of the table *The bytes of a revocation list*, in CBOR's deterministic encoding, its entries in the order given and a claim of no entry left out, so that a list of none — which ends what its signer revoked before — is made too. It MUST refuse, before it signs, a list `cygnus-core` would refuse — an entry twice, a key `cygnus-core` refuses, an entry on the signer's own path (FR-015), more than 1 024 entries or 40 KiB, a signer whose chain does not reach the network's root or whose leaf's link does not grant it the role `lists` —, each as a typed error that says what was refused; and give the list only once `cygnus-core` judges it as a list of that network it would take (FR-010).
+- **FR-016** `[implemented]` — The system MUST make, in `cygnus-chain` (`specs/002-chains`, FR-014), a revocation list: a signer's key pair and its chain signing, for a network's root key, an order and the keys and link identifiers it revokes — in the bytes of the table *The bytes of a revocation list*, in CBOR's deterministic encoding, its entries in the order given and a claim of no entry left out, so that a list of none — which ends what its signer revoked before — is made too. It MUST refuse, before it signs, a list `cygnus-core` would refuse — an entry twice, a key `cygnus-core` refuses, an entry on the signer's own path (FR-015), more than 1 024 entries or 40 KiB, a signer whose chain does not reach the network's root or whose leaf's link does not grant it the role `lists` —, each as a typed error that says what was refused; and give the list only once `cygnus-core` judges it as a list of that network it would take (FR-010).
   - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-chain/src/list.rs`, `crates/cygnus-chain/src/cbor.rs`
+  - **Test**: `crates/cygnus-chain/src/tests.rs`
 
 ### Directions
 

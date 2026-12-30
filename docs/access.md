@@ -62,7 +62,7 @@ peers = ["root:<the root>"]
 
 📮 **For the replication.** A replication that carries the network's lists between members asks `Access::judge_list` before it keeps or passes a list on — the checks of `take_list`, nothing kept —, and offers on what `Access::offered` gives: every list the policy takes from then on, from the replication or from the application, in the order taken, and every list held again when the subscriber fell behind (spec 007, FR-015, FR-019).
 
-🔐 A revocation list, made with `scripts/chain.sh` ([chain.md](chain.md)) and handed to `Access::take_list`:
+🔐 A revocation list, made with `scripts/chain.sh` or `cygnus-chain`'s `Signer::revoke` ([chain.md](chain.md)) and handed to `Access::take_list`:
 
 ```bash
 sh scripts/chain.sh issue   net/root net/lists --roles lists

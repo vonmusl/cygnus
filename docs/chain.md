@@ -31,7 +31,9 @@ The link the authority signed is bounded by the specification's tables alone. A 
 
 ## 🛠️ Making chains
 
-🔧 cygnus makes no key and signs no link (constitution, Principle V). `scripts/chain.sh` makes them with openssl — `openssl genpkey` for the keys, `openssl pkeyutl -sign -rawin` for the links — and writes the CBOR itself, in POSIX `sh`; any tool that signs the same bytes will do.
+🔧 `cygnus-core` makes no key and signs no link (constitution, Principle V): the code that validates a chain never makes one. Two makers do, each written apart from it and proven against the other, byte for byte; any tool that signs the same bytes will do.
+
+🐚 `scripts/chain.sh` makes them with openssl — `openssl genpkey` for the keys, `openssl pkeyutl -sign -rawin` for the links — and writes the CBOR itself, in POSIX `sh`:
 
 ```bash
 sh scripts/chain.sh root  net/root                                          # net/root.key.pem, .pub.pem, .pub
@@ -46,3 +48,18 @@ sh scripts/chain.sh revoke net/lists net/root.pub 1 1 net/revoked \
 ```
 
 📄 `<out>.pub` is the key as 64 hexadecimal digits — a rule's key, a blacklist's entry —, `<out>.link` the link's bytes in hexadecimal, `<out>.chain` the armour a node presents: its link, then its issuer's chain, and `<out>.revocations` a revocation list's bytes in hexadecimal, signed by the list key with its chain inside ([access.md](access.md)). The script checks no rule: it will write a chain or a list cygnus refuses, which is how the test set gets one broken chain per rule and the lists the policy must refuse.
+
+🦀 `cygnus-chain` makes them in the application's own program, a crate apart that `cygnus-core` never depends on: a `KeyPair` from 32 bytes of the application's backend, read and written as the PKCS #8 openssl writes; a `Signer` — a key pair with the chain it presents, empty for an authority — that issues links and signs revocation lists. It refuses before it signs whatever `cygnus-core` would refuse, each refusal a typed error, and gives a chain only once `cygnus-core` validates it, a list only once a policy of its network would take it (specs 002 FR-014, FR-015; 003 FR-016).
+
+```rust
+let root = Signer::new(KeyPair::generate(backend)?, Chain::empty())?;
+let issuing = Issuing { depth: 1, roles: vec![Role::Member], groups: vec!["staff".into()] };
+let key = KeyPair::generate(backend)?;
+let chain = root.issue(backend, key.public_key(), &Statement { roles: vec![Role::Issuer], issuing: Some(issuing), ..Statement::default() })?;
+let staff = Signer::new(key, chain)?;                             // an issuer for the staff
+let laptop = KeyPair::generate(backend)?;
+let chain = staff.issue(backend, laptop.public_key(), &Statement { groups: vec!["staff".into()], ..Statement::member() })?;
+let (armour, pem) = (chain.to_text(), laptop.to_pkcs8_pem());   // a member: what chain.sh writes
+```
+
+🔁 Its tests make every link, list and key of `chain.sh`'s test set again: the same bytes for the same keys, identifiers and claims, the same text for every key, and a refusal for exactly the chains `cygnus-core` refuses.
