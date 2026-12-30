@@ -104,9 +104,10 @@ member of its network from its key, in the records the members sign and share. I
 - **Configuration is typed.** cygnus defines its configuration as structures and receives them filled
   in. It offers a parser from TOML into those structures, as the suggested format for configuration
   kept in files; an application is free to build the structures any other way.
-- **cygnus generates no key pair and signs no link for an identity.** It validates a presented chain
-  of keys against an authority, under the format it predefines. Roots, anchors, leaves, their keys and
-  the links that sign them are made **externally** (Principle V).
+- **`cygnus-core` generates no key pair and signs no link for an identity.** It validates a presented
+  chain of keys against an authority, under the format it predefines. Roots, anchors, leaves, their
+  keys and the links that sign them are made **outside it**, with any tool — `cygnus-chain`, a crate of
+  this repository an application may take, among them (Principle V).
 - **Members tell each other where they are, and carry no traffic.** What members share — the records
   each signs about itself and the network's revocation lists — travels among them by a replication the
   application plugs in, over connections admission accepted, and nothing else travels with it.
@@ -198,6 +199,10 @@ implementation every name rests on, the identity's:
   application lists its own from those. It writes no primitive and no construction of its own, and is
   never a default: `cygnus-core` never depends on it, and an application that writes its own backend
   never compiles it.
+- **The maker of chains, in a crate of its own.** `cygnus-chain` signs links and revocation lists with
+  the identity's implementation, ed25519-dalek, and takes every random byte it needs — a new key's
+  seed, a link's identifier — from the application's backend; it compiles no other primitive
+  (Principle V).
 - **The application's choice, kept as given.** An endpoint offers exactly the key exchanges and cipher
   suites its backend gives, in that order, and TLS 1.3 agrees the first both ends support, in the
   dialing end's order — a choice its signed transcript keeps anyone in between from lowering. An
@@ -279,16 +284,20 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
 
 ### V. Independent Authorities, Bounded Delegation
 
-- **Chains are made externally.** A network's root, the anchors and leaves beneath it, their keys
-  and the links that sign each key with its parent's are made **externally**, by whatever tool the
-  operator chooses — so that their origin does not depend on cygnus's code being right — and kept by
-  the operator. A chain is a sequence of links, each a statement the key above signs about the key
-  below it — the key, the roles and groups it holds, and what it may grant in turn —, in the one
-  format cygnus predefines from public standards (spec 002); every key and every
-  signature in it is Ed25519, as the transport's identities are. cygnus never generates a root, an
-  anchor, a leaf or the key of an identity, and never signs a link; it only validates a chain under its
-  predefined format. This repository's own tooling and tests make them with openssl; an implementor is
-  free to use any tool that signs the same bytes.
+- **Chains are made outside the code that validates them.** A network's root, the anchors and leaves
+  beneath it, their keys and the links that sign each key with its parent's are made by whatever tool
+  the operator chooses — never by `cygnus-core`, so that their origin does not depend on the validator
+  being right — and kept by the operator. A chain is a sequence of links, each a statement the key
+  above signs about the key below it — the key, the roles and groups it holds, and what it may grant in
+  turn —, in the one format cygnus predefines from public standards (spec 002); every key and every
+  signature in it is Ed25519, as the transport's identities are. `cygnus-core` never generates a root,
+  an anchor, a leaf or the key of an identity, and never signs a link; it only validates a chain under
+  its predefined format. Since the format is cygnus's own, this repository also offers its makers, each
+  proven against the other: `scripts/chain.sh`, on openssl, for operators and the tests; and
+  `cygnus-chain`, a crate an application may take, which shares no code with `cygnus-core`'s validator,
+  refuses to make a link or a list `cygnus-core` would refuse, and makes, for the same key, identifier
+  and claims, the bytes the script makes. `cygnus-core` never depends on it. An implementor is free to
+  use any tool that signs the same bytes.
 - **The root's key never enters cygnus.** cygnus holds only the root's public key, the point every chain
   it validates ends at. A chain is validated against the authorities it is given and no other: no
   trust store of the operating system is ever consulted.
@@ -311,7 +320,8 @@ else has reviewed is named, with its safeguard and its way out, rather than pass
 - **What cygnus cannot protect is said.** A key the application hands cygnus is exactly as safe as the
   application keeps it; cygnus states this, and never pretends to protect what it does not hold.
 
-**Why:** a root made outside cygnus is not weakened by a bug in cygnus. A key kept to one purpose, where
+**Why:** a root made outside the validator is not weakened by a bug in it, and a chain checked by
+code that did not make it has a fault of the maker caught, not repeated. A key kept to one purpose, where
 the owner can, limits the damage of a leak to that purpose; a type for every format keeps a key of
 several roles from having one role's signature taken for another's. A chain that states its own
 limits — who may issue, and how deep — keeps a member from issuing beyond them by construction, not by
@@ -810,4 +820,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.1.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-26
+**Version**: 13.2.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-30
