@@ -1,6 +1,6 @@
 # Implementation Plan: Lighter connections
 
-**Branch**: `feature/031-lighter-connections` | **Specification**: [spec.md](spec.md)
+**Branch**: `feature/031-lighter-connections` | **Specification**: [spec.md](../../spec.md)
 
 **Input**: the `[pending]` requirement this feature adds to `specs/004-transport` — FR-044,
 `cygnus-core` —, with User Story 6's scenario 3, SC-007, and the accepted deviations AD-08 and AD-09.

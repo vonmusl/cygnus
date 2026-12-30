@@ -43,10 +43,10 @@ Labels: `M` a connection's memory (004 FR-044). `[P]` runs beside the tasks arou
   released (AD-09), how memory is measured; `crates/cygnus-core/src/lists/mod.rs`: `Blacklist::new`
   says `Blacklist::default()` makes an empty one
 - [x] T011 004 FR-044 `[implemented]` with **Code** and **Test**; its row leaves `specs/deviations.md`
-- [ ] T012 The test binaries built first with two jobs; `mise run test`, `mise run clippy`,
+- [x] T012 The test binaries built first with two jobs; `mise run test`, `mise run clippy`,
   `mise run lint`, `mise run spec-status`; the lock unchanged; stale build output removed
-- [ ] T013 `/speckit-converge`
-- [ ] T014 Move `plan.md`, `research.md` and `tasks.md` to `features/031-lighter-connections/`
+- [x] T013 `/speckit-converge`
+- [x] T014 Move `plan.md`, `research.md` and `tasks.md` to `features/031-lighter-connections/`
 
 ## Order
 
