@@ -8,7 +8,7 @@
 [package]
 name = "cygnus-core"
 description = "Peer-to-peer connections between Ed25519 keys on iroh, on the application's own cryptography: chains of keys, allow-only access rules, revocation lists, signed member records and relays"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
