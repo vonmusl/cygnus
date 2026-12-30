@@ -24,6 +24,7 @@
 mod armour;
 
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
@@ -809,11 +810,13 @@ fn judged(place: usize, link: &Link, above: &Link) -> Result<(), Error> {
 }
 
 /// The links a node presents, leaf first, each one's issuer the next one's subject; empty for a node
-/// whose own key is an authority.
+/// whose own key is an authority. A chain never changes once read: its clones share its links, so the
+/// many places that keep a peer's chain — its connection, the policy's watch, an event — hold it once
+/// (spec 004, FR-044).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Chain {
     /// The links.
-    links: Vec<Link>,
+    links: Arc<[Link]>,
 }
 
 impl Chain {
@@ -821,7 +824,7 @@ impl Chain {
     /// bytes than a chain may be — before any signature is checked (FR-004).
     pub fn new(links: Vec<Link>) -> Result<Chain, Error> {
         chained(&links)?;
-        Ok(Chain { links })
+        Ok(Chain { links: links.into() })
     }
 
     /// The chain of no link: a node whose own key is an authority.
@@ -850,7 +853,7 @@ impl Chain {
             return Err(encoding(cbor::Fault::Trailing));
         }
         chained(&links)?;
-        Ok(Chain { links })
+        Ok(Chain { links: links.into() })
     }
 
     /// The chain of its text armour, which holds at least one link: an authority presents no text.

@@ -3,8 +3,9 @@
 //! Either end of a connection opens streams, both ways or one way; the end that opens one writes its
 //! tag first (the connection does that, `super::Connection::open`, `super::Connection::open_one_way`).
 //! On a stream, a message goes as its length in 4 bytes, in network order, then the message:
-//! [`Sender::send`] writes every message it is given in one write, after checking each against the
-//! ceiling — a longer one is refused and nothing goes. [`Receiver::receive`] reads the length, then
+//! [`Sender::send`] writes every message it is given, after checking each against the ceiling — a
+//! longer one is refused and nothing goes —, gathering lengths and short messages so that they share
+//! their packets, and copying no message whole. [`Receiver::receive`] reads the length, then
 //! exactly that many bytes, and gives the message only when it has come whole, and the end of the
 //! stream when the peer finished it; a length beyond the ceiling ends the whole connection at once, and
 //! nothing of that message reaches the application.
@@ -29,7 +30,11 @@ use super::packet::{Packet, Packets};
 use super::{Error, Link, Op, DONE, TOO_LONG};
 
 /// The length of a message's frame header: its length in 4 bytes.
-const HEADER: usize = 4;
+pub(super) const HEADER: usize = 4;
+
+/// The most a send gathers before it writes — lengths, and the messages short enough to go with them:
+/// under the 1 200 bytes every QUIC path carries (RFC 9000 §14), so a gather fills about one packet.
+pub(super) const GATHER: usize = 1024;
 
 /// The most a receive reads from the stream at once: a message's buffer grows by this much at most,
 /// as its bytes come.
@@ -59,24 +64,33 @@ impl Sender {
         let _ = self.send.set_priority(priority);
     }
 
-    /// Sends `messages`, all in one write, each after its length. A message longer than the ceiling
-    /// is refused, and then nothing goes.
+    /// Sends `messages`, each after its length. A message longer than the ceiling is refused, and then
+    /// nothing goes. Nothing is copied whole (FR-044): lengths and the messages that fit go gathered,
+    /// 1 KiB at most a write, so no length goes alone and small messages share their
+    /// packets; a message that does not fit goes with its length and its first bytes, the rest written
+    /// from the application's own bytes.
     pub async fn send(&mut self, messages: &[&[u8]]) -> Result<(), Error> {
-        let mut total = 0usize;
+        if let Some(message) = messages.iter().find(|message| message.len() > self.limit) {
+            return Err(Error::TooLong { at: self.link.at, len: message.len(), limit: self.limit });
+        }
+        let mut gathered = Vec::new();
         for message in messages {
-            if message.len() > self.limit {
-                return Err(Error::TooLong { at: self.link.at, len: message.len(), limit: self.limit });
+            if gathered.len() + HEADER > GATHER {
+                self.write(&std::mem::take(&mut gathered)).await?;
             }
-            total += HEADER + message.len();
-        }
-        let mut frames = Vec::with_capacity(total);
-        for message in messages {
-            // The ceiling is a u32 at most (`super::Options::usable`), so the length always fits.
+            if gathered.capacity() == 0 {
+                gathered.reserve_exact(GATHER);
+            }
             let len = u32::try_from(message.len()).unwrap_or(u32::MAX);
-            frames.extend_from_slice(&len.to_be_bytes());
-            frames.extend_from_slice(message);
+            gathered.extend_from_slice(&len.to_be_bytes());
+            let (head, rest) = message.split_at(message.len().min(GATHER - gathered.len()));
+            gathered.extend_from_slice(head);
+            if !rest.is_empty() {
+                self.write(&std::mem::take(&mut gathered)).await?;
+                self.write(rest).await?;
+            }
         }
-        self.send.write_all(&frames).await.map_err(|error| failed(&self.link, Op::Send, error))
+        if gathered.is_empty() { Ok(()) } else { self.write(&gathered).await }
     }
 
     /// Writes `bytes`, all of them, with no length before them: waits while the peer's window is
@@ -278,7 +292,7 @@ impl Stream {
         self.sender.priority(priority);
     }
 
-    /// Sends `messages`, all in one write ([`Sender::send`]).
+    /// Sends `messages`, each after its length ([`Sender::send`]).
     pub async fn send(&mut self, messages: &[&[u8]]) -> Result<(), Error> {
         self.sender.send(messages).await
     }

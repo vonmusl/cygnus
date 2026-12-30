@@ -554,7 +554,7 @@ fn selected(quic: &Quic) -> Option<SocketAddr> {
 /// `events`, and publishes the path to `published` at the start and at every change (spec 013, FR-013),
 /// until the connection ends — which ends the events — or its handles are all gone. A change of the
 /// selected path is a move; so are missed events, after which the path is read anew.
-async fn follow(live: Weak<Live>, mut events: PathEventStream, published: broadcast::Sender<Event>) {
+async fn follow(live: Weak<Live>, mut events: PathEventStream, published: &broadcast::Sender<Event>) {
     let route = |live: &Live| route_of(&live.link.quic, &live.relaying);
     let mut last = {
         let Some(live) = live.upgrade() else {
@@ -582,6 +582,17 @@ async fn follow(live: Weak<Live>, mut events: PathEventStream, published: broadc
             last = now;
         }
     }
+}
+
+/// Watches a connection of `link`, in one task (FR-044): follows its path from the transport's `events`
+/// ([`follow`]) while its handles, `live`, last, and waits for its close all along; then gives `ended`
+/// the link, the error it closed with and `published`.
+async fn watch(live: Weak<Live>, link: Arc<Link>, events: PathEventStream, published: broadcast::Sender<Event>, ended: impl FnOnce(&Link, &ConnectionError, &broadcast::Sender<Event>)) {
+    let error = tokio::select! {
+        error = link.quic.closed() => error,
+        () = follow(live, events, &published) => link.quic.closed().await,
+    };
+    ended(&link, &error, &published);
 }
 
 impl Connection {

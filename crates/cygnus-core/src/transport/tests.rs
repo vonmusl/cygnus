@@ -190,6 +190,55 @@ async fn messages_go_whole_on_tagged_streams() {
     assert_eq!(accepted.receive().await.unwrap(), None);
 }
 
+/// FR-011, FR-044: a send's messages come whole and in order at every size — none, empty, many short
+/// ones in one call, one filling a gather to its byte, one a byte over, a length with no room left for
+/// it, one far over a gather — and the bytes written after them follow.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_send_frames_messages_of_every_size() {
+    use super::stream::{GATHER, HEADER};
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let sized = |len: usize| -> Vec<u8> { (0..len).map(|n| (n % 251) as u8).collect() };
+    let calls: Vec<Vec<Vec<u8>>> = vec![
+        Vec::new(),
+        vec![Vec::new()],
+        (0..300).map(|n| sized(n % 7)).collect(),
+        vec![sized(GATHER - HEADER)],
+        vec![sized(1), sized(GATHER - 2 * HEADER - 1)],
+        vec![sized(GATHER - HEADER + 1)],
+        vec![sized(GATHER - HEADER - 2), sized(10)],
+        vec![sized(GATHER - 2 * HEADER), sized(10)],
+        vec![sized(3), sized(1024 * 1024), sized(5)],
+    ];
+    let writing = async {
+        let mut stream = to_b.open(5).await?;
+        for call in &calls {
+            let messages: Vec<&[u8]> = call.iter().map(Vec::as_slice).collect();
+            stream.send(&messages).await?;
+        }
+        stream.write(b"after").await?;
+        stream.finish()?;
+        Ok::<_, Error>(stream)
+    };
+    let reading = async {
+        let (_, mut stream) = from_a.accept().await?;
+        let mut got = Vec::new();
+        for _ in 0..calls.iter().map(Vec::len).sum::<usize>() {
+            got.push(stream.receive().await?.expect("a message"));
+        }
+        let (mut rest, mut room) = (Vec::new(), [0u8; 64]);
+        while let Some(count) = stream.read(&mut room).await? {
+            rest.extend_from_slice(&room[..count]);
+        }
+        Ok::<_, Error>((got, rest))
+    };
+    let (written, read) = tokio::join!(writing, reading);
+    let _held = written.unwrap();
+    let (got, rest) = read.unwrap();
+    assert!(got == calls.concat(), "{} messages came, of {}", got.len(), calls.concat().len());
+    assert_eq!(rest, b"after");
+}
+
 /// FR-010: a one-way stream carries its tag and its bytes; with a cap of one, a second waits until the
 /// first is read to its end.
 #[tokio::test(flavor = "multi_thread")]
