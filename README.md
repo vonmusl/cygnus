@@ -139,6 +139,7 @@
 | `cygnus-core` | The library: a node's key, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records in a table the application may plug in, and a peer's use of relays — what a peer does, and what peers and relays share |
 | `cygnus-sntrup761` | sntrup761 and X25519 at once, a key exchange an application may put in its backend |
 | `cygnus-aws-lc` | A backend on AWS-LC an application may take whole: the key exchanges and suites cygnus recommends, and nothing else |
+| `cygnus-chain` | The maker of chains: key pairs from the application's backend, links and revocation lists, each checked by `cygnus-core` before it is given, byte for byte what `scripts/chain.sh` makes |
 | `cygnus-relay` | The relay daemon the network's owner runs: iroh's stock relay, with `cygnus-core`, egregora and merkv above it, nothing changed on the wire; it speaks of keys alone, its owner configures it, and one relay serves `cygnus-vpn` and any other application on the three blocks; it carries between two members only what its rules allow, and only their cipher |
 | `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregora |
 

@@ -13,16 +13,20 @@ and every signature Ed25519. A link names both ends of what it signs, under a ty
 cannot be forged, moved under another key, or made by accident by a signature meant for anything
 else; and a chain bounds delegation by itself: only a key granted the issuer role signs a link below
 it, and nothing a key grants exceeds what it holds. This domain says the bytes of a link and of a
-chain, the bytes a link's signature covers, and how a chain is validated against an authority. cygnus
-validates; it never makes a key or signs a link.
+chain, the bytes a link's signature covers, how a chain is validated against an authority, and how a
+key, a link and a chain are made. `cygnus-core` validates, and never makes a key or signs a link;
+`cygnus-chain`, a crate of its own that `cygnus-core` never depends on, makes them.
 
 **In scope**: reading a key, a link and a chain, in bytes and in text; validating a chain against a
 given authority, within a depth when one is given; the issuer role, the depth an issuer grants, and
 the attenuation of what each link grants; the path, the link identifiers,
-the roles and the groups a validated chain gives.
+the roles and the groups a validated chain gives; in `cygnus-chain`, making an Ed25519 key pair from
+the backend's random bytes, reading and writing it as PKCS #8, and making a link and the chain it
+completes.
 
-**Out of scope**: making roots, anchors, leaves, their keys and their links — done externally, with any
-tool (constitution, Principle V); which authorities, roles and groups a node trusts, and which keys and
+**Out of scope**: making roots, anchors, leaves, their keys and their links in `cygnus-core` — they are
+made outside it, with `cygnus-chain`, `scripts/chain.sh` or any tool (constitution, Principle V);
+keeping a private key, which is the application's (constitution, Principle I); which authorities, roles and groups a node trusts, and which keys and
 links are revoked (`specs/003-membership`); proving that the peer holds the leaf's key, which the
 handshake does (`specs/004-transport`).
 
@@ -39,7 +43,9 @@ handshake does (`specs/004-transport`).
 | `RFC-8949` | CBOR, and the deterministic encoding a link is read in |
 | `RFC-9596` | The type in a link's protected header |
 | `RFC-4648` | The base64 of a chain's text armour |
-| `RFC-7468` | The lines of a chain's text armour |
+| `RFC-7468` | The lines of a chain's text armour, and the PEM text of a private key |
+| `RFC-5958` | The PKCS #8 structure of a private key, as openssl writes it |
+| `RFC-8410` | The algorithm identifier and the private key's form of an Ed25519 key in PKCS #8 |
 | `RFC-5280` | The path validation of X.509, whose recorded failures each rule of cygnus's validation answers |
 | `NIST-800-53` | Bounds on what a chain can make a node do, error handling |
 
@@ -109,6 +115,36 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
 
 ---
 
+### User Story 4 - An application makes its network's chains (Priority: P2)
+
+An application that runs its network's authority takes `cygnus-chain`: it makes the root's key pair
+from its backend's random bytes, has the root issue an anchor and the anchor issue members, and hands
+each member its chain as text. Every chain it is given, `cygnus-core` validates; a link the issuer may
+not sign is refused before it is signed; and for the same keys, identifier and claims, the bytes are
+those `scripts/chain.sh` makes with openssl.
+
+**Why this priority**: the format is cygnus's own, so an application should not have to write it, nor
+run a script to make its members' chains.
+
+**Independent Test**: make a root, an anchor and a member with `cygnus-chain` and validate the member's
+chain in `cygnus-core`; re-make every link of the repository's test set from its issuer's key, its
+identifier and its claims, and compare the bytes.
+
+**Acceptance Scenarios**:
+
+1. **Given** a root's key pair made from the backend's random bytes, **When** it issues an anchor of
+   the role `issuer` and the anchor a member of the group `staff`, **Then** the member's chain validates
+   against the root, giving its key, the two identifiers and the group `staff`
+2. **Given** a link `scripts/chain.sh` made, **When** `cygnus-chain` makes a link from its issuer's key,
+   its identifier, subject and claims, **Then** the bytes are the same
+3. **Given** an anchor granted the group `staff` alone, **When** it is asked to issue a key into the
+   group `admins`, **Then** nothing is signed and the refusal names the rule
+4. **Given** a key pair `cygnus-chain` made, **When** it is written as PKCS #8 in PEM, **Then**
+   `cygnus-core` and openssl read the same key; and a key openssl wrote reads and writes back the same
+   text
+
+---
+
 ### Edge Cases
 
 - A chain of more than four links is refused before any signature is checked.
@@ -121,6 +157,9 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
 - A key of small order, or a signature that is not canonical, does not verify.
 - The same link encoded otherwise than in CBOR's deterministic encoding is refused, so a link has one
   form only.
+- `cygnus-chain` writes a link's roles in one order whatever order it is given them, so it makes the
+  bytes of a link `scripts/chain.sh` wrote with its roles in that order; a link with its roles in
+  another order reads the same in `cygnus-core`, and is not made again byte for byte.
 
 ## Requirements *(mandatory)*
 
@@ -150,7 +189,7 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
   - **Standard**: [RFC-8747] §3 (clause not verified)
   - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-008** `[implemented]` — The system MUST NOT generate a key pair nor sign a link: every key and link it reads is made externally.
+- **FR-008** `[implemented]` — `cygnus-core` MUST NOT generate a key pair nor sign a link: every key and link it reads is made outside it.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `scripts/chain.sh`
   - **Test**: no test
@@ -174,6 +213,14 @@ root; see the member's own link and the anchor's grant of `admins` refused, nami
   - **Standard**: [RFC-5280] §4.2.1.10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/chain/mod.rs`
   - **Test**: `crates/cygnus-core/src/chain/tests.rs`
+- **FR-014** `[implemented]` — The system MUST offer, in `cygnus-chain` — a crate apart from `cygnus-core`, which never depends on it —, Ed25519 key pairs: made from 32 random bytes of the application's backend (constitution, Principle III), refused when `cygnus-core` would refuse their public key (FR-001); read and written as PKCS #8 in PEM, in the form openssl writes — the algorithm identifier of Ed25519 and the 32-byte private key, no attribute and no public key —, the same text read and written back; and taken from or given as their 32-byte seed. The private half is wiped from memory when dropped and never shown by debug formatting.
+  - **Standard**: [RFC-8032] §5.1.5 · [RFC-5958] §2 · [RFC-8410] §7 · [RFC-7468] §10 (clause not verified)
+  - **Code**: `crates/cygnus-chain/src/key.rs`
+  - **Test**: `crates/cygnus-chain/src/key.rs`, `crates/cygnus-chain/src/tests.rs`
+- **FR-015** `[implemented]` — The system MUST make, in `cygnus-chain`, a link: an issuer's key pair, with the chain it presents (empty for an authority), signing a subject's public key with the roles, groups, depth and grants it is given, and an identifier of 16 random bytes from the application's backend or one it is given — in the bytes of the tables *The bytes of a link* and *The claims of a link*, in CBOR's deterministic encoding, the roles in the order member, relay, issuer, lists and the groups in the order given. It MUST refuse, before it signs, a link `cygnus-core` would refuse — a role or group twice, a group of no byte or of more than 64, more than 16 groups, a depth outside 1 to 3 or without the role `issuer`, grants without it, an issuer that is its own subject, a link of more than 1 024 bytes or a chain of more than four links or 4 096 bytes, a grant beyond what the issuer's own link lets it grant (FR-012, FR-013) —, each as a typed error that says what was refused; and give the subject's chain — the new link, then the issuer's chain — only once `cygnus-core` validates it against the key at its top (FR-002).
+  - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
+  - **Code**: `crates/cygnus-chain/src/link.rs`, `crates/cygnus-chain/src/cbor.rs`, `crates/cygnus-chain/src/lib.rs`
+  - **Test**: `crates/cygnus-chain/src/cbor.rs`, `crates/cygnus-chain/src/tests.rs`
 ### The bytes of a link
 
 | Part | Bytes |
@@ -243,12 +290,19 @@ tests, a chain that breaks it.
   that breaks it and is refused with that rule's reason.
 - **SC-004**: No input makes the decoder of links and chains panic, loop, or hold more than the bounds
   of the table *The bytes of a link*, under a fuzzer fed with the tests' chains.
+- **SC-005**: Every link of the repository's test set that `cygnus-core` reads, made again by
+  `cygnus-chain` from its issuer's key, its identifier, its subject and its claims, has the same bytes;
+  every key of the test set, read and written again, has the same text; and every chain `cygnus-chain`
+  makes in the tests validates in `cygnus-core`.
 
 ## Assumptions
 
-- Keys and links are made externally; this repository's tooling writes a link's claims and signature
-  structure as CBOR in POSIX `sh` and has openssl sign them, and an implementor may use any tool that
-  signs the same bytes.
+- Keys and links are made outside `cygnus-core`: `cygnus-chain` makes them in Rust; this repository's
+  script writes a link's claims and signature structure as CBOR in POSIX `sh` and has openssl sign
+  them; each is proven against the other, and an implementor may use any tool that signs the same
+  bytes.
+- `cygnus-chain` keeps no key: the application stores the PEM text or the seed it is given, as it
+  chooses (constitution, Principle I).
 - A link states no time and does not expire: ending trust in a key or a link is a revocation's job
   (`specs/003-membership`), so a chain is validated without reading any clock.
 
