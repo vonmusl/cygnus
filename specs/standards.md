@@ -74,6 +74,7 @@
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `RFC-5958` | RFC 5958 — *Asymmetric Key Packages* | 2010 | A root's private key in its file: the PKCS #8 structure openssl writes | free (IETF) | `RFC-5958.txt` |
+| `RFC-8410` | RFC 8410 — *Algorithm Identifiers for Ed25519, Ed448, X25519, and X448 for Use in the Internet X.509 Public Key Infrastructure* | 2018 | The algorithm identifier and the private key's form of an Ed25519 key in PKCS #8, as `cygnus-chain` writes and reads it | free (IETF) | `RFC-8410.txt` |
 | `RFC-4648` | RFC 4648 — *The Base16, Base32, and Base64 Data Encodings* | 2006 | The base64 of a chain's text armour | free (IETF) | `RFC-4648.txt` |
 | `RFC-7468` | RFC 7468 — *Textual Encodings of PKIX, PKCS, and CMS Structures* | 2015 | The PEM text of an identity's private key, and the lines of a chain's text armour | free (IETF) | `RFC-7468.txt` |
 | `RFC-9562` | RFC 9562 — *Universally Unique IDentifiers (UUIDs)* | 2024 | The version 8 UUID `cygnus-vpn` gives a public key, and its `urn:uuid:` form | free (IETF) | `RFC-9562.txt` |

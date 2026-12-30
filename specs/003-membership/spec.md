@@ -15,8 +15,8 @@ only — ports and protocols are the host firewall's. Revocations and rules can 
 and every open connection is judged again at once. cygnus also offers, as a policy of its own, the
 **whitelist** of groups — an authority and a depth each — a peer is admitted into the first of.
 
-**In scope**: the whitelist and its groups; the blacklist; the revocation lists, their bytes and their
-check; the access rules — directions, selectors, qualifiers —; the default policy that joins the
+**In scope**: the whitelist and its groups; the blacklist; the revocation lists, their bytes, their
+check and, in `cygnus-chain`, their making; the access rules — directions, selectors, qualifiers —; the default policy that joins the
 revocations and the rules; judging open connections again when any of them changes.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the handshake that proves a peer and
@@ -184,6 +184,10 @@ and a peer of no group refused.
   - **Standard**: [NIST-800-53] AC-2 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/revocation.rs`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`
+- **FR-016** `[pending]` — The system MUST make, in `cygnus-chain` (`specs/002-chains`, FR-014), a revocation list: a signer's key pair and its chain signing, for a network's root key, an order and the keys and link identifiers it revokes — in the bytes of the table *The bytes of a revocation list*, in CBOR's deterministic encoding, its entries in the order given and a claim of no entry left out, so that a list of none — which ends what its signer revoked before — is made too. It MUST refuse, before it signs, a list `cygnus-core` would refuse — an entry twice, a key `cygnus-core` refuses, an entry on the signer's own path (FR-015), more than 1 024 entries or 40 KiB, a signer whose chain does not reach the network's root or whose leaf's link does not grant it the role `lists` —, each as a typed error that says what was refused; and give the list only once `cygnus-core` judges it as a list of that network it would take (FR-010).
+  - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Directions
 
@@ -257,6 +261,9 @@ authority's own key holds no link, so no role: only `key:` and `anyone` match it
   *Selectors* and *Qualifiers* say, whatever the order its rules are given in.
 - **SC-004**: A change of rules closes, in under one second, every open connection it no longer
   allows, on a node with 64 connections.
+- **SC-005**: Every revocation list of the repository's test set that `cygnus-core` reads, made again
+  by `cygnus-chain` from its signer's key and chain, its network, its order and its entries, has the
+  same bytes; and every list `cygnus-chain` makes in the tests is one `cygnus-core` takes.
 
 ## Assumptions
 
