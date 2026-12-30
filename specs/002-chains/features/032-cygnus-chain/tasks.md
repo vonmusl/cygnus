@@ -42,11 +42,11 @@ runs beside the tasks around it.
   and `README.md`: the crate
 - [x] T012 002 FR-014, FR-015 and 003 FR-016 `[implemented]` with **Code** and **Test**; their rows
   leave `specs/deviations.md`
-- [ ] T013 The test binaries built first with two jobs; `mise run test`, `mise run clippy`,
+- [x] T013 The test binaries built first with two jobs; `mise run test`, `mise run clippy`,
   `mise run lint`, `mise run spec-status`; the lock at 444; `cargo package -p cygnus-chain` dry run
   waits for `cygnus-core` 0.3.0 on crates.io
-- [ ] T014 `/speckit-converge`
-- [ ] T015 Move `plan.md`, `research.md` and `tasks.md` to `features/032-cygnus-chain/`
+- [x] T014 `/speckit-converge`
+- [x] T015 Move `plan.md`, `research.md` and `tasks.md` to `features/032-cygnus-chain/`
 
 ## Order
 

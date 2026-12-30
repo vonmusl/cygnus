@@ -1,6 +1,6 @@
 # Implementation Plan: A maker of chains, cygnus-chain
 
-**Branch**: `feature/032-cygnus-chain` | **Specification**: [spec.md](spec.md)
+**Branch**: `feature/032-cygnus-chain` | **Specification**: [002-chains](../../spec.md), with [003-membership](../../../003-membership/spec.md)
 
 **Input**: the `[pending]` requirements this feature adds — `specs/002-chains` FR-014 and FR-015 and
 `specs/003-membership` FR-016, all of the crate `cygnus-chain` —, with User Story 4 and SC-005 of both
