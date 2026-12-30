@@ -61,6 +61,7 @@ which only a relay does.
 | `RFC-8032` | Ed25519 |
 | `RFC-6887` | Asking the local router for a port mapping |
 | `RFC-8085` | Keep-alive pacing for NAT bindings |
+| `RFC-4787` | How long a NAT keeps a UDP mapping, which a heartbeat must outlast |
 | `LIT-IROH` | The peer-to-peer transport and its protocol |
 | `NIST-800-53` | Denial-of-service protection, input validation, error handling |
 
@@ -203,6 +204,9 @@ timeout and see the connection end as silent.
    handshake and the application is told once
 2. **Given** a peer silent past the idle timeout, **When** the timeout passes, **Then** the connection
    ends and is reported as ended by silence
+3. **Given** a peer that reads nothing, **When** the application sends 64 KiB messages on four streams
+   until each waits, **Then** the connection holds no more than it holds idle and twice its connection
+   window, and no copy of the application's messages
 
 ### User Story 7 - The application's own cryptography (Priority: P1)
 
@@ -291,7 +295,7 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [RFC-9000] §4.6 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/stream.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-011** `[implemented]` — The system MUST carry on a stream whole messages, each preceded by its length, and bytes as they come: send in one write all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap, and end the connection that receives one larger; and let the application write bytes of any length to a stream, and read from it — after the whole messages it took — the bytes that have come, at most as many as it asks for at a time, so that it reads a body of any length into room of its own while the peer's sending is paced by what it has read.
+- **FR-011** `[implemented]` — The system MUST carry on a stream whole messages, each preceded by its length, and bytes as they come: send in one call all the messages the application gives at once; hand a message to the application only when it has arrived whole, and the end when the peer finishes the stream; refuse, sending nothing, a message larger than the cap the application gives, naming the size and the cap, and end the connection that receives one larger; and let the application write bytes of any length to a stream, and read from it — after the whole messages it took — the bytes that have come, at most as many as it asks for at a time, so that it reads a body of any length into room of its own while the peer's sending is paced by what it has read.
   - **Standard**: [NIST-800-53] SI-10 · [RFC-9000] §2.2, §4 · [RFC-9308] §4.4 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/stream.rs`, `crates/cygnus-core/src/transport/packet.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/transport/packet.rs`
@@ -307,7 +311,7 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/tests/simulated.rs`
-- **FR-015** `[implemented]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable.
+- **FR-015** `[implemented]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable (AD-09).
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/tests/simulated.rs`
@@ -392,6 +396,10 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [LIT-AWS-LC] · [RFC-8446] §4.2.7 · [RFC-9001] §5.3, §6.6, Appendix A · [RFC-5869] Appendix A · [RFC-8439] (clause not verified)
   - **Code**: `crates/cygnus-aws-lc/src/lib.rs`
   - **Test**: `crates/cygnus-aws-lc/src/tests.rs`, `crates/cygnus-aws-lc/tests/handshake.rs`
+- **FR-044** `[pending]` — The system MUST keep what a connection holds to what the transport needs for it and what the windows let a peer leave unread: hold no copy of the messages or bytes the application sends, writing each length and then the application's own bytes; keep one watch of its own on each connection, not one per concern; and hold the peer's admitted chain once for the connection, shared by all that refer to it — so that a connection whose streams are written full one way holds no more than it holds idle and twice its connection window (SC-007, AD-08).
+  - **Standard**: [RFC-9000] §4
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -432,6 +440,11 @@ see no connection open; offer it suites the backend does not list, and see none 
 - **SC-006**: On the reference board (Raspberry Pi 4), on loopback, a 64 MiB body written as bytes on a
   one-way stream is read at 25 MiB/s or more by a reader that never holds more than 1 MiB of it at once,
   and a thousand datagrams of 1 000 bytes sent in one call are all sent, none dropped at the sender.
+- **SC-007**: On loopback, with windows of 32 KiB per connection and 8 KiB per stream and four streams
+  open on each connection, a connection whose four streams are written full one way — 64 KiB messages,
+  the reader reading nothing — holds, both ends together, no more than the same connection holds opened
+  and idle plus twice its connection window, every allocation counted; and what a connection holds opened
+  and idle is measured and reported beside it (AD-08).
 - **SC-005**: With the tests' backend, every key exchange it implements outside the lists an endpoint
   is given, offered alone by a peer, from either end, opens no connection, and every cipher suite
   outside them is never agreed — the two ends falling to the AES-128-GCM every backend gives
@@ -493,6 +506,28 @@ see no connection open; offer it suites the backend does not list, and see none 
 - **Goal**: QUIC's own secrets unpredictable to an outsider
 - **How it reaches the goal**: the transport's generator is seeded by the operating system's
 - **Safeguard**: none of these values protects application data, which the keys of the backend's key exchanges and suites protect; the transport sends no Retry (FR-018); the contract `tests/contracts/cargo-deps.sh` keeps every cryptographic backend out of `cygnus-core`'s own dependencies; the migration path is cygnus's own client, which takes every primitive from the backend
+
+### AD-08 — The transport's memory as released
+
+- **Standard**: [RFC-9000] §4 · [RFC-9001] §4.9.1, §4.9.2
+- **What the standard asks**: flow control lets a receiver limit what it must hold of a peer's data (RFC 9000 §4); the keys of the Initial and Handshake packets are discarded once they are no longer needed, the Handshake keys when the handshake is confirmed (RFC 9001 §4.9); constitution Principle XV asks every bound fit for a small device
+- **What the system does**: builds on the transport as released, which keeps for every connection state no setting reaches — the packet spaces of the Initial and Handshake packets after the handshake, tables kept per path for a connection that uses one, a transmit buffer kept after its last send, channels and tasks of its own —: about 118 KiB for each end of an idle connection with four streams open, as an application measured it, against about 40 KiB with another QUIC stack; and, for each endpoint, a receive buffer of about 2.9 MiB, zero-filled and mostly not resident until traffic touches it, and a DNS cache of a fixed size
+- **Concept**: the transport as everyone gets it from the public registry; cygnus's own share of a connection a few kilobytes
+- **Reason**: the maintainer chose the transport as released, with no patch (the maintainer, 2026-12-30); the release offers no setting for these
+- **Goal**: an idle connection end of at most about 40 KiB with four streams open, so that a board with 1 GB of memory holds 1 024 connections in about 40 MiB; and an endpoint a small board can size: its receive buffer set by the application, and no cache beyond what its relays need
+- **How it reaches the goal**: cygnus holds no copy of what a connection sends, keeps one watch of its own on each connection and holds the peer's chain once (FR-044); the windows bound what a connection holds beyond its idle state (SC-007); the cap on connections bounds the whole
+- **Safeguard**: the memory test (`crates/cygnus-core/tests/memory.rs`) measures a connection idle and full on every run of the suite; the migration path is cygnus's own client, which drops the Initial and Handshake state once the handshake is confirmed, keeps a connection on one path without per-path tables, releases its transmit buffer when idle, carries a connection's events without channels of its own, and lets the application size the endpoint's receive buffer
+
+### AD-09 — The transport's heartbeat as released
+
+- **Standard**: [RFC-8085] §3.5 · [RFC-9308] §3.2 · [RFC-4787] §4.3
+- **What the standard asks**: an application that keeps middlebox state alive SHOULD NOT send keep-alives more often than once every 15 s, SHOULD use longer intervals when possible, and is recommended to vary their timing slightly (RFC 8085 §3.5); for QUIC, 30 s may suit the public Internet with a NAT on the path, keep-alives sent more often than that over long idle periods are unproductive traffic and drain power-constrained devices, and idle timeouts under 30 s handle brief interruptions worse — what suits an application depending on its latency needs (RFC 9308 §3.2); a NAT's UDP mapping MUST NOT expire in less than two minutes (RFC 4787 §4.3, REQ-5), though many deployed middleboxes keep it for less
+- **What the system does**: every connection, and each path it uses, hears from the endpoint every 5 s (FR-015) — the transport's heartbeat as released, which ignores a longer keep-alive for a path and ends a path left idle for 15 s
+- **Concept**: the transport as everyone gets it from the public registry, its heartbeat fixed
+- **Reason**: the maintainer chose the transport as released, with no patch (the maintainer, 2026-12-30); the release caps a path's keep-alive at 5 s and its idle time at 15 s
+- **Goal**: a heartbeat the application sets for each endpoint — 15 s by default, the floor RFC 8085 sets, never less, longer when the application asks for it —, with jitter, and the connection's and the paths' idle times following it, always longer; and a heartbeat per path that adapts: shortened, never below 15 s, on a path that died because a NAT forgot its mapping, and lengthened again, up to the one the application set, while the path lasts (the maintainer, 2026-12-30)
+- **How it reaches the goal**: not yet: a heartbeat of 5 s keeps a path through the shortest mapping timeouts deployed, at three times the packets of 15 s and five times those of 25 s — a cost on metered and satellite links, and across many connections on one node
+- **Safeguard**: the idle time an application sets stays longer than the heartbeat, checked when the configuration is validated; the migration path is cygnus's own client, which takes the heartbeat from the configuration
 
 ## Assumptions
 
