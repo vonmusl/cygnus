@@ -214,18 +214,20 @@ async fn accept_all<S: Store>(iroh: iroh::Endpoint, shared: Arc<Shared<S>>, queu
     }
 }
 
-/// The QUIC transport every connection of `options` takes: the stream cap — the application's and one
-/// for admission —, no stream of one direction, the idle time, the windows, and what is held of
-/// datagrams; keep-alive is the transport's own heartbeat (FR-015).
+/// The QUIC transport every connection of `options` takes: the caps on streams — both ways, the
+/// application's and one for admission, and one way (FR-010) —, the idle time, the windows, and what is
+/// held of datagrams, received and to be sent (FR-012); keep-alive is the transport's own heartbeat
+/// (FR-015).
 fn transport(options: &Options) -> Result<QuicTransportConfig, Error> {
     let idle = IdleTimeout::try_from(options.idle).map_err(|_| Error::Bind { address: options.listen, reason: format!("an idle time of {:?} is too long", options.idle) })?;
     Ok(QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(u32::from(options.streams) + 1))
-        .max_concurrent_uni_streams(VarInt::from_u32(0))
+        .max_concurrent_uni_streams(VarInt::from_u32(u32::from(options.one_way)))
         .max_idle_timeout(Some(idle))
         .stream_receive_window(VarInt::from_u32(options.window.stream))
         .receive_window(VarInt::from_u32(options.window.connection))
         .datagram_receive_buffer_size(Some(options.datagrams))
+        .datagram_send_buffer_size(options.datagrams_out)
         .build())
 }
 

@@ -6,8 +6,10 @@
 //! keys and cygnus's profile ([`crate::tls`]); right after it, each end sends its chain and judges the
 //! other's through the admission policy the application gave (`crate::admission`), and only then is
 //! the connection handed to the application.
-//! It carries tagged [`Stream`]s of whole messages and unreliable datagrams, until silence, a close or a
-//! revocation ends it — and the application learns which ([`Ended`]). A peer is dialed by its key, at
+//! It carries tagged streams, both ways ([`Stream`]) and one way ([`Sender`], [`Receiver`]), of whole
+//! messages and of bytes read as they come, and unreliable datagrams, several at once and never copied
+//! ([`Packet`], [`Packets`]) — each kind of data on what QUIC gives for it (RFC 9308) —, until silence,
+//! a close or a revocation ends it — and the application learns which ([`Ended`]). A peer is dialed by its key, at
 //! the IP addresses and ports given — always both —; with none, the dial fails at once. The endpoint
 //! contacts nothing its configuration does not name, publishes its addresses in no public table, and
 //! announces nothing on the local network.
@@ -20,6 +22,7 @@
 mod admit;
 mod endpoint;
 mod error;
+mod packet;
 #[cfg(test)]
 mod relayed;
 mod relays;
@@ -32,7 +35,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use bytes::Bytes;
+use futures_util::{FutureExt, StreamExt};
 use iroh::TransportAddr;
 use iroh::endpoint::{Connection as Quic, ConnectionError, PathEvent, PathEventStream, VarInt};
 use tokio::sync::{broadcast, watch};
@@ -40,6 +44,7 @@ use tokio::sync::{broadcast, watch};
 pub use crate::tls::{Credentials, Side};
 pub use endpoint::Endpoint;
 pub use error::{At, Error, Garbled, Op, Refusal};
+pub use packet::{Packet, Packets};
 pub use stream::{Receiver, Sender, Stream};
 
 use crate::admission::{GroupName, Hold, Path, Refused, Verdict};
@@ -463,6 +468,57 @@ impl std::fmt::Debug for Connection {
     }
 }
 
+/// What a send does when the datagrams waiting to be sent fill their buffer (FR-012): none is ever
+/// dropped without the application's knowing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Full {
+    /// Waits for room, datagram by datagram, in order: what was given first goes first.
+    Wait,
+    /// Sends the datagrams that fit and stops at the first that does not, leaving it and those after it.
+    Refuse,
+    /// Drops the oldest datagrams waiting — of earlier calls or of this one — to make room, and says so:
+    /// a fresher datagram is worth more than a stale one, as for a tunnel's packets.
+    ReplaceOldest,
+}
+
+/// What a send of datagrams did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sent {
+    /// The datagrams of the call that went.
+    pub sent: usize,
+    /// Whether older datagrams waiting were dropped to make room ([`Full::ReplaceOldest`] alone).
+    pub replaced: bool,
+}
+
+/// Refuses a datagram of `len` bytes larger than the connection of `link` carries now, naming the
+/// maximum (FR-012).
+fn fits(link: &Link, len: usize) -> Result<(), Error> {
+    let max = link.quic.max_datagram_size().unwrap_or(0);
+    if len > max {
+        return Err(Error::DatagramTooLarge { at: link.at, len, max });
+    }
+    Ok(())
+}
+
+/// The error of a datagram the transport of `link` refused with `error`.
+fn refused(link: &Link, error: impl std::fmt::Display) -> Error {
+    Error::Datagram { at: link.at, reason: error.to_string() }
+}
+
+/// Sends `bytes` as one datagram on `link`, as `full` says when the buffer is full: whether it went.
+/// `Refuse` tries once, under the transport's own lock, to queue it without dropping any; a datagram
+/// that does not fit is never queued (research R5 of feature 029).
+async fn send_one(link: &Link, bytes: Bytes, full: Full) -> Result<bool, Error> {
+    match full {
+        Full::Wait => link.quic.send_datagram_wait(bytes).await.map(|()| true).map_err(|error| refused(link, error)),
+        Full::Refuse => match link.quic.send_datagram_wait(bytes).now_or_never() {
+            Some(result) => result.map(|()| true).map_err(|error| refused(link, error)),
+            None => Ok(false),
+        },
+        Full::ReplaceOldest => link.quic.send_datagram(bytes).map(|()| true).map_err(|error| refused(link, error)),
+    }
+}
+
 /// The path `quic` uses now (spec 003, FR-011): direct, at the peer's IP address and port in their
 /// plain form; through a relay; or one cygnus cannot place — a custom transport, or no path selected.
 fn path_of(quic: &Quic) -> Path {
@@ -595,28 +651,97 @@ impl Connection {
         }
     }
 
+    /// Opens a one-way stream with `tag`, which the other end reads when it takes the stream. Waits
+    /// while the peer allows no more one-way streams (FR-010).
+    pub async fn open_one_way(&self, tag: u8) -> Result<Sender, Error> {
+        let link = &self.live.link;
+        let mut send = link.quic.open_uni().await.map_err(|error| stream::failed(link, Op::Open, error))?;
+        send.write_all(&[tag]).await.map_err(|error| stream::failed(link, Op::Open, error))?;
+        Ok(Sender::new(send, Arc::clone(link), self.live.message))
+    }
+
+    /// The next one-way stream the other end opened, with its tag. A stream whose tag does not come
+    /// within the opening time is stopped, and the next one is waited for (FR-010).
+    pub async fn accept_one_way(&self) -> Result<(u8, Receiver), Error> {
+        let link = &self.live.link;
+        loop {
+            let mut recv = link.quic.accept_uni().await.map_err(|error| stream::failed(link, Op::Accept, error))?;
+            let mut tag = [0u8; 1];
+            match tokio::time::timeout(self.live.opening, recv.read_exact(&mut tag)).await {
+                Ok(Ok(())) => return Ok((tag[0], Receiver::new(recv, Arc::clone(link), self.live.message))),
+                _ => {
+                    let _ = recv.stop(VarInt::from_u32(DONE));
+                }
+            }
+        }
+    }
+
     /// The largest datagram the connection carries now, which changes with the path; `None` when the
     /// peer takes none (FR-012).
     pub fn max_datagram_size(&self) -> Option<usize> {
         self.live.link.quic.max_datagram_size()
     }
 
-    /// Sends `packet` as one unreliable datagram: delivered whole, or not at all. A datagram larger than
-    /// the connection carries now is refused, naming the maximum.
-    pub fn send_datagram(&self, packet: &[u8]) -> Result<(), Error> {
+    /// Sends `packet` as one unreliable datagram — delivered whole, or not at all —, as `full` says when
+    /// the datagrams waiting fill their buffer. A datagram larger than the connection carries now is
+    /// refused, naming the maximum (FR-012).
+    pub async fn send_datagram(&self, packet: Packet, full: Full) -> Result<Sent, Error> {
         let link = &self.live.link;
-        let max = link.quic.max_datagram_size().unwrap_or(0);
-        if packet.len() > max {
-            return Err(Error::DatagramTooLarge { at: link.at, len: packet.len(), max });
-        }
-        link.quic.send_datagram(packet.to_vec().into()).map_err(|error| Error::Datagram { at: link.at, reason: error.to_string() })
+        fits(link, packet.len())?;
+        let replaced = full == Full::ReplaceOldest && link.quic.datagram_send_buffer_space() < packet.len();
+        let went = send_one(link, packet.bytes(), full).await?;
+        Ok(Sent { sent: usize::from(went), replaced })
     }
 
-    /// The next datagram the other end sent.
-    pub async fn read_datagram(&self) -> Result<Vec<u8>, Error> {
+    /// Sends the packets of `packets` as datagrams, several at once, as `full` says when the datagrams
+    /// waiting fill their buffer; those that went leave the batch, those [`Full::Refuse`] left stay in
+    /// it, in order. A datagram larger than the connection carries now refuses the whole call before any
+    /// goes, naming the maximum (FR-012).
+    pub async fn send_datagrams(&self, packets: &mut Packets, full: Full) -> Result<Sent, Error> {
         let link = &self.live.link;
-        let datagram = link.quic.read_datagram().await.map_err(|error| Error::Datagram { at: link.at, reason: error.to_string() })?;
-        Ok(datagram.to_vec())
+        let mut total = 0;
+        for packet in packets.iter() {
+            fits(link, packet.len())?;
+            total += packet.len();
+        }
+        if full == Full::ReplaceOldest {
+            let replaced = link.quic.datagram_send_buffer_space() < total;
+            let sent = link.quic.send_many_datagrams(packets.all()).map_err(|error| refused(link, error))?;
+            packets.clear();
+            return Ok(Sent { sent, replaced });
+        }
+        let mut sent = 0;
+        let mut failure = None;
+        for bytes in packets.all().iter() {
+            match send_one(link, bytes.clone(), full).await {
+                Ok(true) => sent += 1,
+                Ok(false) => break,
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        packets.sent(sent);
+        failure.map_or(Ok(Sent { sent, replaced: false }), Err)
+    }
+
+    /// The next datagram the other end sent, never copied.
+    pub async fn read_datagram(&self) -> Result<Packet, Error> {
+        let link = &self.live.link;
+        link.quic.read_datagram().await.map(Packet::of).map_err(|error| refused(link, error))
+    }
+
+    /// Waits for a datagram, then puts at the end of `into` the datagrams that have come, `max` at most,
+    /// all taken at once; says how many (FR-012).
+    pub async fn read_datagrams(&self, into: &mut Packets, max: usize) -> Result<usize, Error> {
+        let link = &self.live.link;
+        if max == 0 {
+            return Ok(0);
+        }
+        let read = link.quic.read_many_datagrams(into.room(max)).await;
+        into.keep(max, *read.as_ref().unwrap_or(&0));
+        read.map_err(|error| refused(link, error))
     }
 
     /// Closes the connection with `code`, which the other end reads in how it ended.

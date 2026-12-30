@@ -43,7 +43,8 @@ rules="
 	ring=-
 	toml=config/
 	serde=config/
-	futures_util=transport/mod.rs"
+	futures_util=transport/mod.rs
+	bytes=transport/"
 # The workspace's crates made to wrap a construction or a backend, and the crates
 # each may name: cygnus-sntrup761, the hybrid key exchange an application may put
 # in its backend, is made of sntrup761 and curve25519-dalek; cygnus-aws-lc, a

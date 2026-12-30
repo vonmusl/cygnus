@@ -1,4 +1,5 @@
 identity/mod.rs:2:iroh
 identity/mod.rs:4:rustls
 identity/mod.rs:5:getrandom
+identity/mod.rs:6:bytes
 tls/kx.rs:2:sntrup761

@@ -44,7 +44,7 @@ failures=0
 # The closed lists of crates/cygnus-core/Cargo.toml, one per section; each name's
 # reason is beside it in the manifest, and its audit status in the plan.
 core_dependencies="
-	iroh rustls
+	iroh rustls bytes
 	ed25519-dalek zeroize subtle tokio
 	thiserror toml serde futures-util"
 core_build=""

@@ -44,11 +44,12 @@ fn the_defaults_are_the_recommended_ones() {
 /// FR-002, FR-006: an option out of its bounds is refused, naming its path.
 #[test]
 fn options_out_of_bounds_are_refused_with_their_path() {
-    let cases: [(Options, &str); 5] = [
+    let cases: [(Options, &str); 6] = [
         (Options { versions: Vec::new(), ..Options::default() }, "endpoint.versions"),
         (Options { versions: vec![1, 1], ..Options::default() }, "endpoint.versions"),
         (Options { streams: 0, ..Options::default() }, "endpoint.limits.streams"),
         (Options { connections: 0, ..Options::default() }, "endpoint.limits.connections"),
+        (Options { datagrams_out: 65_535, ..Options::default() }, "endpoint.limits.datagrams-out"),
         (Options { idle: Duration::from_secs(5), ..Options::default() }, "endpoint.timing.idle"),
     ];
     for (options, expected) in cases {
@@ -63,7 +64,7 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 #[cfg(feature = "toml")]
 #[test]
 fn the_toml_form_gives_the_same_configuration() {
-    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\ndatagrams = 4096\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
+    let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\none-way = 0\ndatagrams = 4096\ndatagrams-out = 65536\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
     let relays = format!("\n[[relays.home]]\nurl = \"https://home.example\"\nkey = \"{}\"\n\n[[relays.home]]\nurl = \"https://stock.example:8443\"\nwebpki = true\n\n[[relays.dial]]\nurl = \"https://[2001:db8::9]\"\nwebpki = true\n", key("node-b"));
     let found = format!("{found}{relays}");
@@ -75,7 +76,9 @@ fn the_toml_form_gives_the_same_configuration() {
         message: 1024,
         connections: 8,
         streams: 4,
+        one_way: 0,
         datagrams: 4096,
+        datagrams_out: 65536,
         window: Window { connection: 65536, stream: 8192 },
         opening: Duration::from_secs(5),
         idle: Duration::from_secs(20),
