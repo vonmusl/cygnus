@@ -43,6 +43,9 @@ serde = { version = "1", optional = true, default-features = false, features = [
 # The transport's path events are a stream (003 FR-011), and the endpoint's events are offered as one
 # (004 FR-021); iroh depends on it already, so it adds no crate.
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+# Bytes handed over without a copy: a datagram, a chunk of a stream (004 FR-011, FR-012), behind
+# cygnus-core's own `Packet`; the transport's own buffers are these, so it adds no crate.
+bytes = { version = "1.12", default-features = false }
 
 [dev-dependencies]
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util"] }

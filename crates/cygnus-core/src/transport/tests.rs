@@ -3,6 +3,7 @@
 
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::*;
@@ -189,18 +190,239 @@ async fn messages_go_whole_on_tagged_streams() {
     assert_eq!(accepted.receive().await.unwrap(), None);
 }
 
-/// FR-012: datagrams arrive whole; one over the connection's maximum is refused, naming it.
+/// FR-010: a one-way stream carries its tag and its bytes; with a cap of one, a second waits until the
+/// first is read to its end.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_way_streams_carry_a_tag_and_wait_for_room() {
+    let b = endpoint_with("node-b", Options { one_way: 1, ..options() }, Arc::new(lists())).await;
+    let a = endpoint("node-a").await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut first = to_b.open_one_way(3).await.unwrap();
+    first.write(b"the first").await.unwrap();
+    first.finish().unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(300), to_b.open_one_way(4)).await.is_err(), "the cap let a second stream open");
+    let (tag, mut taken) = from_a.accept_one_way().await.unwrap();
+    assert_eq!(tag, 3);
+    let mut got = Vec::new();
+    while let Some(chunk) = taken.read_chunk(4).await.unwrap() {
+        assert!(chunk.len() <= 4);
+        got.extend_from_slice(&chunk);
+    }
+    assert_eq!(got, b"the first");
+    let mut second = tokio::time::timeout(Duration::from_secs(5), to_b.open_one_way(4)).await.expect("room once the first was read").unwrap();
+    second.write(b"x").await.unwrap();
+    assert_eq!(from_a.accept_one_way().await.unwrap().0, 4);
+}
+
+/// FR-011, User Story 3 scenario 4: a whole message, then 4 MiB of bytes on the same stream — the
+/// message whole, then the bytes in order, read into a buffer of 64 KiB.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_then_bytes_share_a_stream() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let body: Vec<u8> = (0..4 * 1024 * 1024u32).map(|n| (n % 251) as u8).collect();
+    let writing = async {
+        let mut stream = to_b.open(9).await?;
+        stream.send(&[b"the fields"]).await?;
+        stream.write(&body).await?;
+        stream.finish()?;
+        Ok::<_, Error>(stream)
+    };
+    let reading = async {
+        let (tag, mut stream) = from_a.accept().await?;
+        let fields = stream.receive().await?;
+        let (mut got, mut room) = (Vec::new(), vec![0u8; 64 * 1024]);
+        while let Some(count) = stream.read(&mut room).await? {
+            got.extend_from_slice(&room[..count]);
+        }
+        Ok::<_, Error>((tag, fields, got))
+    };
+    let (written, read) = tokio::join!(writing, reading);
+    let _held = written.unwrap();
+    let (tag, fields, got) = read.unwrap();
+    assert_eq!((tag, fields.as_deref()), (9, Some(&b"the fields"[..])));
+    assert!(got == body, "{} bytes read of {}", got.len(), body.len());
+}
+
+/// FR-011: a reader that does not read stops the writer at the stream's window; the writer goes on once
+/// the reader reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_that_does_not_read_holds_the_writer() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let written = Arc::new(AtomicUsize::new(0));
+    let mut sender = to_b.open_one_way(1).await.unwrap();
+    let counted = Arc::clone(&written);
+    let writer = tokio::spawn(async move {
+        let chunk = vec![1u8; 16 * 1024];
+        for _ in 0..128 {
+            sender.write(&chunk).await.unwrap();
+            counted.fetch_add(chunk.len(), Ordering::SeqCst);
+        }
+        sender.finish().unwrap();
+        sender
+    });
+    let (_, mut receiver) = from_a.accept_one_way().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let held = written.load(Ordering::SeqCst);
+    let window = Options::default().window.stream as usize;
+    assert!((window / 2..=window).contains(&held), "{held} bytes written against a window of {window}");
+    let (mut total, mut room) = (0, vec![0u8; 64 * 1024]);
+    while let Some(count) = receiver.read(&mut room).await.unwrap() {
+        total += count;
+    }
+    assert_eq!(total, 128 * 16 * 1024);
+    let _sender = writer.await.unwrap();
+}
+
+/// FR-011: a receive given up halfway keeps what it read; a read after it gives those bytes first, in
+/// order — the length's, then the message's —, then the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_receive_given_up_is_read_after() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut sender = to_b.open_one_way(2).await.unwrap();
+    sender.write(&[0, 0, 0, 10, b'a', b'b', b'c', b'd']).await.unwrap();
+    let (_, mut receiver) = from_a.accept_one_way().await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(300), receiver.receive()).await.is_err(), "a message of 10 bytes came whole from 4");
+    sender.write(b"efgh").await.unwrap();
+    sender.finish().unwrap();
+    let (mut got, mut room) = (Vec::new(), [0u8; 3]);
+    while let Some(count) = receiver.read(&mut room).await.unwrap() {
+        got.extend_from_slice(&room[..count]);
+    }
+    assert_eq!(got, [0, 0, 0, 10, b'a', b'b', b'c', b'd', b'e', b'f', b'g', b'h']);
+}
+
+/// FR-011, FR-012: chunks go and come without a copy, in order.
+#[tokio::test(flavor = "multi_thread")]
+async fn chunks_go_in_order() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut sender = to_b.open_one_way(5).await.unwrap();
+    let mut chunks = Packets::new();
+    for part in [&b"the "[..], b"swan ", b"flies"] {
+        chunks.push(Packet::from(part.to_vec()));
+    }
+    sender.write_chunks(&mut chunks).await.unwrap();
+    assert!(chunks.is_empty());
+    sender.finish().unwrap();
+    let (_, mut receiver) = from_a.accept_one_way().await.unwrap();
+    let mut got = Vec::new();
+    while let Some(chunk) = receiver.read_chunk(1 << 20).await.unwrap() {
+        got.extend_from_slice(&chunk);
+    }
+    assert_eq!(got, b"the swan flies");
+}
+
+/// FR-012: datagrams arrive whole; one over the connection's maximum is refused, naming it — alone, or
+/// in a batch, which then sends nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn datagrams_go_whole_or_not_at_all() {
     let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     let max = to_b.max_datagram_size().expect("datagrams are on");
     assert!(max >= 1000, "{max}");
-    to_b.send_datagram(&[5u8; 1000]).unwrap();
-    assert_eq!(from_a.read_datagram().await.unwrap(), vec![5u8; 1000]);
+    assert_eq!(to_b.send_datagram(Packet::from(vec![5u8; 1000]), Full::Wait).await.unwrap(), Sent { sent: 1, replaced: false });
+    assert_eq!(&from_a.read_datagram().await.unwrap()[..], &[5u8; 1000][..]);
     // Far over any path's maximum: the maximum grows as the path's MTU is found.
-    let error = to_b.send_datagram(&vec![0u8; 65_536]).unwrap_err();
+    let error = to_b.send_datagram(Packet::from(vec![0u8; 65_536]), Full::Wait).await.unwrap_err();
     assert!(matches!(error, Error::DatagramTooLarge { len: 65_536, max: named, .. } if named >= max), "{error}");
+    let mut batch = Packets::new();
+    batch.push(Packet::from_static(b"never sent"));
+    batch.push(Packet::from(vec![0u8; 65_536]));
+    assert!(matches!(to_b.send_datagrams(&mut batch, Full::Wait).await, Err(Error::DatagramTooLarge { len: 65_536, .. })));
+    assert_eq!(batch.len(), 2);
+    to_b.send_datagram(Packet::from_static(b"next"), Full::Refuse).await.unwrap();
+    assert_eq!(&from_a.read_datagram().await.unwrap()[..], b"next");
+}
+
+/// The batch of `count` datagrams of 1 000 bytes, each beginning with its number.
+fn numbered(count: u16) -> Packets {
+    let mut batch = Packets::with_capacity(usize::from(count));
+    for number in 0..count {
+        let mut datagram = vec![0u8; 1000];
+        datagram[..2].copy_from_slice(&number.to_be_bytes());
+        batch.push(Packet::from(datagram));
+    }
+    batch
+}
+
+/// The number a datagram of [`numbered`] begins with.
+fn number(datagram: &[u8]) -> u16 {
+    u16::from_be_bytes([datagram[0], datagram[1]])
+}
+
+/// FR-012, User Story 3 scenario 5: a thousand datagrams in one call, waiting for room, all sent and read
+/// in batches; with the buffer full, a send that refuses leaves the rest in order, and one that replaces
+/// the oldest says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn datagrams_go_in_batches_and_a_full_buffer_is_told() {
+    let a = endpoint_with("node-a", Options { datagrams_out: 64 * 1024, ..options() }, Arc::new(lists())).await;
+    let b = endpoint_with("node-b", Options { datagrams: 4 * 1024 * 1024, ..options() }, Arc::new(lists())).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut batch = numbered(1000);
+    let reading = async {
+        let mut got = Packets::new();
+        while got.len() < 1000 {
+            match tokio::time::timeout(Duration::from_secs(2), from_a.read_datagrams(&mut got, 64)).await {
+                Ok(read) => assert!(read.unwrap() > 0),
+                Err(_) => break,
+            }
+        }
+        got
+    };
+    let (sent, got) = tokio::join!(to_b.send_datagrams(&mut batch, Full::Wait), reading);
+    assert_eq!(sent.unwrap(), Sent { sent: 1000, replaced: false });
+    assert!(batch.is_empty());
+    // Loopback may still lose a packet; the sender never dropped one.
+    assert!(got.len() >= 990, "{} of 1000 read", got.len());
+    assert!(got.iter().all(|datagram| datagram.len() == 1000 && number(datagram) < 1000));
+    let mut batch = numbered(1000);
+    let sent = to_b.send_datagrams(&mut batch, Full::Refuse).await.unwrap();
+    assert!((1..1000).contains(&sent.sent) && !sent.replaced, "{sent:?}");
+    assert_eq!(batch.len(), 1000 - sent.sent);
+    assert_eq!(batch.iter().map(number).collect::<Vec<_>>(), (sent.sent as u16..1000).collect::<Vec<_>>());
+    let mut batch = numbered(1000);
+    assert_eq!(to_b.send_datagrams(&mut batch, Full::ReplaceOldest).await.unwrap(), Sent { sent: 1000, replaced: true });
+    assert!(batch.is_empty());
+}
+
+/// SC-006: on loopback, 64 MiB written as bytes on a one-way stream are read 1 MiB at a time at 25 MiB/s
+/// or more, and a thousand datagrams of 1 000 bytes in one call all go. Timed alone, after the rest of
+/// the suite: beside it, it would measure the others' load.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "timed: tests/native.sh runs it alone, after the rest"]
+async fn a_large_body_and_many_datagrams_go_fast() {
+    let (a, b) = (endpoint("node-a").await, endpoint("node-b").await);
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let body = vec![7u8; 64 * 1024 * 1024];
+    let started = std::time::Instant::now();
+    let writing = async {
+        let mut sender = to_b.open_one_way(1).await?;
+        sender.write(&body).await?;
+        sender.finish()?;
+        Ok::<_, Error>(sender)
+    };
+    let reading = async {
+        let (_, mut receiver) = from_a.accept_one_way().await?;
+        let (mut total, mut room) = (0usize, vec![0u8; 1024 * 1024]);
+        while let Some(count) = receiver.read(&mut room).await? {
+            total += count;
+        }
+        Ok::<_, Error>(total)
+    };
+    let (written, read) = tokio::join!(writing, reading);
+    let elapsed = started.elapsed();
+    let _sender = written.unwrap();
+    assert_eq!(read.unwrap(), body.len());
+    let rate = 64.0 / elapsed.as_secs_f64();
+    println!("SC-006: 64 MiB in {elapsed:?}, {rate:.1} MiB/s");
+    assert!(rate >= 25.0, "{rate:.1} MiB/s");
+    let mut batch = numbered(1000);
+    let started = std::time::Instant::now();
+    assert_eq!(to_b.send_datagrams(&mut batch, Full::Wait).await.unwrap(), Sent { sent: 1000, replaced: false });
+    println!("SC-006: 1000 datagrams sent in {:?}", started.elapsed());
 }
 
 /// FR-013: a dial over the connection cap is refused before its handshake, and published.

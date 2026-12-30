@@ -25,7 +25,9 @@
 //! message = 4194304
 //! connections = 64
 //! streams = 16
-//! datagrams = 1048576
+//! one-way = 32               # one-way streams; 0 for none
+//! datagrams = 1048576        # received and not yet taken
+//! datagrams-out = 1048576    # given and not yet sent; 65536 at least
 //!
 //! [endpoint.windows]
 //! connection = 1048576
@@ -199,7 +201,7 @@ struct Endpoint {
 
 /// `[endpoint.limits]`.
 #[derive(Deserialize, Default)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Limits {
     /// The ceiling of a message.
     message: Option<usize>,
@@ -207,8 +209,12 @@ struct Limits {
     connections: Option<usize>,
     /// The streams per connection.
     streams: Option<u8>,
-    /// The datagram bytes held.
+    /// The one-way streams per connection.
+    one_way: Option<u8>,
+    /// The datagram bytes held, received.
     datagrams: Option<usize>,
+    /// The datagram bytes held, to be sent.
+    datagrams_out: Option<usize>,
 }
 
 /// `[endpoint.windows]`.
@@ -372,7 +378,9 @@ fn options(endpoint: Endpoint, found: FoundEntry, relays: RelaysEntry) -> Result
         message: endpoint.limits.message.unwrap_or(defaults.message),
         connections: endpoint.limits.connections.unwrap_or(defaults.connections),
         streams: endpoint.limits.streams.unwrap_or(defaults.streams),
+        one_way: endpoint.limits.one_way.unwrap_or(defaults.one_way),
         datagrams: endpoint.limits.datagrams.unwrap_or(defaults.datagrams),
+        datagrams_out: endpoint.limits.datagrams_out.unwrap_or(defaults.datagrams_out),
         window: Window {
             connection: endpoint.windows.connection.unwrap_or(defaults.window.connection),
             stream: endpoint.windows.stream.unwrap_or(defaults.window.stream),

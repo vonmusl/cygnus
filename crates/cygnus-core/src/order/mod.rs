@@ -11,7 +11,8 @@
 //!
 //! The order of a record decides which of two records of one key is the newer; a node signs past any
 //! order of its own key it is shown (spec 007, FR-011), so an application that loses its epoch loses
-//! nothing for long. merkv and egregora declare the same interface on their own.
+//! nothing for long. merkv orders its entries by an interface of its own; egregora needs none, for it
+//! numbers each origin's messages.
 //!
 //! This module is pure: no lock, no I/O and no clock of its own, on `core` alone.
 

@@ -46,6 +46,10 @@ impl Default for Window {
     }
 }
 
+/// The least room for datagrams waiting to be sent: a datagram never exceeds a UDP payload, so one
+/// always fits, and a send that waits for room always gets it.
+pub const DATAGRAMS_OUT: usize = 64 * 1024;
+
 /// The transport's heartbeat: every connection, and each of its paths, hears from the endpoint this
 /// often (spec 004, FR-015), so the idle time must be longer.
 pub const HEARTBEAT: Duration = Duration::from_secs(5);
@@ -65,8 +69,14 @@ pub struct Options {
     pub connections: usize,
     /// The streams the peer may keep open at once on one connection, admission's apart; 16 by default.
     pub streams: u8,
+    /// The one-way streams the peer may keep open at once on one connection; 32 by default, 0 for none
+    /// (spec 004, FR-010).
+    pub one_way: u8,
     /// The bytes of datagrams received and not yet taken a connection holds; 1 MiB by default.
     pub datagrams: usize,
+    /// The bytes of datagrams given and not yet sent a connection holds; 1 MiB by default, and at least
+    /// [`DATAGRAMS_OUT`], so the largest datagram always fits (spec 004, FR-012).
+    pub datagrams_out: usize,
     /// The receive windows.
     pub window: Window,
     /// The time to dial or accept: the handshake and admission; 10 s by default.
@@ -135,7 +145,9 @@ impl Default for Options {
             message: 4 * 1024 * 1024,
             connections: 64,
             streams: 16,
+            one_way: 32,
             datagrams: 1024 * 1024,
+            datagrams_out: 1024 * 1024,
             window: Window::default(),
             opening: Duration::from_secs(10),
             idle: Duration::from_secs(30),
@@ -243,6 +255,9 @@ impl Options {
         }
         if self.message == 0 || self.message > u32::MAX as usize {
             return invalid("endpoint.limits.message", self.message.to_string(), "1 byte to 4 GiB, what a frame's length says");
+        }
+        if self.datagrams_out < DATAGRAMS_OUT {
+            return invalid("endpoint.limits.datagrams-out", self.datagrams_out.to_string(), "64 KiB at least, so the largest datagram fits");
         }
         if self.window.connection == 0 || self.window.stream == 0 {
             return invalid("endpoint.windows", format!("{:?}", self.window), "a window of at least one byte");
