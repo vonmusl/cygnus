@@ -630,6 +630,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "cygnus-chain"
+version = "0.1.0"
+dependencies = [
+ "cygnus-core",
+ "ed25519-dalek",
+ "thiserror 2.0.21",
+ "zeroize",
+]
+
+[[package]]
 name = "cygnus-core"
 version = "0.2.0"
 dependencies = [

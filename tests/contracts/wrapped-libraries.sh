@@ -45,12 +45,13 @@ rules="
 	serde=config/
 	futures_util=transport/mod.rs
 	bytes=transport/"
-# The workspace's crates made to wrap a construction or a backend, and the crates
-# each may name: cygnus-sntrup761, the hybrid key exchange an application may put
-# in its backend, is made of sntrup761 and curve25519-dalek; cygnus-aws-lc, a
-# backend an application may take, of AWS-LC and rustls's key exchanges over it;
-# neither names anything else.
-wrapping="cygnus-sntrup761:sntrup761,curve25519_dalek cygnus-aws-lc:aws_lc_rs,rustls"
+# The workspace's crates made to wrap a construction, a backend or the identity's
+# signatures, and the crates each may name: cygnus-sntrup761, the hybrid key
+# exchange an application may put in its backend, is made of sntrup761 and
+# curve25519-dalek; cygnus-aws-lc, a backend an application may take, of AWS-LC
+# and rustls's key exchanges over it; cygnus-chain, the maker of chains, of the
+# identity's ed25519-dalek; none names anything else.
+wrapping="cygnus-sntrup761:sntrup761,curve25519_dalek cygnus-aws-lc:aws_lc_rs,rustls cygnus-chain:ed25519_dalek"
 
 check() {
 	if [ "$2" = ok ]; then
