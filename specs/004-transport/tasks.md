@@ -13,35 +13,36 @@ Labels: `M` a connection's memory (004 FR-044). `[P]` runs beside the tasks arou
 
 ## Phase 2: The measurement first
 
-- [ ] T003 M `crates/cygnus-core/tests/memory.rs`: the counting allocator (research R5), one accepting
+- [x] T003 M `crates/cygnus-core/tests/memory.rs`: the counting allocator (research R5), one accepting
   and 16 dialing endpoints, windows 32/8, four streams per connection; idle, then full one way with
   64 KiB messages; medians of five looks; both figures printed; SC-007 held; `#[ignore]`, so
   `tests/native.sh` runs it alone
-- [ ] T004 M Run it on today's send: it fails by about the copy (research R1), the figures kept for the
+- [x] T004 M Run it on today's send: it fails by about the copy (research R1), the figures kept for the
   plan
 
 ## Phase 3: cygnus's own share
 
-- [ ] T005 M `transport/stream.rs`: `Sender::send` — every message checked against the ceiling first;
+- [x] T005 M `transport/stream.rs`: `Sender::send` — every message checked against the ceiling first;
   lengths and messages gathered in at most 1 KiB, written when the next would overflow; a larger
   message's length and first bytes gathered, the rest written from the application's slice with the
   gather freed (research R2)
-- [ ] T006 M `transport/tests.rs`: the framing at every size — empty messages, many small ones in one
+- [x] T006 M `transport/tests.rs`: the framing at every size — empty messages, many small ones in one
   call, one exactly filling a gather, one a byte over, one of 1 MiB — each read back whole, in order,
   and a message's bytes followed by bytes written after it
-- [ ] T007 M `transport/mod.rs`, `transport/endpoint.rs`: one watch per connection, following its path
+- [x] T007 M `transport/mod.rs`, `transport/endpoint.rs`: one watch per connection, following its path
   and racing its close; the application's connections publish how they ended, the members' tell the
   table (research R3)
-- [ ] T008 M `transport/mod.rs`: `Peer` holds its chain behind an `Arc`, its accessors unchanged
-  (research R4)
-- [ ] T009 Run the memory test again: SC-007 holds; both figures into the plan
+- [x] T008 M `chain/mod.rs`: a chain's links shared by its clones (`Arc<[Link]>`), its interface
+  unchanged (research R4)
+- [x] T009 Run the memory test again: SC-007 holds, its bound three windows (research R6); both
+  figures into the plan
 
 ## Phase 4: Documented and checked
 
-- [ ] T010 [P] `docs/transport.md`: what a connection holds and what bounds it, the heartbeat as
+- [x] T010 [P] `docs/transport.md`: what a connection holds and what bounds it, the heartbeat as
   released (AD-09), how memory is measured; `crates/cygnus-core/src/lists/mod.rs`: `Blacklist::new`
   says `Blacklist::default()` makes an empty one
-- [ ] T011 004 FR-044 `[implemented]` with **Code** and **Test**; its row leaves `specs/deviations.md`
+- [x] T011 004 FR-044 `[implemented]` with **Code** and **Test**; its row leaves `specs/deviations.md`
 - [ ] T012 The test binaries built first with two jobs; `mise run test`, `mise run clippy`,
   `mise run lint`, `mise run spec-status`; the lock unchanged; stale build output removed
 - [ ] T013 `/speckit-converge`

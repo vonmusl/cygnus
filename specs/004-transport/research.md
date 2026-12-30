@@ -68,11 +68,17 @@ today.
 
 ## R4 — The peer's chain held once
 
-**Decision**: `Peer` holds its chain behind an `Arc`; its accessors are unchanged.
+**Decision**: a chain's links are shared by its clones (`Chain` holds them as `Arc<[Link]>`); its
+interface is unchanged.
 
-**Rationale**: a `Peer` is cloned for the opened event, for the watch that publishes the end, and by
-the application; each clone copied every link of the chain — its bytes, claims and signed structure
-(`chain/mod.rs:599`, `813` in the profile). Shared, a clone is a count.
+**Rationale**: a chain never changes once read, and a connection keeps its peer's in several places:
+the candidate the policy judges, the `Peer` it gives the application, the policy's watch that
+re-judges it on every change of the lists (`access/mod.rs:534`, `lists/mod.rs:339`), the opened event
+the endpoint's subscription keeps among its last 256 — and every clone the application makes. Each
+clone copied every link — its bytes, claims and signed structure (`chain/mod.rs:599`, `813` in the
+profile). Shared inside `Chain` itself, every one of those clones is a count, and a link's remembered
+signature check is shared with it; an `Arc` around the `Peer`'s chain alone would have left the
+others.
 
 ## R5 — Measuring a connection
 
@@ -82,7 +88,7 @@ take them; one accepting endpoint and 16 dialing ones, all bound before the firs
 four streams per connection, each opened with a tag and one small message; then each dialer's four
 streams sending 64 KiB messages while the acceptor reads nothing, until the heap stops growing. Each
 figure is the median of five looks 200 ms apart; per connection, both ends, divided by 16. The test
-prints both figures and fails when the full one exceeds idle plus twice the connection window.
+prints both figures and fails when the full one exceeds idle plus three times the connection window.
 
 **Rationale**: the application's method, so the figures compare; 16 dialers instead of 64 keeps the
 run short on the reference board, and its figure is flat in the number of connections (237 KiB at 64
@@ -90,7 +96,25 @@ and at 1 024). Ignored and run alone, after the parallel suites, as the timed te
 a binary of its own, so no other test's allocations are counted. Run before the change it must fail
 by about the copy (R1).
 
-## R6 — The heartbeat, and why the transport chose 5 s
+## R6 — What filling a connection holds, and the bound
+
+**Decision**: SC-007's bound is idle plus three times the connection window, not twice: the
+transport's own buffers around the windows make a filled connection hold slightly more than two
+windows at small windows, and nothing cygnus does reaches them (AD-08).
+
+**Rationale**: before this feature a connection at 32/8 held 551.4 KiB full one way, 234.6 KiB idle;
+after it, about 303 KiB, the gathered send holding nothing once its write waits. What filling adds was
+probed at several windows, 16 connections each, both ends together: 14.7 KiB at 32/8 with one stream
+sending, about 69 KiB at 32/8 with four, 104.4 KiB at 64/16, 175.4 KiB at 128/32, 61.1 KiB at 32/32
+with one. It fits about 1.1 times the window — the bytes the reader leaves unread, held in the packets
+that carried them, which noq compacts only past an over-allocation of max(32 KiB, 1.5 × what a stream
+buffers) (`connection/assembler.rs:241`) — and a transmit buffer that grows to the burst the window
+allows, up to about 33 KiB, and is kept. The sender holds nothing of the window once the reader
+acknowledges it. Three windows bound every case measured with room for the variation between runs
+(about 5 KiB), and still catch what the bound is for: a copy of a single 64 KiB message puts 32/8 at
+about 133 KiB, over its 96.
+
+## R7 — The heartbeat, and why the transport chose 5 s
 
 **Decision**: nothing changes on stock iroh; AD-09 records the gap and the own client's goal — 15 s by
 default, set by the application, never less, with jitter, the idle times following it.

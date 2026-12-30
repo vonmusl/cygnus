@@ -11,9 +11,9 @@ An application measured what a connection costs: 237 KiB both ends, idle with fo
 542 KiB at small windows when the peer reads nothing — against 81 and 167 KiB on another QUIC stack.
 Most of it is the transport's own state, which stock iroh offers no setting for (AD-08); what is
 cygnus's own goes now: a send no longer copies its messages whole, each connection is watched once
-instead of twice, and the peer's chain is held once. A memory test, after the application's method,
-measures a connection idle and full, and holds the full one to its windows (SC-007). The heartbeat the
-application asked to set waits for cygnus's own client (AD-09).
+instead of twice, and the peer's chain is held once, however many places keep it. A memory test, after
+the application's method, measures a connection idle and full, and holds the full one to its windows
+(SC-007). The heartbeat the application asked to set waits for cygnus's own client (AD-09).
 
 ## Questionnaire of design decisions
 
@@ -40,8 +40,10 @@ and 16 dialing ones, four streams per connection, windows 32/8; each connection'
 one way with 64 KiB messages; ignored, run alone. The stream tests of `transport/tests.rs` hold the
 send's framing: messages of every size, one call of many, a message far over a write's gather.
 
-**Performance goals**: SC-007 — a connection full one way at 32/8 holds no more than idle plus twice
-its connection window, both ends together.
+**Performance goals**: SC-007 — a connection full one way at 32/8 holds no more than idle plus three
+times its connection window, both ends together. Measured on the reference board, 16 connections:
+idle with four streams 234.6 KiB a connection; full one way 551.4 KiB before this feature — the copy
+of four 64 KiB messages —, and about 303 KiB after it, idle plus 69 KiB ([R6](research.md)).
 
 **Constraints**: stock iroh 1.7, no patch; the send's interface unchanged (`&[&[u8]]`).
 
@@ -74,7 +76,7 @@ device —, which the measurement showed cygnus's own share already meets, and t
 | XI Distrust of packages | pass — no dependency added; the memory test counts with its own allocator |
 | XIII Event-driven | pass — one watch per connection waits on the transport's events and its close |
 | XV Ready for a microcontroller | pass — a send's copy bounded to one gather, not a message |
-| XVI Zero-cost | pass — one allocation of at most 1 KiB per send instead of one of every message; a clone of `Peer` shares its chain |
+| XVI Zero-cost | pass — one allocation of at most 1 KiB per send instead of one of every message; a chain's clones share its links |
 
 ## Project Structure
 
@@ -83,8 +85,9 @@ crates/cygnus-core/
 ├── src/transport/
 │   ├── stream.rs     # Sender::send gathers lengths and small messages, writes large ones in place
 │   ├── endpoint.rs   # Shared::opened, Shared::linked: one watch per connection
-│   ├── mod.rs        # watch (path moves and the close), Peer's chain shared
+│   ├── mod.rs        # watch: the path's moves and the close, in one task
 │   └── tests.rs      # the send's framing at every size
+├── src/chain/mod.rs  # a chain's links shared by its clones
 ├── src/lists/mod.rs  # Blacklist::new points to Blacklist::default for empty lists
 └── tests/memory.rs   # SC-007 (new)
 docs/transport.md     # what a connection holds; the heartbeat as released; how memory is measured

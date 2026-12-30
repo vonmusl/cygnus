@@ -41,6 +41,7 @@
 | `tests/lint.sh` | ShellCheck over every script, in a pinned container |
 | `tests/contracts/` | The structural contracts, each proven on its fixtures first |
 | `tests/fixtures/` | The fixtures the contracts prove themselves on |
+| `crates/cygnus-core/tests/memory.rs` | The test of what a connection holds, idle and written full one way, every allocation of its process counted by an allocator of its own, a binary of its own run alone (spec 004, SC-007) |
 | `crates/cygnus-core/tests/silence.rs` | The test that an endpoint with only its credentials, an empty relay map and a rule that allows relays sends nothing, a binary of its own |
 | `crates/cygnus-core/tests/simulated.rs` | The simulated networks: NAT routers, firewalls, links and iroh's relay server in Linux network namespaces, built by patchbay, and the scenarios a real network decides — a binary of its own, with no harness |
 | `tests/spec_format.rs` | The Rust twin of `tests/contracts/spec-format.sh`, run by the native suite once the workspace has a crate that holds it |

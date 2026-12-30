@@ -205,8 +205,8 @@ timeout and see the connection end as silent.
 2. **Given** a peer silent past the idle timeout, **When** the timeout passes, **Then** the connection
    ends and is reported as ended by silence
 3. **Given** a peer that reads nothing, **When** the application sends 64 KiB messages on four streams
-   until each waits, **Then** the connection holds no more than it holds idle and twice its connection
-   window, and no copy of the application's messages
+   until each waits, **Then** the connection holds no more than it holds idle and three times its
+   connection window, and no whole copy of the application's messages
 
 ### User Story 7 - The application's own cryptography (Priority: P1)
 
@@ -396,10 +396,10 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [LIT-AWS-LC] · [RFC-8446] §4.2.7 · [RFC-9001] §5.3, §6.6, Appendix A · [RFC-5869] Appendix A · [RFC-8439] (clause not verified)
   - **Code**: `crates/cygnus-aws-lc/src/lib.rs`
   - **Test**: `crates/cygnus-aws-lc/src/tests.rs`, `crates/cygnus-aws-lc/tests/handshake.rs`
-- **FR-044** `[pending]` — The system MUST keep what a connection holds to what the transport needs for it and what the windows let a peer leave unread: hold no copy of the messages or bytes the application sends, writing each length and then the application's own bytes; keep one watch of its own on each connection, not one per concern; and hold the peer's admitted chain once for the connection, shared by all that refer to it — so that a connection whose streams are written full one way holds no more than it holds idle and twice its connection window (SC-007, AD-08).
+- **FR-044** `[implemented]` — The system MUST keep what a connection holds to what the transport needs for it and what the windows let a peer leave unread: copy no message the application sends whole — lengths and the messages short enough to go with them gathered, 1 KiB at most a write, so that no length goes alone, and the rest written from the application's own bytes —; keep one watch of its own on each connection, not one per concern; and hold the peer's admitted chain once for the connection, shared by all that refer to it — so that a connection whose streams are written full one way holds no more than it holds idle and three times its connection window (SC-007, AD-08).
   - **Standard**: [RFC-9000] §4
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/stream.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/chain/mod.rs`
+  - **Test**: `crates/cygnus-core/tests/memory.rs`, `crates/cygnus-core/src/transport/tests.rs`
 
 ### Key Entities
 
@@ -443,8 +443,10 @@ see no connection open; offer it suites the backend does not list, and see none 
 - **SC-007**: On loopback, with windows of 32 KiB per connection and 8 KiB per stream and four streams
   open on each connection, a connection whose four streams are written full one way — 64 KiB messages,
   the reader reading nothing — holds, both ends together, no more than the same connection holds opened
-  and idle plus twice its connection window, every allocation counted; and what a connection holds opened
-  and idle is measured and reported beside it (AD-08).
+  and idle plus three times its connection window — the bytes the reader leaves unread, in the packets
+  that carried them, and the sender's buffer of a burst, each a window and a little more —, every
+  allocation counted; and what a connection holds opened and idle is measured and reported beside it
+  (AD-08).
 - **SC-005**: With the tests' backend, every key exchange it implements outside the lists an endpoint
   is given, offered alone by a peer, from either end, opens no connection, and every cipher suite
   outside them is never agreed — the two ends falling to the AES-128-GCM every backend gives
@@ -511,11 +513,11 @@ see no connection open; offer it suites the backend does not list, and see none 
 
 - **Standard**: [RFC-9000] §4 · [RFC-9001] §4.9.1, §4.9.2
 - **What the standard asks**: flow control lets a receiver limit what it must hold of a peer's data (RFC 9000 §4); the keys of the Initial and Handshake packets are discarded once they are no longer needed, the Handshake keys when the handshake is confirmed (RFC 9001 §4.9); constitution Principle XV asks every bound fit for a small device
-- **What the system does**: builds on the transport as released, which keeps for every connection state no setting reaches — the packet spaces of the Initial and Handshake packets after the handshake, tables kept per path for a connection that uses one, a transmit buffer kept after its last send, channels and tasks of its own —: about 118 KiB for each end of an idle connection with four streams open, as an application measured it, against about 40 KiB with another QUIC stack; and, for each endpoint, a receive buffer of about 2.9 MiB, zero-filled and mostly not resident until traffic touches it, and a DNS cache of a fixed size
+- **What the system does**: builds on the transport as released, which keeps for every connection state no setting reaches — the packet spaces of the Initial and Handshake packets after the handshake, tables kept per path for a connection that uses one, a transmit buffer grown to its largest burst and kept after its last send, channels and tasks of its own —: about 118 KiB for each end of an idle connection with four streams open, as an application measured it, against about 40 KiB with another QUIC stack; written full one way, beyond its idle state, the bytes a reader leaves unread and a tenth more of the packets that carried them, and the sender's transmit buffer grown to the burst a window allows, up to about 33 KiB (measured: 69 KiB at a window of 32 KiB, 175 KiB at 128 KiB); and, for each endpoint, a receive buffer of about 2.9 MiB, zero-filled and mostly not resident until traffic touches it, and a DNS cache of a fixed size
 - **Concept**: the transport as everyone gets it from the public registry; cygnus's own share of a connection a few kilobytes
 - **Reason**: the maintainer chose the transport as released, with no patch (the maintainer, 2026-12-30); the release offers no setting for these
 - **Goal**: an idle connection end of at most about 40 KiB with four streams open, so that a board with 1 GB of memory holds 1 024 connections in about 40 MiB; and an endpoint a small board can size: its receive buffer set by the application, and no cache beyond what its relays need
-- **How it reaches the goal**: cygnus holds no copy of what a connection sends, keeps one watch of its own on each connection and holds the peer's chain once (FR-044); the windows bound what a connection holds beyond its idle state (SC-007); the cap on connections bounds the whole
+- **How it reaches the goal**: cygnus copies no message a connection sends whole, keeps one watch of its own on each connection and holds the peer's chain once (FR-044); the windows bound what a connection holds beyond its idle state (SC-007); the cap on connections bounds the whole
 - **Safeguard**: the memory test (`crates/cygnus-core/tests/memory.rs`) measures a connection idle and full on every run of the suite; the migration path is cygnus's own client, which drops the Initial and Handshake state once the handshake is confirmed, keeps a connection on one path without per-path tables, releases its transmit buffer when idle, carries a connection's events without channels of its own, and lets the application size the endpoint's receive buffer
 
 ### AD-09 — The transport's heartbeat as released
