@@ -1,6 +1,6 @@
 # Implementation Plan: Streams read as they come, datagrams in batches
 
-**Branch**: `feature/029-streams-and-datagrams` | **Specification**: [spec.md](spec.md)
+**Branch**: `feature/029-streams-and-datagrams` | **Specification**: [spec.md](../../spec.md)
 
 **Input**: the three `[pending]` requirements this feature reopens in `specs/004-transport` — FR-010,
 FR-011, FR-012, `cygnus-core` —, with User Story 3's scenarios 4 and 5 and SC-006.
@@ -29,7 +29,9 @@ what a tunnel needs of datagrams.
 **Crates affected**: `cygnus-core` (`src/transport/`, `src/config/`); the workspace's lock is unchanged.
 
 **New dependencies**: `bytes` becomes one of `cygnus-core`'s own — already in the lock at 1.12.2
-through iroh, so nothing enters the lock ([R4](research.md)); the contract `cargo-deps.sh` lists it.
+through iroh, so nothing enters the lock ([R4](research.md)); the contract `cargo-deps.sh` lists it,
+and `wrapped-libraries.sh` lets it into `transport/` alone. Audit: none public; it is the tokio
+project's, and the buffer type of every crate of the transport under `cygnus-core` already.
 
 **Wire and disk formats**: none new; a one-way stream begins with its tag, as a bidirectional one does.
 
@@ -42,7 +44,11 @@ then bytes on one stream, a reader that does not read holding the sender, chunks
 datagrams several at once in each mode of a full buffer; the timed SC-006 test, run alone.
 
 **Performance goals**: SC-006 — 25 MiB/s or more for a 64 MiB body read in 1 MiB reads, and a thousand
-datagrams in one call all sent, on the reference board.
+datagrams in one call all sent, on the reference board. Measured there (Raspberry Pi 4, the build image,
+ChaCha20-Poly1305): 64 MiB in 1.84 s, **34.8 MiB/s**; a thousand datagrams sent in 40 ms. The timed test
+runs the QUIC stack and the tests' backend optimized, as the cryptography already was (the workspace's
+`profile.dev`); unoptimized, the same body crossed at 8 MiB/s, a figure of the debug build, not of the
+transport.
 
 **Constraints**: no copy on the datagram path; nothing dropped without the application's knowing;
 stock iroh 1.7, no patch.
