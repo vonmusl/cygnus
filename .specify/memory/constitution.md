@@ -205,10 +205,9 @@ implementation every name rests on, the identity's:
   application lists its own from those. It writes no primitive and no construction of its own, and is
   never a default: `cygnus-core` never depends on it, and an application that writes its own backend
   never compiles it.
-- **A backend of Rust alone, in a crate of its own.** `cygnus-rustcrypto` puts libcrux's ML-KEM
-  ([LIT-LIBCRUX]), formally verified, and RustCrypto's X25519, ChaCha20-Poly1305, AES-GCM and SHA-2
-  with its HMAC and HKDF ([LIT-RUSTCRYPTO]) behind `cygnus-core`'s interfaces, with the same picks and
-  the same profile as `cygnus-aws-lc`. It ships no generator: it takes every secret from the one the
+- **A backend of Rust alone, in a crate of its own.** `cygnus-rustcrypto` puts RustCrypto's ML-KEM,
+  X25519, ChaCha20-Poly1305, AES-GCM and SHA-2 with its HMAC and HKDF ([LIT-RUSTCRYPTO]) behind
+  `cygnus-core`'s interfaces, with the same picks and the same profile as `cygnus-aws-lc`. It ships no generator: it takes every secret from the one the
   application hands it, builds with no standard library (Principle XV), and is never a default. Its one
   construction — X25519MLKEM768's shares and secrets laid side by side as [TLS-MLKEM] fixes them — and
   its parts without a public audit are Accepted Deviations of the specification that offers it
@@ -232,7 +231,10 @@ implementation every name rests on, the identity's:
   NIST carried a back door ([LIT-DUAL-EC]), and NIST's curves grow from seeds never explained
   ([LIT-SAFECURVES]) —, and a post-quantum construction trusted for what can be checked in public,
   never for the institution that standardized it. Implementations with a public audit first
-  (Principle IV). `cygnus-vpn` and `cygnus-relay` choose their backends by this, and cygnus's
+  (Principle IV). For a program with no standard library, RustCrypto's implementations
+  ([LIT-RUSTCRYPTO]) — one family, written in the language alone, which the transport already
+  compiles in part —, so that a program on cygnus carries one set of them, not two
+  (the maintainer, 2026-12-31). `cygnus-vpn` and `cygnus-relay` choose their backends by this, and cygnus's
   documentation says it; the library imposes none of it.
 - **The transport's servers are checked by their own standard.** The TLS cygnus speaks to the servers
   of its transport's ecosystem — relays, their address discovery, DNS over HTTPS — carries what two

@@ -40,7 +40,7 @@ meant to shrink.
 - The interfaces of the backend's key exchanges and cipher suites (FR-032, FR-033): the TLS group and suite numbers, the shares, the seal, the open and the header mask they name
 - sntrup761 and X25519, `cygnus-sntrup761` (FR-042): the construction the crate is, a key exchange any backend may take
 - AWS-LC, X25519MLKEM768, X25519, ChaCha20-Poly1305, AES-256-GCM, `cygnus-aws-lc` (FR-043): the backend the crate is, and the primitives the constitution recommends — the requirement is that it offers those and nothing else
-- libcrux's ML-KEM-768, RustCrypto's X25519, ChaCha20-Poly1305, AES-GCM, SHA-2, HMAC and HKDF, X25519MLKEM768's layout, `cygnus-rustcrypto` (FR-045, SC-008): the backend the crate is — the requirement is that it offers FR-043's picks and draws every secret from the generator it is handed
+- RustCrypto's ML-KEM-768, X25519, ChaCha20-Poly1305, AES-GCM, SHA-2, HMAC and HKDF, X25519MLKEM768's layout, `cygnus-rustcrypto` (FR-045, SC-008): the backend the crate is — the requirement is that it offers FR-043's picks and draws every secret from the generator it is handed
 - The transport's random-number library and its hook (FR-046, SC-009, AD-06): the one place the transport as released lets a program choose where its randomness comes from
 - The Web PKI and its signature schemes (FR-034): what the transport's servers prove themselves by
 - The cryptographic backend and what it gives — key exchanges, cipher suites, the hash, keyed hash and key derivation of their key schedules, AES-128-GCM for QUIC's Initial packets, a Web PKI verifier, a generator (FR-037, FR-038, FR-040, SC-004, SC-005): what the backend must give is the interface's contract, and that cygnus compiles none of it is the requirement itself

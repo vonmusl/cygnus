@@ -58,8 +58,7 @@ which only a relay does.
 | `LIT-AWS-LC` | The backend `cygnus-aws-lc` offers: AWS-LC's primitives and generator |
 | `FIPS-203` | ML-KEM-768: its key pair and encapsulation, the randomness each takes, and the check of an encapsulation key |
 | `TLS-MLKEM` | X25519MLKEM768: its number, and how its shares and secret are laid out |
-| `LIT-LIBCRUX` | The ML-KEM-768 `cygnus-rustcrypto` offers |
-| `LIT-RUSTCRYPTO` | The X25519, AEADs, header protection, hashes, HMAC and HKDF `cygnus-rustcrypto` offers |
+| `LIT-RUSTCRYPTO` | The ML-KEM-768, X25519, AEADs, header protection, hashes, HMAC and HKDF `cygnus-rustcrypto` offers |
 | `LIT-GETRANDOM` | The hook through which a program feeds the transport's own draws from its generator |
 | `RFC-5869` | HKDF, the key derivation of every key schedule a backend gives |
 | `RFC-7748` | X25519 |
@@ -416,7 +415,7 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Code**: `crates/cygnus-core/src/transport/stream.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/chain/mod.rs`
   - **Test**: `crates/cygnus-core/tests/memory.rs`, `crates/cygnus-core/src/transport/tests.rs`
 - **FR-045** `[pending]` — The system MUST offer a backend in Rust alone in a crate of its own, `cygnus-rustcrypto`, apart from `cygnus-core` — which never depends on it —, implementing the interfaces of the backend (FR-032, FR-033, FR-037) with the key exchanges and cipher suites FR-043 names and nothing else — X25519MLKEM768 and X25519; ChaCha20-Poly1305, AES-256-GCM and the AES-128-GCM of QUIC's Initial packets, each suite with its confidentiality and integrity limits —, FR-043's one profile, and lists of the application's own from those, refused alike; shipping no generator — the backend is built with the application's, and draws every secret of every key exchange from the generator the endpoint hands it: X25519's private key, and ML-KEM-768's key pair and encapsulation from the randomness FIPS 203 names, so that the same bytes give the same shares —; laying out X25519MLKEM768 as TLS-MLKEM fixes it — the ML-KEM-768 share before the X25519 one, and ML-KEM's secret before X25519's —, refusing a share of the wrong length, an encapsulation key that fails FIPS 203's check and an all-zero X25519 secret; giving no check of a server's certificate under the Web PKI, so that a relay it reaches is one declared by its key (FR-034, FR-040); and building with no standard library (AD-10, AD-11).
-  - **Standard**: [LIT-LIBCRUX] · [LIT-RUSTCRYPTO] · [FIPS-203] · [TLS-MLKEM] · [RFC-7748] §6.1 · [RFC-8446] §4.2.7, §7.4.2 · [RFC-9001] §5.3, §5.4, §6.6, Appendix A · [RFC-5869] Appendix A · [RFC-8439] (clause not verified)
+  - **Standard**: [LIT-RUSTCRYPTO] · [FIPS-203] · [TLS-MLKEM] · [RFC-7748] §6.1 · [RFC-8446] §4.2.7, §7.4.2 · [RFC-9001] §5.3, §5.4, §6.6, Appendix A · [RFC-5869] Appendix A · [RFC-8439] (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-046** `[pending]` — The system MUST show an application how to draw every random byte of its program from its one generator — the backend's, and the transport's own draws through the one hook the transport's random-number library offers a program, set when the program is built — and prove it on every run of the tests: a program built with the hook set to a generator of the test's own, which its backend draws from too, dials, admits and exchanges messages on a stream, while that library has no other source and the test counts what it drew (AD-06).
@@ -475,8 +474,8 @@ see no connection open; offer it suites the backend does not list, and see none 
   outside them is never agreed — the two ends falling to the AES-128-GCM every backend gives
   (AD-05) —, in 100% of the tests.
 - **SC-008**: With `cygnus-rustcrypto` and a generator that gives the bytes a test chooses, every key
-  exchange it offers gives, from either end, the shares and the secret that the published test vectors
-  and an independent implementation give for the same bytes, and the same shares on every run, in 100%
+  exchange it offers gives, from either end, the shares and the secret that published test vectors or an
+  independent implementation give for the same bytes, and the same shares on every run, in 100%
   of the tests.
 - **SC-009**: A program whose transport's random-number library has no source but the application's
   generator, set through its hook, completes a handshake, an admission and an exchange of messages on a
@@ -562,22 +561,21 @@ see no connection open; offer it suites the backend does not list, and see none 
 
 ### AD-10 — A backend of Rust alone, in part without a public audit
 
-- **Standard**: [LIT-LIBCRUX] · [LIT-RUSTCRYPTO] · [FIPS-203] (clause not verified)
+- **Standard**: [LIT-RUSTCRYPTO] · [FIPS-203] (clause not verified)
 - **What the standard asks**: nothing about audits; constitution Principle IV asks for an audited implementation first
-- **What the system does**: `cygnus-rustcrypto` computes ML-KEM-768 with libcrux's implementation, formally verified with hax and F*, but with no public security audit found, at a release below 0.1; X25519 with x25519-dalek over curve25519-dalek, a large part of which is formally verified, with no public audit of the release; and SHA-2, HMAC and HKDF with RustCrypto's implementations, which state no audit; its AEADs and ciphers — ChaCha20-Poly1305, AES-GCM, ChaCha20, AES — carry the one audit NCC Group made of them, with no significant finding (FR-045)
-- **Concept**: implementations that build with no standard library and take every random byte from the caller, verified where no audit exists
-- **Reason**: an application must draw every secret from its own generator, and AWS-LC offers no supported way to hand ML-KEM its randomness (the maintainer, 2026-12-31: Q42); no audited implementation of ML-KEM takes its randomness from the caller in Rust alone
-- **Goal**: a backend in which every secret comes from the application's generator, buildable down to a microcontroller (constitution, Principle XV)
-- **How it reaches the goal**: the formal proofs stand where an audit is missing for ML-KEM; the session secret of X25519MLKEM768 depends on both halves; X25519's curve arithmetic is in large part verified
-- **Safeguard**: every primitive is tested against its published vectors — FIPS 203's and the TLS hybrid's, RFC 7748's, RFC 8439's, RFC 9001's, RFC 5869's — and a handshake with `cygnus-aws-lc` on the other end agrees what both list (SC-008); the versions are pinned in the lock and raised only after the same tests; the crate lives apart, so no application compiles it unless it chooses it; the migration path is each piece's audited release, at the maintainer's decision
-
+- **What the system does**: `cygnus-rustcrypto` computes ML-KEM-768 with RustCrypto's implementation, which says it has never been independently audited — its key pair from a seed and its encapsulation from given bytes, the latter an interface the crate marks as for those who know what they do —; X25519 with x25519-dalek over curve25519-dalek, a large part of which is formally verified, with no public audit of the release; and SHA-2, HMAC and HKDF with RustCrypto's implementations, which state no audit; its AEADs and ciphers — ChaCha20-Poly1305, AES-GCM, ChaCha20, AES — carry the one audit NCC Group made of them, with no significant finding (FR-045)
+- **Concept**: one family of implementations, in the language alone, that builds with no standard library and takes every random byte from the caller — the transport already compiles part of it, ML-KEM among it
+- **Reason**: an application must draw every secret from its own generator, and AWS-LC offers no supported way to hand ML-KEM its randomness (the maintainer, 2026-12-31: Q42); RustCrypto is cygnus's choice for a program with no standard library, so that a program carries one set of implementations, not two (the maintainer, 2026-12-31); no audited ML-KEM takes the caller's randomness in Rust alone
+- **Goal**: a backend in which every secret comes from the application's generator, buildable down to a microcontroller (constitution, Principle XV), each piece audited
+- **How it reaches the goal**: in part: the AEADs and ciphers are audited; the session secret of X25519MLKEM768 depends on both halves, so a fault of one alone does not give it away; X25519's curve arithmetic is in large part verified
+- **Safeguard**: every primitive is tested against published or independent vectors — ML-KEM-768's key pairs and encapsulations against OpenSSL's, RFC 7748's, RFC 8439's, RFC 9001's, RFC 5869's — and a handshake with `cygnus-aws-lc` on the other end agrees what both list, from either end (SC-008); the versions are pinned in the lock and raised only after the same tests; the crate lives apart, so no application compiles it unless it chooses it; the migration path is each piece's audited release, at the maintainer's decision
 ### AD-11 — The X25519MLKEM768 combination written in cygnus
 
 - **Standard**: [TLS-MLKEM] · [RFC-7748] §6.1 · [RFC-8446] §7.4.2 (clause not verified)
 - **What the standard asks**: the hybrid's client share is the ML-KEM-768 encapsulation key followed by the X25519 share, the server's the ML-KEM-768 ciphertext followed by its X25519 share, and the secret ML-KEM's followed by X25519's; X25519 refuses an all-zero shared secret
 - **What the system does**: `cygnus-rustcrypto` lays the two halves side by side in its own code, as the draft fixes them, rather than through an audited library's group (FR-045)
 - **Concept**: a small, reviewed piece of glue between two primitives, the layout the draft fixes and nothing more
-- **Reason**: no audited library offers the hybrid group in Rust alone with every secret drawn from the caller's generator
+- **Reason**: no audited library offers the hybrid group in Rust alone with every secret drawn from the caller's generator, and RustCrypto's ML-KEM offers none
 - **Goal**: X25519MLKEM768 as every TLS 1.3 stack that speaks it agrees it
 - **How it reaches the goal**: the concatenated secret feeds TLS 1.3's key schedule, which hashes it with the transcript
 - **Safeguard**: the code is short; a share of the wrong length, an encapsulation key that fails FIPS 203's check and an all-zero X25519 secret are refused; a handshake with `cygnus-aws-lc`'s group, AWS-LC's own combination, agrees it from either end (SC-008); the migration path is an audited hybrid group that takes the caller's randomness, at the maintainer's decision
