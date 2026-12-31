@@ -1,8 +1,10 @@
-<p align="center">
-  <img width="220" height="220" src="logo/cygnus.svg" alt="The cygnus logo: the Swan's cross, in sky blue, bridging Vega and Altair inside the Summer Triangle, in light red, on a night sky with the Milky Way">
-</p>
-
 # cygnus
+
+[![Crates.io](https://img.shields.io/crates/v/cygnus-core.svg)](https://crates.io/crates/cygnus-core)
+[![Docs.rs](https://docs.rs/cygnus-core/badge.svg)](https://docs.rs/cygnus-core)
+[![dependency status](https://deps.rs/repo/github/vonmusl/cygnus/status.svg)](https://deps.rs/repo/github/vonmusl/cygnus)
+
+<img width="220" height="220" src="logo/cygnus.svg" alt="The cygnus logo: the Swan's cross, in sky blue, bridging Vega and Altair inside the Summer Triangle, in light red, on a night sky with the Milky Way">
 
 **Every computer you own, one address away — from anywhere, with nobody in the middle.**
 

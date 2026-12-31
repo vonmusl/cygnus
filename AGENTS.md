@@ -203,7 +203,7 @@ These are the constitution's hard rules, with the detail an author needs.
 
 ## README style
 
-Every `README.md` follows one pattern: in the repository's own `README.md`, the logo first, centred above everything else (`logo/cygnus.svg`); `# title` (the repository name only); a bold one-sentence subtitle; `## 📚 Contents` with emoji-prefixed entries and no backticks in its links; `## 💡 About` in prose; one `##` section per topic, with a `---` divider between **every** `##` section. **No bullet lists for descriptive content**: prose paragraphs, each led by a single emoji. Tables for structured data, `>` blockquotes for warnings, numbered lists only for strict sequences, code blocks for every command. No `#####` headings. Files under `docs/` follow the same prose style; specifications follow the Spec Kit template instead.
+Every `README.md` follows one pattern: `# title` (the repository name only); in the repository's own `README.md`, three badges under it — `cygnus-core`'s version on crates.io, its documentation on docs.rs and the dependencies' state on deps.rs —, then the logo (`logo/cygnus.svg`), aligned left; a bold one-sentence subtitle; `## 📚 Contents` with emoji-prefixed entries and no backticks in its links; `## 💡 About` in prose; one `##` section per topic, with a `---` divider between **every** `##` section. **No bullet lists for descriptive content**: prose paragraphs, each led by a single emoji. Tables for structured data, `>` blockquotes for warnings, numbered lists only for strict sequences, code blocks for every command. No `#####` headings. Files under `docs/` follow the same prose style; specifications follow the Spec Kit template instead.
 
 ---
 
