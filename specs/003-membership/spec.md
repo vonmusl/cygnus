@@ -11,7 +11,8 @@ a key the network's root granted the role `lists` signs. Then the **access rules
 each names, through a selector over the proven chain, who may hold the links that carry the network's
 records, who may open a tunnel to the node, to whom the node may open one, and which announced relays
 it accepts; with no rule, nothing connects. Rules speak of identities and of the underlay's IP addresses
-only — ports and protocols are the host firewall's. Revocations and rules can change while connections are open,
+only — ports and protocols are the application's to filter, inside the tunnels it carries, as
+`cygnus-vpn`'s firewall does (`specs/014-vpn`). Revocations and rules can change while connections are open,
 and every open connection is judged again at once. cygnus also offers, as a policy of its own, the
 **whitelist** of groups — an authority and a depth each — a peer is admitted into the first of.
 
@@ -23,7 +24,7 @@ revocations and the rules; judging open connections again when any of them chang
 the closing of a connection (`specs/004-transport`); how the lists and rules are given
 (`specs/005-configuration`, and `specs/014-vpn` for the files an operator writes); carrying revocation
 lists among a network's members (`specs/007-lookup`); filtering by port or protocol, which belongs to
-the host's firewall.
+the application — `cygnus-vpn`'s firewall (`specs/014-vpn`).
 
 ## Normative References
 
@@ -198,8 +199,9 @@ and a peer of no group refused.
 | `out` | The node may open a tunnel to the peer | The application's connection, on the dialing side |
 | `relay` | The node accepts to go through a relay the network announces | No connection: the relay client's choice (`specs/013-relays`) |
 
-Once a tunnel is open, its packets flow both ways; to stop a peer from opening connections of its own
-inside a tunnel the node opened, the host's firewall drops what is new on the interface.
+Once a tunnel is open, its packets flow both ways; what passes inside it is the application's to
+filter — in `cygnus-vpn`, a firewall that lets a peer open nothing of its own inside a tunnel the node
+opened unless one of its rules allows it (`specs/014-vpn`).
 
 ### Selectors
 
@@ -271,8 +273,9 @@ authority's own key holds no link, so no role: only `key:` and `anyone` match it
   cygnus enforces what it is given.
 - A network's revocation lists reach its members through the replication (`specs/007-lookup`) or from the
   application; cygnus checks each one, wherever it came from.
-- Allowing a peer opens every port of the node to it; filtering by port is the host firewall's, over
-  the addresses `cygnus-vpn` has proven.
+- Allowing a peer lets it open a tunnel, and decides nothing about what passes inside one: that is the
+  application's — `cygnus-vpn` filters every packet by protocol, port and the identity a chain proves
+  (`specs/014-vpn`).
 
 ## Related Documentation
 

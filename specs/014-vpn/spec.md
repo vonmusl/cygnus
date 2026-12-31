@@ -4,13 +4,19 @@
 
 ## Purpose and Scope
 
-`cygnus-vpn` is the application this repository builds on `cygnus-core`, the command `cygnus`. It reads the
-operator's configuration from files, opens one endpoint for each local member of each network, and
-carries IPv6 packets between a tunnel device and the admitted peers of each network, as datagrams on
-the connection between the two ends. An identity — a key file — may belong to several networks, and a
-network may hold several local identities. Every packet that leaves a tunnel is checked against its
-sender's proven address and the routes declared behind it; a packet to an address no rule lets the
-node reach is answered at once. The configuration is one block grammar, whether it is kept in one file
+`cygnus-vpn` is the application this repository builds on `cygnus-core`, the command `cygnus`, and it
+follows Nebula's design ([LIT-NEBULA]) wherever the constitution does not ask otherwise (Principle I):
+a firewall over the identities a chain proves, addresses and routes a network grants its members, a
+tunnel device and the packets that cross it — inside QUIC, on iroh's protocol, where Nebula has a wire
+of its own. It reads the operator's configuration from files, opens one endpoint for each local member
+of each network, and carries IP packets — IPv6, and IPv4 between the addresses a network grants —
+between a tunnel device and the admitted peers of each network, as datagrams on the connection between
+the two ends. An identity — a key file — may belong to several networks, and a network may hold
+several local identities. Every packet that crosses a tunnel passes the member's firewall, which lets a
+protocol and a port through to the identities a chain proves — as Nebula's lets them through to the
+groups a certificate holds — and lets a flow it allowed answer; every packet that leaves a tunnel is
+checked against its sender's addresses and the routes its network grants it; a packet the node may not
+send is answered at once. The configuration is one block grammar, whether it is kept in one file
 or in many, and the tools check it, show it, format it and explain its verdicts. Each network's members'
 records and revocation lists are replicated among its members with merkv over egregora, on connections
 `cygnus-core` admitted, each network's table a merkv collection held in memory, the store
@@ -21,14 +27,19 @@ alone, with no relay and no Internet.
 alone (constitution, Principle VII); `cygnus-vpn` gives each key its names — Yggdrasil's derivation: an
 identifier, an address under the network's prefix octet, a /64 subnet and a UUID —, which carry the
 key's own leading bits, convert into one another without loss, and each give those bits back as a
-partial key; and it finds a member's whole key from its address in the network's table.
+partial key; and it finds a member's whole key from its address in the network's table. A network may
+also grant a member addresses of its own choosing — IPv6 or IPv4 — and routes to the networks behind
+it, each signed by a key on the member's chain within what that key was itself granted, as Nebula's
+certificate authority signs a host's networks and the networks behind it.
 
 **In scope**: the configuration files — their grammar, includes, named objects and collections, the
 levels relays and rules are given at —; key files; the command line —
 `init`, `check`, `show`, `fmt`, `explain`, `chain inspect`, `run` —; reloading; the log of refusals;
 an endpoint per member; prefix octets per network; the tunnel device; forwarding by exact match;
-routes behind a peer; checking every packet's source; the packet size, the answer to a packet too big
-and to one refused; the first packets of a tunnel; connections kept warm; names; batching; events; the
+the addresses and routes a network grants its members, and the routes the configuration installs
+through them; IPv4 between granted addresses; the firewall — its rules, the flows it tracks, what it
+answers —; checking every packet's source; the packet size, the answer to a packet too big and to one
+refused; the first packets of a tunnel; connections kept warm; names; batching; events; the
 local-network profile; replicating each network's records and revocation lists, and the overlay that
 carries them; the names a key gives — identifier, address, subnet, UUID, partial key —, their text forms
 and the conversions between them, the prefix octet addresses are placed under, and finding a member's
@@ -37,7 +48,7 @@ key from its address.
 **Out of scope**: the mechanisms of `cygnus-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
 merkv's and egregora's own mechanisms, each specified in its own repository; the relay server, which is
 `cygnus-relay`'s and configured in its own files (`specs/013-relays`, FR-016);
-filtering by port or protocol, which is the host firewall's; private keys sealed under a passphrase;
+the bytes a grant is carried in, and the tools that make one; private keys sealed under a passphrase;
 other operating systems than Linux.
 
 ## Normative References
@@ -57,6 +68,12 @@ other operating systems than Linux.
 | `NIST-800-53` | Least functionality, audit records of refusals, input validation, error handling |
 | `LIT-MERKV` | The store each network's records and revocation lists are kept and replicated in |
 | `LIT-EGREGORA` | The overlay that carries the replication among a network's members |
+| `LIT-NEBULA` | The model `cygnus-vpn` follows: its firewall, the addresses and routes a network grants, the tunnel |
+| `RFC-6092` | The flows the firewall tracks, how long each stays idle, and the ICMP errors that belong to one |
+| `RFC-791` | The IPv4 packet the tunnel carries between granted addresses |
+| `RFC-1191` | The answer to an IPv4 packet too big that may not be fragmented |
+| `RFC-1812` | The ICMP answer, for IPv4, to a packet administratively refused |
+| `RFC-9293` | The reset that answers a TCP segment the firewall refuses |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -64,7 +81,8 @@ other operating systems than Linux.
 
 An operator makes a root and a chain for each machine with the repository's tooling, runs `cygnus init`,
 names the root and the key files, and starts `cygnus run` on two machines. Each reaches the other's
-address; nobody else does.
+address — pings cross, as the firewall `cygnus init` writes lets ICMP in and everything out —; nobody
+else does.
 
 **Why this priority**: it is the VPN.
 
@@ -115,8 +133,8 @@ millisecond, with an ICMPv6 answer.
 
 **Acceptance Scenarios**:
 
-1. **Given** a packet from a peer whose source is neither its address, its subnet, nor in its declared
-   routes, **When** it arrives, **Then** it is dropped
+1. **Given** a packet from a peer whose source is neither one of its addresses, nor in its subnet, nor in
+   a route its network grants it, **When** it arrives, **Then** it is dropped
 2. **Given** a packet to an address no `out` rule allows, **When** it is sent, **Then** the sender gets
    an ICMPv6 answer that it is administratively prohibited
 
@@ -247,6 +265,62 @@ alone and see the connection open directly between the two.
 3. **Given** an address no record holds, **When** a member looks it up, **Then** it gets at once an
    error naming the address
 
+---
+
+### User Story 10 - Only the ports the network opens, to whom it opens them (Priority: P1)
+
+An operator lets the group `admins` reach port 22 of a server, lets everyone ping it, and lets the
+server reach anyone on any port. A member of `admins` opens a shell on the server; a member outside the
+group sends to port 22 and nothing reaches the server; the server's own connections out are answered.
+
+**Why this priority**: admitting a peer must not open every port of the node to it; who may reach what
+is the network's to say, by who the sender is, as Nebula's firewall says it.
+
+**Independent Test**: three members in containers — a server, one whose chain grants `admins`, one
+whose chain does not; write the three rules; open TCP to port 22 from each; ping from each; open a
+connection from the server to each and see the replies come back; reload without the `admins` rule
+and see the open shell cut.
+
+**Acceptance Scenarios**:
+
+1. **Given** a rule letting `group:admins` in on TCP port 22, **When** a member whose chain grants
+   `admins` connects to that port, **Then** the connection opens and its packets flow both ways
+2. **Given** the same rules, **When** a member whose chain does not grant `admins` sends to port 22,
+   **Then** the packet is dropped and logged, and nothing answers it
+3. **Given** a rule letting the server out to anyone, **When** the server connects to a peer, **Then**
+   the peer's replies pass the server's firewall, though no rule lets that peer in
+4. **Given** an open connection a rule allowed, **When** a reload takes that rule out, **Then** the
+   connection's next packet is refused
+5. **Given** a rule that names `groups:admins,ops`, **When** a member whose chain grants `admins`
+   alone sends, **Then** it is refused; **When** one whose chain grants both sends, **Then** it passes
+
+---
+
+### User Story 11 - The addresses and routes a network grants (Priority: P2)
+
+A network's root grants a member the IPv4 address `10.42.0.1/16` and the route `192.168.1.0/24`, the
+office network behind it. Another member reaches `10.42.0.1`, and a printer at `192.168.1.20` through
+it; a member granted neither cannot send from either.
+
+**Why this priority**: software that speaks only IPv4, an address plan an operator lays out and the
+networks behind a member need names a key does not give; signed by the network, they cannot be taken.
+
+**Independent Test**: grant one member an IPv4 address and a route, and an issuer a range it then
+grants beyond; reach the address and a host behind the route from another member; inject packets from
+the granted address and route through a member not granted them; see the grant beyond the issuer's
+range refused.
+
+**Acceptance Scenarios**:
+
+1. **Given** a member granted `10.42.0.1/16`, **When** another member of the network sends to
+   `10.42.0.1`, **Then** the packet reaches it, IPv4 end to end
+2. **Given** a member granted the route `192.168.1.0/24`, and a configuration that installs that route
+   through it, **When** another member sends to `192.168.1.20`, **Then** the packet goes to that member
+3. **Given** a member not granted that route, **When** it sends a packet whose source lies in it,
+   **Then** the packet is dropped
+4. **Given** an issuer granted `10.42.0.0/24`, **When** it grants a member `10.42.1.5/16`, **Then** the
+   grant is refused, and the member keeps the address its key gives
+
 ### Edge Cases
 
 - Two networks on one host with the same prefix octet are refused: their routes would overlap.
@@ -274,6 +348,14 @@ alone and see the connection open directly between the two.
   address with: each leading zero bit doubles the work.
 - A subnet that two records match fails the lookup, naming both keys, rather than choosing one: a
   member willing to make about 2^49 keys could match another's subnet.
+- An address granted to two members of a network, or held in two networks of the host, is used for
+  neither: the lookup fails naming both keys, and the operator is told.
+- A grant beyond what its signer was granted is refused; the member keeps every other name it has.
+- A network that grants no IPv4 address carries no IPv4 packet.
+- A fragment that carries no port of its own matches a rule whose port is `fragment` or `any`, and no
+  rule that names a port.
+- A full table of flows refuses new flows, logged, until one ends; the flows it holds go on.
+- A packet to a multicast address is dropped, never answered.
 
 ## Requirements *(mandatory)*
 
@@ -299,23 +381,23 @@ alone and see the connection open directly between the two.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-006** `[pending]` — The system MUST resolve a member's home and dial relays from the levels they are written at — the whole configuration, the network, the member —, each level inheriting what it does not name, replacing the list it names, removing the relays it excludes, or naming none; and a member's rules as the union of its network's and its own, unless the member says it inherits none.
+- **FR-006** `[pending]` — The system MUST resolve a member's home and dial relays from the levels they are written at — the whole configuration, the network, the member —, each level inheriting what it does not name, replacing the list it names, removing the relays it excludes, or naming none; and a member's rules — of tunnels and of the firewall — as the union of its network's and its own, unless the member says it inherits none.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-007** `[pending]` — The system MUST refuse a rule that names a root no network declares, and two networks on one host under the same prefix octet; and warn, on every check, of a rule that allows any root or anyone, and of a member whose dial relays share none with the home relays of the peers its rules allow it to reach.
-  - **Standard**: —
+- **FR-007** `[pending]` — The system MUST refuse a rule — of tunnels or of the firewall — that names a root no network declares, a `groups:` selector in a rule of tunnels, which is the firewall's alone, and two networks on one host under the same prefix octet; and warn, on every check, of a rule that allows any root or anyone — of the firewall, one that lets anyone in on every port —, of an idle time of the firewall below what [RFC-6092] allows, and of a member whose dial relays share none with the home relays of the peers its rules allow it to reach.
+  - **Standard**: [RFC-6092] §3.2.2 REC-12, §3.2.3 REC-14, §3.3.1 REC-35
   - **Code**: —
   - **Test**: —
 - **FR-008** `[pending]` — The system MUST offer the commands of the table *Commands*, each doing what the table says, and none of them making a key or signing a link.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-009** `[pending]` — The system MUST reload its configuration atomically: one with any error leaves the configuration in force untouched and logs why; one without error replaces it whole, every open connection then judged again under the new rules.
+- **FR-009** `[pending]` — The system MUST reload its configuration atomically: one with any error leaves the configuration in force untouched and logs why; one without error replaces it whole, every open connection then judged again under the new rules, and every flow the firewall tracks judged again under its new rules, the ones no rule allows any more ended.
   - **Standard**: [NIST-800-53] CM-3 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-010** `[pending]` — The system MUST log every refusal — of a peer, a packet or a relay — with the identity, the direction and the reason — no rule, a chain that does not validate, a revocation, a relay not declared —, at most once a second for the same identity, direction and reason, saying how many it left out.
+- **FR-010** `[pending]` — The system MUST log every refusal — of a peer, a packet, a flow, a grant or a relay — with the identity, the direction and the reason — no rule, no firewall rule for that protocol and port, a source not its sender's, a full table of flows, a grant beyond its signer's, a chain that does not validate, a revocation, a relay not declared —, and for a packet its protocol and ports, at most once a second for the same identity, direction and reason, saying how many it left out.
   - **Standard**: [NIST-800-53] AU-3 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -331,24 +413,24 @@ alone and see the connection open directly between the two.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-014** `[pending]` — The system MUST carry the tunnelled packets of every network through one tunnel device, holding each member's address and subnet, with an inner MTU of 1 280 bytes unless the configuration names another.
+- **FR-014** `[pending]` — The system MUST carry the tunnelled packets of every network through one tunnel device, holding each member's addresses — the one its key gives and those its network grants, IPv6 and IPv4 — and its subnet, with an inner MTU of 1 280 bytes unless the configuration names another.
   - **Standard**: [RFC-8200] §5 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-015** `[pending]` — The system MUST carry every tunnelled packet as one datagram on the connection between its two ends, never on a stream; answer a packet larger than the connection's datagram maximum with an ICMPv6 Packet Too Big that names the maximum; and clamp the maximum segment size of the TCP connections it carries to what fits.
-  - **Standard**: [RFC-9221] §5 · [RFC-4443] §3.2 (clause not verified)
+- **FR-015** `[pending]` — The system MUST carry every tunnelled packet as one datagram on the connection between its two ends, never on a stream; answer a packet larger than the connection's datagram maximum with an ICMPv6 Packet Too Big that names the maximum — for IPv4, with an ICMP Destination Unreachable, fragmentation needed, that names it, when the packet may not be fragmented, and by fragmenting it to fit when it may —; and clamp the maximum segment size of the TCP connections it carries to what fits.
+  - **Standard**: [RFC-1191] §4 · [RFC-9221] §5 · [RFC-4443] §3.2 · [RFC-791] §2.3 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-016** `[pending]` — The system MUST forward a packet to the member whose address or subnet is its destination by an exact lookup, and only to the routes peers declare by the longest prefix that holds it; the member's key coming from the network's membership table (`specs/007-lookup`) or from the peers the configuration names.
+- **FR-016** `[pending]` — The system MUST forward a packet to the member whose address — the one its key gives or one its network grants it — or subnet is its destination, by an exact lookup; and a packet to a network behind a member only through a route the configuration installs through that member and its network grants it, the longest prefix that holds the destination deciding; the member's key coming from the network's membership table (`specs/007-lookup`) or from the peers the configuration names.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-017** `[pending]` — The system MUST drop every packet that leaves a tunnel unless its source is its sender's proven address, lies in its sender's subnet, or lies in a route the configuration declares behind that sender, logging the drop as FR-010 says.
+- **FR-017** `[pending]` — The system MUST drop every packet that leaves a tunnel unless its source is one of its sender's addresses — the one its proven key gives, or one its network grants it —, lies in its sender's subnet, or lies in a route its network grants that sender, logging the drop as FR-010 says.
   - **Standard**: [NIST-800-53] SC-7 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-018** `[pending]` — The system MUST answer a packet to an address no rule lets the node open a tunnel to with an ICMPv6 Destination Unreachable, administratively prohibited — or drop it silently where the configuration asks —, at once.
-  - **Standard**: [RFC-4443] §3.1 (clause not verified)
+- **FR-018** `[pending]` — The system MUST answer a packet to an address no rule lets the node open a tunnel to with an ICMPv6 Destination Unreachable, administratively prohibited — for IPv4, an ICMP Destination Unreachable, communication administratively prohibited — or drop it silently where the configuration asks —, at once; and never answer a packet sent to a multicast address.
+  - **Standard**: [RFC-1812] §5.2.7.1 · [RFC-4443] §3.1, §2.4 (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-019** `[pending]` — The system MUST hold the first packets to a peer while the tunnel to it opens, within the bounds of the table *Limits*, and send them once it is open, dropping those that outlive the bound.
@@ -363,8 +445,8 @@ alone and see the connection open directly between the two.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-022** `[pending]` — The system MUST read and write packets in batches where the host offers it — on the tunnel device and on the UDP socket —, and keep the queue of datagrams waiting to be sent within the bound of the table *Limits*.
-  - **Standard**: —
+- **FR-022** `[pending]` — The system MUST read and write packets in batches where the host offers it — on the tunnel device and on the UDP socket —, read the tunnel device on as many queues at once as the configuration names, one by default, as Nebula's routines do, and keep the queue of datagrams waiting to be sent within the bound of the table *Limits*.
+  - **Standard**: [LIT-NEBULA] `routines` (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-023** `[pending]` — The system MUST publish, as they happen, a peer connected or gone, a path that became direct or relayed, and a peer revoked.
@@ -429,16 +511,46 @@ alone and see the connection open directly between the two.
   - **Code**: —
   - **Test**: —
 
+- **FR-038** `[pending]` — The system MUST filter every packet that crosses a tunnel through its member's firewall — a packet that comes from a peer by the firewall's inbound rules, one the node sends to a peer by its outbound rules —; let a packet pass only when a rule allows it, or when it belongs to a flow the firewall tracks (FR-040); and let nothing pass, in either direction, when no rule is given.
+  - **Standard**: [LIT-NEBULA] `config/firewall` (clause not verified) · [NIST-800-53] SC-7 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-039** `[pending]` — The system MUST let a firewall rule allow a packet only when the packet matches every part the rule names: its protocol — any, TCP, UDP, or ICMP, which is ICMPv6 for an IPv6 packet, another protocol only under any —; its destination port — any, which every packet matches, one, a range, or `fragment`, which a fragment that carries no port matches, a rule for ICMP naming none —; the peer, read from the connection the packet travels on, as its chain proves it — a key, a root, an authority and a depth, a group, every group of a set at once, any root, anyone, or a definition of them —; the peer's inner network, when the rule names one; and the node's inner network — when the rule names none, the member's own addresses and subnet, so that a route behind the member is opened only by a rule that names it.
+  - **Standard**: [LIT-NEBULA] `config/firewall` (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-040** `[pending]` — The system MUST track every flow a rule allowed — by its protocol, its two addresses and its two ports, or for ICMP its identifier — so that the packets of its other direction pass, and the ICMP errors about it with them; end a flow when it has stayed idle as long as the table *Limits* gives for its protocol and its state, or the configuration sets, or when its tunnel closes, never on an ICMP message; and hold at most as many flows for a member as the table *Limits* bounds, refusing a new flow while the table is full, logged as FR-010 says.
+  - **Standard**: [RFC-6092] §3.2.2 REC-12, §3.2.3 REC-14, REC-16, REC-18, REC-19, §3.3.1 REC-35 · [LIT-NEBULA] `firewall.conntrack` (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-041** `[pending]` — The system MUST drop a packet its firewall refuses — the default for one that comes from a peer, so that nothing answers a peer the rules shut out — or answer it — the default for one the node sends, so that a refused destination costs no timeout —: a TCP segment with a reset, anything else with an ICMPv6 Destination Unreachable, administratively prohibited, or for IPv4 an ICMP Destination Unreachable, communication administratively prohibited; each direction as the configuration sets.
+  - **Standard**: [RFC-9293] §3.5.2 · [RFC-1812] §5.2.7.1 · [RFC-4443] §3.1 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-042** `[pending]` — The system MUST take a member's granted addresses — IPv6 or IPv4, each with the length of the network it lives in — and its granted routes — the IPv6 and IPv4 networks behind it — only from grants signed by a key on its proven chain, each within what the key above it was itself granted, the network's root granting any; refuse a grant beyond its signer's, logging it as FR-010 says; and take no address or route of a member from the configuration or from the member's own word.
+  - **Standard**: [LIT-NEBULA] `config/pki` (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-043** `[pending]` — The system MUST hold a member's granted addresses on the tunnel device beside the one its key gives, sending the networks they live in into the tunnel; find a member's key from a granted address in its network's table alone, with no message sent, as from the address its key gives (FR-037); and use for neither an address granted to two members of a network, or held in two networks of the host, failing its lookup with both keys named.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
+- **FR-044** `[pending]` — The system MUST carry IPv4 packets only between the IPv4 addresses networks grant and through the IPv4 routes they grant, under the same firewall, the same check of every source and the same answers as IPv6 packets; and carry none in a network that grants no IPv4 address.
+  - **Standard**: [RFC-791] (clause not verified)
+  - **Code**: —
+  - **Test**: —
+
 ### Commands
 
 | Command | What it does |
 |---|---|
-| `cygnus init` | Writes a commented starting configuration that already holds every explicit line a working network needs — its root, `allow control`, `allow in`, `allow out`, and a relay of the owner's own to fill in, never a third party's — and how to filter ports in the host's firewall |
+| `cygnus init` | Writes a commented starting configuration that already holds every explicit line a working network needs — its root, `allow control`, `allow in`, `allow out`, a relay of the owner's own to fill in, never a third party's, and a firewall that lets everything out and ICMP in, as Nebula's example does — and how to open a port to a group |
 | `cygnus check` | Reads the whole configuration and the files it names, and gives every error and every warning with its file and line |
 | `cygnus show` | Gives the configuration in force, merged, each item with the file and line it came from |
 | `cygnus fmt` | Writes a configuration file in its canonical form |
 | `cygnus explain <key> <direction>` | Names the rule that allows that key in that direction, or says that none does and why |
-| `cygnus chain inspect <file>` | Shows a chain in readable form: every link's issuer, subject, time, identifier, roles, groups and grants |
+| `cygnus explain <key> in\|out <protocol> [<port>]` | Names the firewall rule that lets such a packet in from that key or out to it, or says that none does and why |
+| `cygnus chain inspect <file>` | Shows a chain in readable form: every link's issuer, subject, time, identifier, roles, groups and grants, and the addresses and routes granted along it |
 | `cygnus run` | Runs the endpoints and the tunnel |
 
 ### Grammar
@@ -447,21 +559,35 @@ The words a person types. A statement ends at the end of its line or at `;`; `#`
 
 ```text
 file          = { statement } ;
-statement     = include | define | relay | network | member | peer | rules ;
+statement     = include | define | relay | network | member | peer | rules | firewall | tun ;
 include       = "include" string ;
 define        = "define" name "=" sel ;
 relay         = "relay" name "{" { relay-prop } "}" ;
-network       = "network" name "{" { network-prop | member | peer | rule } "}" ;
-member        = "member" name [ "in" name ] "{" { member-prop | rule } "}" ;
+network       = "network" name "{" { network-prop | member | peer | rule | firewall } "}" ;
+member        = "member" name [ "in" name ] "{" { member-prop | rule | firewall } "}" ;
 peer          = "peer" name [ "in" name ] "{" { peer-prop } "}" ;
 rules         = "rules" name "{" { rule } "}" ;
+firewall      = "firewall" "{" { pass | firewall-prop } "}" ;
+tun           = "tun" "{" { tun-prop } "}" ;
 
 rule          = "allow" ( "control" "from" sel | "in" "from" sel | "out" "to" sel
                         | "relay" "from" sel ) { qualifier } ;
 qualifier     = "via" ( "direct" | "relay" ) | "underlay" cidr ;
 
+pass          = "pass" ( "in" "from" | "out" "to" ) sel "proto" proto [ "port" ports ]
+                [ "remote" cidr ] [ "local" cidr ] ;
+proto         = "any" | "tcp" | "udp" | "icmp" ;
+ports         = "any" | "fragment" | port [ "-" port ] ;
+firewall-prop = "idle" ( "tcp" | "tcp-transitory" | "udp" | "other" ) duration
+              | "refused-in" ( "answer" | "drop" ) | "refused-out" ( "answer" | "drop" )
+              | "flows" digits ;
+tun-prop      = "device" name | "mtu" digits | "queues" digits ;
+port          = digits ;
+duration      = digits ( "s" | "m" | "h" ) { digits ( "s" | "m" | "h" ) } ;
+
 sel           = "$" name | selector | set | "any-root" | "anyone" ;
-selector      = "root:" hex64 | "key:" hex64 | "authority:" hex64 "depth" digit | "group:" name ;
+selector      = "root:" hex64 | "key:" hex64 | "authority:" hex64 "depth" digit | "group:" name
+              | "groups:" name { "," name } ;
 set           = "{" sel { "," sel } "}" ;
 
 network-prop  = "root" sel | "prefix" octet | "home-relays" names | "dial-relays" names
@@ -474,8 +600,14 @@ relay-prop    = "url" string | "key" hex64 | "webpki" ;
 names         = name { name } | "none" ;
 ```
 
-The selectors and qualifiers mean what `specs/003-membership` says; a `discovery` names every way a
-network's members are found, and those it does not name stay off (`specs/004-transport`, FR-035).
+The selectors and qualifiers mean what `specs/003-membership` says; `groups:` names a set of groups a
+chain must grant all at once, and is the firewall's alone. A `discovery` names every way a network's
+members are found, and those it does not name stay off (`specs/004-transport`, FR-035). A `pass` is a
+firewall rule (FR-038, FR-039): its protocol is always written, its port unless the protocol is ICMP;
+`remote` is the peer's inner network and `local` the node's, the member's own addresses and subnet
+when it names none. A firewall given at the top of the configuration, in a network and in a member adds
+up as a member's rules do (FR-006). A peer's `routes` are the routes the configuration installs through
+that peer, used only where its network grants them (FR-016).
 
 ### Limits
 
@@ -485,6 +617,11 @@ network's members are found, and those it does not name stay off (`specs/004-tra
 | Peers kept warm besides the relays | 32, the least recently used leaving first |
 | Datagrams waiting to be sent, per connection | 128 |
 | Refusals logged for one identity, direction and reason | 1 per second |
+| Flows the firewall tracks for one member | 65 536, unless the configuration names another |
+| Idle time of a TCP flow, established | 2 h 4 min |
+| Idle time of a TCP flow, opening or closing | 4 min |
+| Idle time of a UDP flow | 5 min |
+| Idle time of a flow of any other protocol, ICMP among them | 5 min |
 
 ### The names of a node
 
@@ -507,9 +644,15 @@ Yggdrasil's: 112 after the count in an address, 48 in a subnet.
 - **Member**: a local identity in one network — its key file, its chain, its address and port — and
   its own relays and rules.
 - **Peer**: a node of a network named in the configuration — its key, where it is reached, and the
-  routes behind it.
+  routes the configuration installs through it.
 - **Relay**: a relay the configuration declares, by its URL and its key or the Web PKI.
 - **Definition**: a name for a selector or a set of them.
+- **Firewall rule**: what a member lets through a tunnel, in or out — a protocol, a port, the identity
+  of the peer as its chain proves it, and the inner networks on either side.
+- **Flow**: packets a firewall rule allowed and the answers they draw, tracked until they stay idle or
+  their tunnel closes.
+- **Grant**: an address or a route a network gives a member, signed by a key on the member's chain
+  within what that key was granted.
 - **Replicated table**: a network's members' records and its revocation list, kept as merkv
   collections and carried among its members by egregora; the records' collection is the store
   `cygnus-core`'s table lives in.
@@ -550,6 +693,12 @@ Yggdrasil's: 112 after the count in an address, 48 in a subnet.
   with that count, and its partial key matches it.
 - **SC-011**: A lookup by address or by subnet answers from the table in under one millisecond, with no
   message sent.
+- **SC-012**: Over a table of protocols, ports, identities and directions, every packet no firewall rule
+  and no tracked flow allows is refused, and every one allowed passes, in 100% of the cases.
+- **SC-013**: A bulk transfer through a firewall of a thousand rules reaches at least 90% of the same
+  transfer through a firewall of one.
+- **SC-014**: Every granted address and route is reached, every grant beyond its signer's refused, and
+  every source no grant covers dropped, in 100% of the tests.
 
 ## Accepted Deviations
 
@@ -567,8 +716,11 @@ Yggdrasil's: 112 after the count in an address, 48 in a subnet.
 ## Assumptions
 
 - Linux, with a tunnel device and the right to open one.
-- The host's firewall filters ports, over the addresses cygnus proves; allowing a peer opens every port
-  of the host to it until the firewall says otherwise, and `cygnus init` says so.
+- The host's own firewall still governs the host's other interfaces; inside a tunnel, `cygnus-vpn`'s
+  firewall filters by the identity behind each packet, which the host's firewall cannot see.
+- Nebula's design is followed where the constitution allows, and its code may be taken under its MIT
+  license, its notice kept beside it; where they differ, the constitution decides — keys and chains, no
+  lighthouse, no expiry, iroh's protocol on the wire.
 - Keys and chains are made with the repository's tooling or any tool that writes the same files; cygnus
   never makes one.
 - The configuration holds no private key, so it can be kept in version control; the key files it names
