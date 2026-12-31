@@ -19,7 +19,7 @@ categories = ["cryptography"]
 
 [dependencies]
 # The interfaces it implements: the workspace's own crate, with none of its optional features.
-cygnus-core = { path = "../cygnus-core", version = "0.3.0", default-features = false }
+cygnus-core = { path = "../cygnus-core", version = "0.4.0", default-features = false }
 # AWS-LC: the AEADs, QUIC's header protection, the digests, HMAC, HKDF and the generator.
 aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
 # The key exchanges, X25519MLKEM768's combination among them, and the Web PKI's table of signature

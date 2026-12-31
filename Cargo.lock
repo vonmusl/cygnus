@@ -638,7 +638,7 @@ dependencies = [
 
 [[package]]
 name = "cygnus-aws-lc"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "cygnus-core",
@@ -649,7 +649,7 @@ dependencies = [
 
 [[package]]
 name = "cygnus-chain"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cygnus-core",
  "ed25519-dalek",
@@ -659,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "cygnus-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -698,7 +698,7 @@ dependencies = [
 
 [[package]]
 name = "cygnus-sntrup761"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aws-lc-rs",
  "curve25519-dalek",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "cygnus-vpn"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cygnus-core",
  "thiserror 2.0.21",
