@@ -60,6 +60,13 @@ aws_lc_dependencies="cygnus-core aws-lc-rs rustls zeroize"
 aws_lc_build=""
 aws_lc_dev="tokio"
 
+# The closed lists of crates/cygnus-rustcrypto/Cargo.toml: RustCrypto's implementations alone; its
+# tests take AWS-LC's backend as the other end, and getrandom only to name the type of the hook a
+# program defines (spec 004, FR-046).
+rustcrypto_dependencies="cygnus-core ml-kem curve25519-dalek chacha20poly1305 aes-gcm chacha20 sha2 hmac hkdf zeroize"
+rustcrypto_build=""
+rustcrypto_dev="tokio cygnus-aws-lc getrandom"
+
 # The closed lists of crates/cygnus-chain/Cargo.toml.
 chain_dependencies="cygnus-core ed25519-dalek zeroize thiserror"
 chain_build=""
@@ -69,8 +76,8 @@ vpn_dependencies="cygnus-core thiserror"
 vpn_build=""
 vpn_dev=""
 
-# The workspace's own crates: the one path a manifest may name, and only beside a version.
-own="cygnus-core"
+# The workspace's own crates: the paths a manifest may name, and only beside a version.
+own="cygnus-core cygnus-aws-lc"
 
 # The workspace's own manifest declares no dependency.
 workspace_dependencies=""
@@ -82,7 +89,10 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 444 since feature 032,
+# The locked packages: today's count is the ceiling, raised only on purpose. 449 since feature 037,
+# whose five more are the workspace's own cygnus-rustcrypto and four RustCrypto crates it takes beside
+# those the transport already locks (chacha20poly1305 and poly1305 under it, hmac, hkdf); cygnus-core's
+# own build keeps 233. 444 since feature 032,
 # whose one more package is the workspace's own cygnus-chain, built of what cygnus-core already locked.
 # 443 since feature 028,
 # whose one more package is the workspace's own cygnus-aws-lc, built of what the tests already locked;
@@ -102,7 +112,7 @@ random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=444
+ceiling=449
 
 # What only the tests may use, refused in every manifest's own dependencies: iroh's relay server, the
 # simulated networks' lab and the tests' cryptographic backend, crates of their own, and the features
@@ -272,11 +282,15 @@ manifest="crates/cygnus-sntrup761/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$hybrid_dependencies" "$hybrid_build" "$hybrid_dev"; stale "$repo" "$manifest" "$hybrid_dependencies $hybrid_build $hybrid_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-sntrup761 is on its closed list, from crates.io or the workspace's own by path and version, pinned where it must be" ok; else check "every dependency of cygnus-sntrup761 is on its closed list, from crates.io or the workspace's own by path and version, pinned where it must be" "$found"; fi
 
+manifest="crates/cygnus-rustcrypto/Cargo.toml"
+found="$( { offences "$repo" "$manifest" "$rustcrypto_dependencies" "$rustcrypto_build" "$rustcrypto_dev"; stale "$repo" "$manifest" "$rustcrypto_dependencies $rustcrypto_build $rustcrypto_dev"; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "every dependency of cygnus-rustcrypto is on its closed list, from crates.io or the workspace's own by path and version" ok; else check "every dependency of cygnus-rustcrypto is on its closed list, from crates.io or the workspace's own by path and version" "$found"; fi
+
 manifest="crates/cygnus-aws-lc/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$aws_lc_dependencies" "$aws_lc_build" "$aws_lc_dev"; stale "$repo" "$manifest" "$aws_lc_dependencies $aws_lc_build $aws_lc_dev"; test_only_offences "$manifest" "$aws_lc_test_crates" "$aws_lc_test_only"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-aws-lc is on its closed list, from crates.io or the workspace's own by path and version, AWS-LC its one backend" ok; else check "every dependency of cygnus-aws-lc is on its closed list, from crates.io or the workspace's own by path and version, AWS-LC its one backend" "$found"; fi
 
-found="$(for manifest in crates/cygnus-core/Cargo.toml crates/cygnus-chain/Cargo.toml crates/cygnus-sntrup761/Cargo.toml crates/cygnus-vpn/Cargo.toml; do test_only_offences "$manifest" "$test_crates" "$test_only"; done | tr '\n' ' ')"
+found="$(for manifest in crates/cygnus-core/Cargo.toml crates/cygnus-chain/Cargo.toml crates/cygnus-rustcrypto/Cargo.toml crates/cygnus-sntrup761/Cargo.toml crates/cygnus-vpn/Cargo.toml; do test_only_offences "$manifest" "$test_crates" "$test_only"; done | tr '\n' ' ')"
 if [ -z "$found" ]; then check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" ok; else check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" "$found"; fi
 
 found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"

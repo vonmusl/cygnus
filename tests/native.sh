@@ -4,7 +4,9 @@
 #
 #   sh tests/native.sh            cargo test, every crate of the workspace, every feature on;
 #                                 then the timed tests, which that run leaves out, one at a
-#                                 time with nothing beside them, with their output
+#                                 time with nothing beside them, with their output; then the
+#                                 hook's test (crates/cygnus-rustcrypto/tests/generator.rs),
+#                                 built with getrandom's custom backend in a target of its own
 #   sh tests/native.sh test <f>   the tests whose path holds <f>, timed ones included, one at a
 #                                 time, with their output, killed after five minutes
 #   sh tests/native.sh check      cargo check, every target with every feature on, and every
@@ -28,7 +30,9 @@
 #
 # Folders under .build, kept between runs:
 #   test/cargo    cargo's downloads (CARGO_HOME)
-#   test/target   the build output, and chains/: the throwaway keys and chains of the last run
+#   test/target   the build output, and chains/: the throwaway keys and chains of the last run;
+#                 hook/: the build output of the hook's test, whose flag changes every crate's
+#                 build (spec 004, FR-046)
 
 set -eu
 
@@ -57,7 +61,10 @@ test)
 	else
 		# A timed test measures a time a criterion bounds; beside a hundred others on a small
 		# host it measures their load instead, so it is marked ignored and run alone after them.
-		command="cargo test --offline --workspace --all-features && cargo test --offline --workspace --all-features -- --ignored --nocapture --test-threads=1"
+		# The hook's test sets getrandom's custom backend, a flag that changes every crate's build:
+		# it is built in a target of its own, once, and reused after, with no debug information, which
+		# is most of a test's size and which no one reads there.
+		command="cargo test --offline --workspace --all-features && cargo test --offline --workspace --all-features -- --ignored --nocapture --test-threads=1 && RUSTFLAGS='--cfg getrandom_backend=\"custom\"' CARGO_TARGET_DIR=/target/hook CARGO_PROFILE_DEV_DEBUG=false cargo test --offline -p cygnus-rustcrypto --all-features --test generator -- --nocapture"
 	fi
 	;;
 check) command="cargo check --offline --workspace --all-targets --all-features && cargo check --offline --workspace --lib --no-default-features" ;;
