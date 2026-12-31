@@ -39,6 +39,9 @@ const GROUPS: &str = "cy-groups";
 const DEPTH: &str = "cy-depth";
 /// The claim of what an issuer may grant.
 const GRANTS: &str = "cy-grants";
+
+/// The claim of the application's own.
+const APP: &str = "cy-app";
 /// The roles an issuer may grant, in its grants.
 const GRANT_ROLES: &str = "roles";
 /// The groups an issuer may grant, in its grants.
@@ -49,8 +52,8 @@ pub const ID: usize = 16;
 /// Every role, in the order a link names them.
 const ROLE_ORDER: [Role; 4] = [Role::Member, Role::Relay, Role::Issuer, Role::Lists];
 
-/// What a link states of its subject: the roles and groups it holds and, for an issuer, what it may
-/// issue below it. A role or group named twice is refused, not merged.
+/// What a link states of its subject: the roles and groups it holds, for an issuer what it may issue
+/// below it, and a claim of the application's own. A role or group named twice is refused, not merged.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Statement {
     /// The roles the subject holds; a link names them in the order member, relay, issuer, lists.
@@ -59,6 +62,10 @@ pub struct Statement {
     pub groups: Vec<String>,
     /// What the subject may issue below it: there exactly when the roles hold `issuer`.
     pub issuing: Option<Issuing>,
+    /// The application's claim, written as given (spec 002, FR-017): bytes `cygnus-core` carries and
+    /// never reads, which the validated path gives back, one per link (FR-016) — `cygnus-vpn`'s grants
+    /// of addresses and routes among them. Bounded only by the link's 1 024 bytes, with the rest.
+    pub app: Option<Vec<u8>>,
 }
 
 impl Statement {
@@ -291,6 +298,9 @@ fn payload(issuer: &PublicKey, id: LinkId, subject: &PublicKey, statement: &Stat
         if !grants.is_empty() {
             claims.push((text(GRANTS), encoded(|value| cbor::map(value, grants))));
         }
+    }
+    if let Some(app) = &statement.app {
+        claims.push((text(APP), encoded(|value| cbor::bytes(value, app))));
     }
     encoded(|out| cbor::map(out, claims))
 }

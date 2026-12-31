@@ -229,14 +229,14 @@ identifier and its claims, and compare the bytes.
   - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
   - **Code**: `crates/cygnus-chain/src/link.rs`, `crates/cygnus-chain/src/cbor.rs`, `crates/cygnus-chain/src/lib.rs`
   - **Test**: `crates/cygnus-chain/src/cbor.rs`, `crates/cygnus-chain/src/tests.rs`
-- **FR-016** `[pending]` — The system MUST read a link's application claim — the byte string under the claim `cy-app` of the table *The claims of a link* — as bytes it carries and never reads, signed with the link and held within its bound; and give, with a validated chain, the application claim of each link on its path, leaf first, unchanged, so that the application judges them, whether each lies within the one above it included.
+- **FR-016** `[implemented]` — The system MUST read a link's application claim — the byte string under the claim `cy-app` of the table *The claims of a link* — as bytes it carries and never reads, signed with the link and held within its bound; and give, with a validated chain, the application claim of each link on its path, leaf first, unchanged, so that the application judges them, whether each lies within the one above it included.
   - **Standard**: [RFC-8392] §4 · [RFC-8949] §4.2.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-017** `[pending]` — The system MUST write, in `cygnus-chain`, the application claim it is given into the link it makes, as the claim `cy-app`, refusing before it signs a link it makes too large; and `scripts/chain.sh` MUST write the same bytes for the same claim, so that the two makers stay proven against each other.
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`
+- **FR-017** `[implemented]` — The system MUST write, in `cygnus-chain`, the application claim it is given into the link it makes, as the claim `cy-app`, refusing before it signs a link it makes too large; and `scripts/chain.sh` MUST write the same bytes for the same claim, so that the two makers stay proven against each other.
   - **Standard**: [RFC-8949] §4.2.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-chain/src/link.rs`, `scripts/chain.sh`
+  - **Test**: `crates/cygnus-chain/src/tests.rs`
 ### The bytes of a link
 
 | Part | Bytes |

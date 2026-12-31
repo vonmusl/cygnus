@@ -9,7 +9,7 @@
 //! | What | How |
 //! |---|---|
 //! | A key pair | [`KeyPair::generate`] from 32 bytes of the application's backend, [`KeyPair::from_seed`]; read and written as PKCS #8 in PEM, as openssl writes it |
-//! | A link | [`Signer::issue`]: a signer — a key pair with its chain, empty for an authority — signs a subject's key with a [`Statement`] |
+//! | A link | [`Signer::issue`]: a signer — a key pair with its chain, empty for an authority — signs a subject's key with a [`Statement`]: roles, groups, what an issuer may grant, and a claim of the application's own, which `cygnus-core` carries and gives back |
 //! | A revocation list | [`Signer::revoke`]: a signer that holds the role `lists` signs [`Revocations`] for its network |
 //!
 //! Before it signs, it refuses whatever `cygnus-core` would refuse, each refusal an [`Error`] that says
@@ -40,10 +40,13 @@
 //! let chain = root.issue(&backend, key.public_key(), &statement)?;
 //! let anchor = Signer::new(key, chain)?;
 //!
-//! // A member of staff below the issuer: the chain it presents, and its private key, to keep.
+//! // A member of staff below the issuer, with a claim of the application's own: the chain it
+//! // presents, and its private key, to keep.
 //! let node = KeyPair::generate(&backend)?;
-//! let member = Statement { groups: vec!["staff".to_string()], ..Statement::member() };
+//! let member = Statement { groups: vec!["staff".to_string()], app: Some(b"ours".to_vec()), ..Statement::member() };
 //! let chain = anchor.issue(&backend, node.public_key(), &member)?;
+//! let path = chain.validate(&node.public_key(), &root.key().public_key(), 4).map_err(cygnus_chain::Error::Refused)?;
+//! assert_eq!(path.app_claims().next(), Some(Some(&b"ours"[..])));
 //! let (armour, pem) = (chain.to_text(), node.to_pkcs8_pem());
 //!
 //! // A key that signs the network's revocation lists, revoking the issuer's link.
