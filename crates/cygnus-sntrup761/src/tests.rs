@@ -20,9 +20,9 @@ const KAT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests
 /// encapsulation's, each as a little-endian u32 length and its bytes.
 const DRAWS: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/sntrup761/kat-draws.bin"));
 
-/// The hybrid of the tests, under [`GROUP`], drawing from the tests' backend.
+/// The hybrid of the tests, under [`GROUP`]; the tests hand it the tests' backend's generator.
 fn hybrid() -> Sntrup761X25519 {
-    Sntrup761X25519::new(GROUP, backend::backend())
+    Sntrup761X25519::new(GROUP)
 }
 
 /// A generator that gives the same bytes every time: two exchanges drawing from it draw the same keys.
@@ -55,11 +55,11 @@ fn refused<T>(result: Result<T, CryptoError>) -> bool {
 /// the number the application chose.
 #[test]
 fn both_ends_reach_one_secret() {
-    let hybrid = Sntrup761X25519::new(0xFE77, backend::backend());
+    let hybrid = Sntrup761X25519::new(0xFE77);
     assert_eq!(hybrid.group(), 0xFE77);
-    let dialing = hybrid.start().unwrap();
+    let dialing = hybrid.start(backend::backend()).unwrap();
     assert_eq!(dialing.share().len(), CLIENT_SHARE);
-    let (share, secret) = hybrid.respond(dialing.share()).unwrap();
+    let (share, secret) = hybrid.respond(dialing.share(), backend::backend()).unwrap();
     assert_eq!(share.len(), SERVER_SHARE);
     let agreed = dialing.complete(&share).unwrap();
     assert_eq!(agreed.len(), 64);
@@ -77,32 +77,32 @@ fn the_shares_have_their_sizes() {
 #[test]
 fn every_exchange_draws_fresh_keys() {
     let hybrid = hybrid();
-    let (first, second) = (hybrid.start().unwrap(), hybrid.start().unwrap());
+    let (first, second) = (hybrid.start(backend::backend()).unwrap(), hybrid.start(backend::backend()).unwrap());
     assert_ne!(first.share()[..PUBLIC_KEY_SIZE], second.share()[..PUBLIC_KEY_SIZE]);
     assert_ne!(first.share()[PUBLIC_KEY_SIZE..], second.share()[PUBLIC_KEY_SIZE..]);
-    let (one, two) = (hybrid.respond(first.share()).unwrap(), hybrid.respond(first.share()).unwrap());
+    let (one, two) = (hybrid.respond(first.share(), backend::backend()).unwrap(), hybrid.respond(first.share(), backend::backend()).unwrap());
     assert_ne!(one.0, two.0);
     assert_ne!(*one.1, *two.1);
 }
 
-/// Every key of an exchange comes from the generator given: with one that gives the same bytes every
-/// time, two exchanges draw the very same keys — which no other source would.
+/// Every key of an exchange comes from the generator handed to it: with one that gives the same bytes
+/// every time, two exchanges draw the very same keys — which no other source would (FR-032).
 #[test]
 fn the_exchange_draws_its_keys_from_the_generator_given() {
-    let fixed = Sntrup761X25519::new(GROUP, &Fixed);
-    let (first, second) = (fixed.start().unwrap(), fixed.start().unwrap());
+    let fixed = hybrid();
+    let (first, second) = (fixed.start(&Fixed).unwrap(), fixed.start(&Fixed).unwrap());
     assert_eq!(first.share(), second.share());
-    let (one, two) = (fixed.respond(first.share()).unwrap(), fixed.respond(first.share()).unwrap());
+    let (one, two) = (fixed.respond(first.share(), &Fixed).unwrap(), fixed.respond(first.share(), &Fixed).unwrap());
     assert_eq!(one.0, two.0);
 }
 
 /// A generator that fails fails the exchange, and nothing is invented (001 FR-002).
 #[test]
 fn a_failing_generator_fails_the_exchange() {
-    let failing = Sntrup761X25519::new(GROUP, &Failing);
-    assert!(failing.start().err().is_some_and(|error| error.reason().contains("the generator failed")));
-    let share = hybrid().start().unwrap().share().to_vec();
-    assert!(failing.respond(&share).err().is_some_and(|error| error.reason().contains("the generator failed")));
+    let failing = hybrid();
+    assert!(failing.start(&Failing).err().is_some_and(|error| error.reason().contains("the generator failed")));
+    let share = hybrid().start(backend::backend()).unwrap().share().to_vec();
+    assert!(failing.respond(&share, &Failing).err().is_some_and(|error| error.reason().contains("the generator failed")));
 }
 
 /// The secret is the sntrup761 secret, then the X25519 one: the accepting end's answer to a share built
@@ -110,9 +110,9 @@ fn a_failing_generator_fails_the_exchange() {
 #[test]
 fn the_secret_is_the_sntrup761_secret_then_the_x25519_one() {
     let (public, secret) = sntrup761::generate_key_from_seed([7; 32]);
-    let classic = backend::exchange("x25519").start().unwrap();
+    let classic = backend::exchange("x25519").start(backend::backend()).unwrap();
     let share = [public.as_ref(), classic.share()].concat();
-    let (answer, agreed) = hybrid().respond(&share).unwrap();
+    let (answer, agreed) = hybrid().respond(&share, backend::backend()).unwrap();
     let (ciphertext, classic_peer) = answer.split_at(CIPHERTEXT_SIZE);
     let quantum = secret.decapsulate(&Ciphertext::try_from(ciphertext).unwrap());
     let classic = classic.complete(classic_peer).unwrap();
@@ -126,8 +126,8 @@ fn the_secret_is_the_sntrup761_secret_then_the_x25519_one() {
 fn a_damaged_ciphertext_gives_another_secret() {
     let hybrid = hybrid();
     for bit in [0, 7, 8 * 517 + 3, 8 * (CIPHERTEXT_SIZE - 1) + 7] {
-        let dialing = hybrid.start().unwrap();
-        let (share, secret) = hybrid.respond(dialing.share()).unwrap();
+        let dialing = hybrid.start(backend::backend()).unwrap();
+        let (share, secret) = hybrid.respond(dialing.share(), backend::backend()).unwrap();
         let mut damaged = share.clone();
         damaged[bit / 8] ^= 1 << (bit % 8);
         let agreed = dialing.complete(&damaged).unwrap();
@@ -140,11 +140,11 @@ fn a_damaged_ciphertext_gives_another_secret() {
 fn a_share_of_the_wrong_length_is_refused() {
     let hybrid = hybrid();
     for len in [0, CLIENT_SHARE - 1, CLIENT_SHARE + 1, SERVER_SHARE] {
-        assert!(refused(hybrid.respond(&vec![1u8; len])), "dialing share of {len}");
+        assert!(refused(hybrid.respond(&vec![1u8; len], backend::backend())), "dialing share of {len}");
     }
-    let (answer, _) = hybrid.respond(hybrid.start().unwrap().share()).unwrap();
+    let (answer, _) = hybrid.respond(hybrid.start(backend::backend()).unwrap().share(), backend::backend()).unwrap();
     for len in [0, SERVER_SHARE - 1, SERVER_SHARE + 1, CLIENT_SHARE] {
-        let dialing = hybrid.start().unwrap();
+        let dialing = hybrid.start(backend::backend()).unwrap();
         let share = [&answer[..], &[0u8; CLIENT_SHARE]].concat();
         assert!(refused(dialing.complete(&share[..len])), "accepting share of {len}");
     }
@@ -261,10 +261,10 @@ fn an_x25519_key_of_small_order_is_refused() {
     let mut one = [0u8; 32];
     one[0] = 1;
     for small in [[0u8; 32], one] {
-        let dialing = hybrid.start().unwrap();
+        let dialing = hybrid.start(backend::backend()).unwrap();
         let share = [&dialing.share()[..PUBLIC_KEY_SIZE], &small[..]].concat();
-        assert!(refused(hybrid.respond(&share)));
-        let (answer, _) = hybrid.respond(dialing.share()).unwrap();
+        assert!(refused(hybrid.respond(&share, backend::backend())));
+        let (answer, _) = hybrid.respond(dialing.share(), backend::backend()).unwrap();
         let answer = [&answer[..CIPHERTEXT_SIZE], &small[..]].concat();
         assert!(refused(dialing.complete(&answer)));
     }

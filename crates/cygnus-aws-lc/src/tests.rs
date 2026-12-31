@@ -2,7 +2,8 @@
 //! key schedules against RFC 5869's known answers and, for SHA-384, which RFC 5869 gives none of,
 //! OpenSSL 3's HKDF on the same inputs — an implementation that shares no code with AWS-LC, whose same
 //! commands give RFC 5869's answers for SHA-256 —; the suites against RFC 9001's Appendix A; the
-//! generator; and a Web PKI check against a signature AWS-LC makes.
+//! generator; X25519 from the generator handed, against RFC 7748's; and a Web PKI check against a
+//! signature AWS-LC makes.
 
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
@@ -208,6 +209,67 @@ fn aes_256_gcm_seals_and_opens() {
     assert_eq!(body, b"a packet");
     assert!(aes.aead(&[7u8; 16]).is_err(), "a key of 16 bytes");
     assert_eq!(aes.header_protection(&[7u8; 32]).unwrap().mask(&[5u8; SAMPLE_LEN]).unwrap().len(), 5);
+}
+
+/// A generator that gives the bytes it holds, then fails: an X25519 private key handed to the exchange.
+struct Given([u8; 32]);
+
+impl Random for Given {
+    /// The bytes held, for a draw of 32; any other draw fails.
+    fn fill(&self, dest: &mut [u8]) -> Result<(), RandomError> {
+        if dest.len() != 32 {
+            return Err(RandomError::Failed { length: dest.len(), reason: "the test's generator gives 32 bytes".into() });
+        }
+        dest.copy_from_slice(&self.0);
+        Ok(())
+    }
+}
+
+/// A generator that always fails.
+struct Failing;
+
+impl Random for Failing {
+    /// Always fails.
+    fn fill(&self, dest: &mut [u8]) -> Result<(), RandomError> {
+        Err(RandomError::Failed { length: dest.len(), reason: "the test's generator always fails".into() })
+    }
+}
+
+/// `text`, 32 bytes of hexadecimal.
+fn key32(text: &str) -> [u8; 32] {
+    hex(text).try_into().unwrap()
+}
+
+/// RFC 7748 §6.1's private and public keys, Alice's then Bob's, and their shared secret.
+const ALICE: (&str, &str) = ("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a", "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a");
+const BOB: (&str, &str) = ("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb", "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f");
+const SHARED: &str = "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742";
+
+/// FR-032, FR-043: X25519's private key is the generator handed's bytes — RFC 7748 §6.1's keys give its
+/// public keys and its shared secret, from either end —, a key of small order is refused, and a failing
+/// generator fails the exchange.
+#[test]
+fn x25519_draws_its_key_from_the_generator_handed() {
+    let x25519 = Exchange::X25519.get();
+    let alice = x25519.start(&Given(key32(ALICE.0))).unwrap();
+    assert_eq!(alice.share(), hex(ALICE.1));
+    assert_eq!(&alice.complete(&hex(BOB.1)).unwrap()[..], &hex(SHARED)[..]);
+    let (share, secret) = x25519.respond(&hex(ALICE.1), &Given(key32(BOB.0))).unwrap();
+    assert_eq!((share, &secret[..]), (hex(BOB.1), &hex(SHARED)[..]));
+    assert!(x25519.respond(&[0u8; 32], &Generator).is_err(), "a peer key of small order");
+    assert!(x25519.respond(&[9u8; 31], &Generator).is_err(), "a peer key of 31 bytes");
+    let error = x25519.start(&Failing).err().expect("an exchange on a failing generator");
+    assert!(error.reason().contains("the generator failed"), "{error}");
+}
+
+/// AD-12: X25519MLKEM768's secrets are AWS-LC's own — two exchanges handed a generator that gives the
+/// same bytes each time still draw different shares.
+#[test]
+fn x25519mlkem768_draws_from_aws_lc() {
+    let hybrid = Exchange::X25519MlKem768.get();
+    let (one, two) = (hybrid.start(&Given([7; 32])).unwrap(), hybrid.start(&Given([7; 32])).unwrap());
+    assert_eq!(one.share().len(), 1184 + 32);
+    assert_ne!(one.share(), two.share());
 }
 
 /// The generator fills what it is asked, and two draws differ; the backend's and the piece's are the

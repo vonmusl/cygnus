@@ -98,8 +98,9 @@ pub(crate) struct Checks {
 struct Kept {
     /// The generators, as TLS's random sources.
     sources: Vec<(&'static dyn Random, &'static adapt::Source)>,
-    /// The key exchanges, as TLS's groups.
-    groups: Vec<(&'static dyn KeyExchange, &'static adapt::Group)>,
+    /// The key exchanges with the generator handed to them, as TLS's groups: one per pair, so that two
+    /// backends sharing an exchange each hand it their own generator.
+    groups: Vec<&'static adapt::Group>,
     /// The cipher suites, as TLS's.
     suites: Vec<(&'static dyn CipherSuite, SupportedCipherSuite)>,
     /// The lists of Web PKI checks, as TLS's signature algorithms.
@@ -125,11 +126,20 @@ fn source(kept: &mut Kept, random: &'static dyn Random) -> &'static adapt::Sourc
     entry(&mut kept.sources, random, || &*Box::leak(Box::new(adapt::Source(random))))
 }
 
-/// The backend's key exchanges, in its order, as TLS's groups.
-fn groups(kept: &mut Kept, own: &[&'static dyn KeyExchange]) -> Vec<&'static dyn SupportedKxGroup> {
+/// The backend's key exchanges, in its order, as TLS's groups, each handed the backend's generator
+/// `random` (FR-032).
+fn groups(kept: &mut Kept, own: &[&'static dyn KeyExchange], random: &'static dyn Random) -> Vec<&'static dyn SupportedKxGroup> {
     own.iter()
         .map(|exchange| {
-            let group: &'static adapt::Group = entry(&mut kept.groups, *exchange, || &*Box::leak(Box::new(adapt::Group(*exchange))));
+            let found = kept.groups.iter().find(|group| std::ptr::eq(group.exchange, *exchange) && std::ptr::eq(group.random, random));
+            let group: &'static adapt::Group = match found {
+                Some(group) => group,
+                None => {
+                    let made: &'static adapt::Group = Box::leak(Box::new(adapt::Group { exchange: *exchange, random }));
+                    kept.groups.push(made);
+                    made
+                }
+            };
             group as &'static dyn SupportedKxGroup
         })
         .collect()
@@ -179,15 +189,16 @@ fn checks_of(own: &[&'static dyn WebPki]) -> Checks {
 }
 
 /// The provider of an endpoint on `backend` (FR-002, FR-018, FR-032, FR-033, FR-041): the backend's
-/// key exchanges and suites in its order, Ed25519 alone to check a peer's signature, the backend's
-/// generator for the handshake's random values, and a key provider that loads no key. The transport
+/// key exchanges, each handed the backend's generator, and suites in its order, Ed25519 alone to check
+/// a peer's signature, the backend's generator for the handshake's random values, and a key provider
+/// that loads no key. The transport
 /// takes the Initial packets' AES-128-GCM from its suites, and offers the transport's servers the same
 /// lists (004 AD-05, FR-034).
 pub(crate) fn provider<B: Backend>(backend: &'static B) -> Arc<CryptoProvider> {
     let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
     Arc::new(CryptoProvider {
         cipher_suites: suites(&mut kept, backend.cipher_suites()),
-        kx_groups: groups(&mut kept, backend.key_exchanges()),
+        kx_groups: groups(&mut kept, backend.key_exchanges(), backend),
         signature_verification_algorithms: ED25519_ONLY,
         secure_random: source(&mut kept, backend),
         key_provider: &adapt::NO_KEYS,

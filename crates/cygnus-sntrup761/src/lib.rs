@@ -16,9 +16,10 @@
 //!
 //! No group number is registered for this hybrid, so the application chooses one, a private-use number
 //! (RFC 8446 §4.2.7) — [`GROUP`] is the one cygnus has used. Every sntrup761 key pair and encapsulation
-//! is drawn from 32 bytes of the generator the application gives, which the crate expands with
-//! ChaCha20, and every X25519 private key is 32 bytes of it; those bytes are wiped here, and a failed
-//! draw fails the handshake. A peer's X25519 key that gives the secret of all zeros — a point of small
+//! is drawn from 32 bytes of the generator the endpoint hands the exchange — its backend's, the one the
+//! application chose —, which the crate expands with ChaCha20, and every X25519 private key is 32 bytes
+//! of it; the exchange keeps no generator of its own, those bytes are wiped here, and a failed draw
+//! fails the handshake. A peer's X25519 key that gives the secret of all zeros — a point of small
 //! order — is refused, as RFC 7748 §6.1 advises.
 
 use core::fmt;
@@ -42,12 +43,10 @@ pub const CLIENT_SHARE: usize = PUBLIC_KEY_SIZE + X25519_KEY;
 /// The accepting end's share: an sntrup761 ciphertext, then an X25519 public key.
 pub const SERVER_SHARE: usize = CIPHERTEXT_SIZE + X25519_KEY;
 
-/// sntrup761 + X25519, under a group number, drawing from a generator.
+/// sntrup761 + X25519, under a group number, drawing from the generator the endpoint hands it.
 pub struct Sntrup761X25519 {
     /// The number the group goes by on the wire.
     group: u16,
-    /// The generator every key of the exchange is drawn from.
-    random: &'static dyn Random,
 }
 
 /// A dialing end's half of an exchange: its keys, kept until the accepting end's share arrives.
@@ -106,10 +105,10 @@ fn concatenated(first: &[u8], second: &[u8]) -> Vec<u8> {
 }
 
 impl Sntrup761X25519 {
-    /// The hybrid under the number `group`, drawing from `random` — the backend's generator, or one of
-    /// the application's own.
-    pub fn new(group: u16, random: &'static dyn Random) -> Sntrup761X25519 {
-        Sntrup761X25519 { group, random }
+    /// The hybrid under the number `group`, drawing from the generator each call is handed — the
+    /// endpoint's backend's.
+    pub const fn new(group: u16) -> Sntrup761X25519 {
+        Sntrup761X25519 { group }
     }
 }
 
@@ -126,24 +125,24 @@ impl KeyExchange for Sntrup761X25519 {
         self.group
     }
 
-    /// The dialing end's half: a fresh sntrup761 key pair and a fresh X25519 one.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
-        let (public, secret) = sntrup761::generate_key_from_seed(*drawn(self.random)?);
-        let (classic, classic_public) = x25519_pair(self.random)?;
+    /// The dialing end's half: a fresh sntrup761 key pair and a fresh X25519 one, drawn from `random`.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
+        let (public, secret) = sntrup761::generate_key_from_seed(*drawn(random)?);
+        let (classic, classic_public) = x25519_pair(random)?;
         let share = concatenated(public.as_ref(), &classic_public);
         Ok(Box::new(Started { secret, classic, share }))
     }
 
     /// The accepting end's whole part, which depends on the dialing end's share: encapsulate a secret
-    /// to its sntrup761 key, and answer its X25519 key with a fresh one.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+    /// to its sntrup761 key, and answer its X25519 key with a fresh one, both drawn from `random`.
+    fn respond(&self, peer: &[u8], random: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
         if peer.len() != CLIENT_SHARE {
             return Err(invalid_share());
         }
         let (public, classic_peer) = peer.split_at(PUBLIC_KEY_SIZE);
         let public = EncapsulationKey::try_from(public).map_err(|_| invalid_share())?;
-        let (ciphertext, quantum) = public.encapsulate_deterministic(*drawn(self.random)?);
-        let (classic, classic_public) = x25519_pair(self.random)?;
+        let (ciphertext, quantum) = public.encapsulate_deterministic(*drawn(random)?);
+        let (classic, classic_public) = x25519_pair(random)?;
         let classic_secret = x25519_secret(&classic, classic_peer)?;
         Ok((concatenated(ciphertext.as_ref(), &classic_public), Zeroizing::new(concatenated(quantum.as_ref(), &classic_secret[..]))))
     }

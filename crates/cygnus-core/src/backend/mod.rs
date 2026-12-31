@@ -82,19 +82,23 @@ pub trait PendingExchange: Send + Sync {
 }
 
 /// A key exchange of the backend: a TLS group (FR-032).
+///
+/// The endpoint hands it a generator on every call — its backend's, the one the application chose —,
+/// and every secret of the exchange is drawn from that generator: an exchange keeps none of its own, so
+/// that no random byte of a handshake comes from anywhere the application did not choose. An exchange
+/// whose library draws its secrets itself says so in its own documentation.
 pub trait KeyExchange: Send + Sync + fmt::Debug {
     /// The TLS group number it goes by on the wire.
     fn group(&self) -> u16;
 
-    /// The dialing end's half: a fresh exchange, with its public share drawn from the backend's
-    /// generator.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError>;
+    /// The dialing end's half: a fresh exchange, its secrets drawn from `random`.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError>;
 
-    /// The accepting end's whole part, from the dialing end's share: its own share and the secret. By
-    /// default it starts an exchange and completes it with the peer's share; a key encapsulation
-    /// answers here at once, its share the ciphertext.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
-        let pending = self.start()?;
+    /// The accepting end's whole part, from the dialing end's share: its own share and the secret, its
+    /// secrets drawn from `random`. By default it starts an exchange and completes it with the peer's
+    /// share; a key encapsulation answers here at once, its share the ciphertext.
+    fn respond(&self, peer: &[u8], random: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+        let pending = self.start(random)?;
         let share = pending.share().to_vec();
         Ok((share, pending.complete(peer)?))
     }

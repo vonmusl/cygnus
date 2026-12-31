@@ -1,0 +1,55 @@
+# cygnus-rustcrypto — a cryptographic backend for cygnus in Rust alone (spec 004, FR-045, FR-046): what
+# the constitution recommends and nothing else, behind cygnus-core's backend interfaces, RustCrypto's
+# implementations alone, with every secret drawn from the generator the application hands the
+# endpoint. It ships no generator, and builds with no standard library. cygnus-core never depends on
+# it (constitution, Principle III).
+#
+# Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh (constitution,
+# Principle XI). Its version is its own: published on crates.io beside cygnus-core.
+[package]
+name = "cygnus-rustcrypto"
+description = "A cryptographic backend for cygnus in Rust alone, on RustCrypto: X25519MLKEM768 and X25519, ChaCha20-Poly1305 and AES-GCM, every secret from the application's generator"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["ml-kem", "x25519", "quic", "no-std", "cygnus"]
+categories = ["cryptography", "no-std"]
+
+[dependencies]
+# The interfaces it implements, and the generator interface it draws from; without its defaults.
+cygnus-core = { path = "../cygnus-core", version = "0.3.0", default-features = false }
+# ML-KEM-768 (004 AD-10): its key pair from a seed, and its encapsulation from given bytes — the
+# interface its feature `hazmat` documents —; its keys boxed and wiped. The release the transport
+# already locks.
+ml-kem = { version = "0.3.7", default-features = false, features = ["alloc", "hazmat", "zeroize"] }
+# X25519 over the Montgomery form, from the private key given — the curve arithmetic the identity's
+# Ed25519 already compiles.
+curve25519-dalek = { version = "5", default-features = false, features = ["zeroize"] }
+# The AEADs of the suites, their keys wiped when dropped.
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["zeroize"] }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "zeroize"] }
+# QUIC's header protection with ChaCha20's key stream; AES's block comes through aes-gcm.
+chacha20 = { version = "0.10", default-features = false, features = ["cipher", "zeroize"] }
+# The key schedules: SHA-256 and SHA-384, and the HMAC and HKDF over them, their keyed states wiped
+# when dropped.
+sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
+hmac = { version = "0.13", features = ["zeroize"] }
+hkdf = "0.13"
+# The secrets a key exchange draws and gives, wiped when dropped.
+zeroize = "1.9"
+
+[dev-dependencies]
+# The handshakes of tests/handshake.rs and tests/generator.rs.
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
+# The other end of the hybrid, and the handshakes' other backend (SC-008).
+cygnus-aws-lc = { path = "../cygnus-aws-lc", version = "0.2.0" }
+# The type of the hook's error, which tests/generator.rs defines the hook with (FR-046).
+getrandom = { version = "0.4", default-features = false }
+
+[lints.rust]
+# The flag a program sets to send the transport's draws to its own generator (FR-046):
+# tests/generator.rs is built only under it.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(getrandom_backend, values("custom"))'] }

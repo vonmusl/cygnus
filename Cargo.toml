@@ -1,9 +1,10 @@
 # cygnus — the workspace: the transfer layer (cygnus-core), the VPN (cygnus-vpn), an application on it,
-# the hybrid key exchange an application may put in its backend (cygnus-sntrup761), a backend an
-# application may take whole (cygnus-aws-lc), and the maker of chains (cygnus-chain).
+# the hybrid key exchange an application may put in its backend (cygnus-sntrup761), two backends an
+# application may take whole (cygnus-aws-lc on AWS-LC, cygnus-rustcrypto in Rust alone), and the maker of
+# chains (cygnus-chain).
 [workspace]
 resolver = "3"
-members = ["crates/cygnus-aws-lc", "crates/cygnus-chain", "crates/cygnus-core", "crates/cygnus-sntrup761", "crates/cygnus-vpn"]
+members = ["crates/cygnus-aws-lc", "crates/cygnus-chain", "crates/cygnus-core", "crates/cygnus-rustcrypto", "crates/cygnus-sntrup761", "crates/cygnus-vpn"]
 
 [workspace.package]
 version = "0.2.0"

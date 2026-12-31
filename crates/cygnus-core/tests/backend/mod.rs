@@ -65,14 +65,14 @@ impl KeyExchange for Exchange {
         u16::from(self.0.name())
     }
 
-    /// The dialing end's half.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
+    /// The dialing end's half, its secrets AWS-LC's own: the tests' exchanges are the TLS library's.
+    fn start(&self, _: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
         let active = self.0.start().map_err(|error| CryptoError::new(error.to_string()))?;
         Ok(Box::new(Started(active)))
     }
 
     /// The accepting end's part at once: ML-KEM answers with its ciphertext.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+    fn respond(&self, peer: &[u8], _: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
         let done = self.0.start_and_complete(peer).map_err(|error| CryptoError::new(error.to_string()))?;
         Ok((done.pub_key, Zeroizing::new(done.secret.secret_bytes().to_vec())))
     }
@@ -410,13 +410,20 @@ pub fn backend() -> &'static Tests {
     *ONE
 }
 
-/// A key exchange of the tests' backend that counts the exchanges it completes, on either end: which
-/// one a handshake agreed, told by the very object.
+/// A key exchange of the tests' backend that counts the exchanges it completes, on either end — which
+/// one a handshake agreed, told by the very object —, and remembers the generator it was last handed.
 pub struct CountedExchange {
     /// The exchange.
     inner: &'static dyn KeyExchange,
     /// The exchanges completed.
     completed: &'static AtomicUsize,
+    /// Where the generator it was last handed lives.
+    handed: &'static AtomicUsize,
+}
+
+/// Where `random` lives, as a number.
+fn address(random: &dyn Random) -> usize {
+    (random as *const dyn Random).cast::<()>() as usize
 }
 
 impl std::fmt::Debug for CountedExchange {
@@ -429,12 +436,17 @@ impl std::fmt::Debug for CountedExchange {
 impl CountedExchange {
     /// The exchange of `word`, counted, kept for the process.
     pub fn of(word: &str) -> &'static CountedExchange {
-        kept(CountedExchange { inner: exchange(word), completed: kept(AtomicUsize::new(0)) })
+        kept(CountedExchange { inner: exchange(word), completed: kept(AtomicUsize::new(0)), handed: kept(AtomicUsize::new(0)) })
     }
 
     /// The exchanges completed so far.
     pub fn completed(&self) -> usize {
         self.completed.load(Ordering::SeqCst)
+    }
+
+    /// Whether the generator it was last handed is `random`, the very object.
+    pub fn handed(&self, random: &dyn Random) -> bool {
+        self.handed.load(Ordering::SeqCst) == address(random)
     }
 }
 
@@ -466,14 +478,16 @@ impl KeyExchange for CountedExchange {
         self.inner.group()
     }
 
-    /// Started; its completion counted.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
-        Ok(Box::new(CountedPending { inner: self.inner.start()?, completed: self.completed }))
+    /// Started; its completion counted, the generator handed remembered.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
+        self.handed.store(address(random), Ordering::SeqCst);
+        Ok(Box::new(CountedPending { inner: self.inner.start(random)?, completed: self.completed }))
     }
 
-    /// Answered, and counted.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
-        let answer = self.inner.respond(peer)?;
+    /// Answered, and counted, the generator handed remembered.
+    fn respond(&self, peer: &[u8], random: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+        self.handed.store(address(random), Ordering::SeqCst);
+        let answer = self.inner.respond(peer, random)?;
         self.completed.fetch_add(1, Ordering::SeqCst);
         Ok(answer)
     }

@@ -17,7 +17,7 @@ impl KeyExchange for Named {
     }
 
     /// Never started by the check.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
+    fn start(&self, _: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
         Err(CryptoError::new("the check's key exchange never starts"))
     }
 }

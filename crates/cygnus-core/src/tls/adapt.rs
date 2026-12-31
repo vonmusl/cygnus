@@ -3,7 +3,8 @@
 //!
 //! The backend speaks cygnus's interfaces (`crate::backend`); this module makes each piece the TLS
 //! library's, so that no type of the TLS library reaches an application:
-//! - a key exchange becomes a TLS group ([`Group`]): the dialing end starts it, the accepting end
+//! - a key exchange becomes a TLS group ([`Group`]), holding the backend's generator, which it hands
+//!   to the exchange on every call: the dialing end starts it, the accepting end
 //!   answers the dialing end's share at once ([`crate::backend::KeyExchange::respond`]);
 //! - a cipher suite becomes a TLS 1.3 suite ([`suite`]), its transcript hash and HKDF the key
 //!   schedule's, and one keyed AEAD sealing QUIC's packets — the nonce the IV with the packet number,
@@ -77,31 +78,37 @@ impl ActiveKeyExchange for Active {
     }
 }
 
-/// A key exchange of the backend as a TLS group.
-pub(crate) struct Group(pub(crate) &'static dyn KeyExchange);
+/// A key exchange of the backend as a TLS group, with the generator the endpoint hands it: the TLS
+/// library starts a group with no generator, so the group holds the backend's.
+pub(crate) struct Group {
+    /// The key exchange.
+    pub(crate) exchange: &'static dyn KeyExchange,
+    /// The backend's generator, handed to every exchange it starts and every share it answers.
+    pub(crate) random: &'static dyn Random,
+}
 
 impl fmt::Debug for Group {
     /// The backend's own words for it.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:?}", self.0)
+        write!(f, "{:?}", self.exchange)
     }
 }
 
 impl SupportedKxGroup for Group {
     /// The number the backend gave.
     fn name(&self) -> NamedGroup {
-        NamedGroup::from(self.0.group())
+        NamedGroup::from(self.exchange.group())
     }
 
-    /// The dialing end's half.
+    /// The dialing end's half, its secrets from the backend's generator.
     fn start(&self) -> Result<Box<dyn ActiveKeyExchange>, TlsError> {
-        let pending = self.0.start().map_err(|error| TlsError::General(format!("the key exchange could not start: {error}")))?;
-        Ok(Box::new(Active { group: self.0.group(), pending }))
+        let pending = self.exchange.start(self.random).map_err(|error| TlsError::General(format!("the key exchange could not start: {error}")))?;
+        Ok(Box::new(Active { group: self.exchange.group(), pending }))
     }
 
-    /// The accepting end's whole part.
+    /// The accepting end's whole part, its secrets from the backend's generator.
     fn start_and_complete(&self, peer: &[u8]) -> Result<CompletedKeyExchange, TlsError> {
-        let (pub_key, mut secret) = self.0.respond(peer).map_err(refused_share)?;
+        let (pub_key, mut secret) = self.exchange.respond(peer, self.random).map_err(refused_share)?;
         Ok(CompletedKeyExchange { group: self.name(), pub_key, secret: SharedSecret::from(std::mem::take(&mut *secret)) })
     }
 
