@@ -205,10 +205,21 @@ implementation every name rests on, the identity's:
   application lists its own from those. It writes no primitive and no construction of its own, and is
   never a default: `cygnus-core` never depends on it, and an application that writes its own backend
   never compiles it.
+- **A backend of Rust alone, in a crate of its own.** `cygnus-rustcrypto` puts libcrux's ML-KEM
+  ([LIT-LIBCRUX]), formally verified, and RustCrypto's X25519, ChaCha20-Poly1305, AES-GCM and SHA-2
+  with its HMAC and HKDF ([LIT-RUSTCRYPTO]) behind `cygnus-core`'s interfaces, with the same picks and
+  the same profile as `cygnus-aws-lc`. It ships no generator: it takes every secret from the one the
+  application hands it, builds with no standard library (Principle XV), and is never a default. Its one
+  construction — X25519MLKEM768's shares and secrets laid side by side as [TLS-MLKEM] fixes them — and
+  its parts without a public audit are Accepted Deviations of the specification that offers it
+  (Principle IV).
 - **The maker of chains, in a crate of its own.** `cygnus-chain` signs links and revocation lists with
   the identity's implementation, ed25519-dalek, and takes every random byte it needs — a new key's
   seed, a link's identifier — from the application's backend; it compiles no other primitive
   (Principle V).
+- **One generator, handed to every exchange.** cygnus hands the backend's generator to every key
+  exchange it starts, so that a key exchange draws its secrets from the application's generator by
+  the interface itself, not by a backend's care alone.
 - **The application's choice, kept as given.** An endpoint offers exactly the key exchanges and cipher
   suites its backend gives, in that order, and TLS 1.3 agrees the first both ends support, in the
   dialing end's order — a choice its signed transcript keeps anyone in between from lowering. An
@@ -240,7 +251,9 @@ implementation every name rests on, the identity's:
   protocol (Principle XV), the transport as released signs the handshake with the node's key through
   its own copy of the identity's Ed25519, and draws its connection identifiers, tokens, path probes and reset
   keys from its own generator and primitives; each is an Accepted Deviation of the transport's
-  specification, as is any draw or implementation that does not come from the backend.
+  specification, as is any draw or implementation that does not come from the backend. The transport's
+  generator is seeded through the one hook its random-number library offers a program, set when the
+  program is built: cygnus shows an application how to feed it from its own generator, and proves it.
 - **One cipher on traffic.** Traffic between two peers carries only the end-to-end cipher between
   them. A hop of the path — a relay — authenticates whoever arrives by its key and takes the request;
   what passes it afterwards goes through untouched: the hop does not decrypt, check or encrypt it
@@ -844,4 +857,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.3.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-30
+**Version**: 13.4.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-31
