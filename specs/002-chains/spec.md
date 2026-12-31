@@ -6,8 +6,10 @@
 
 A peer proves it belongs to a network with a chain of links that ends at an authority the network's
 operator holds. Each link is a statement the key above signs about the key below it: that key, the
-roles and groups the key holds, and — for a key that may issue links in
-turn — what it may grant and how deep. A link is built from public standards: a COSE_Sign1 message
+roles and groups the key holds, — for a key that may issue links in
+turn — what it may grant and how deep, and a claim of the application's own, which `cygnus-core`
+carries and never reads — `cygnus-vpn`'s grants of addresses and routes (`specs/014-vpn`), as
+Nebula's certificates carry a host's networks. A link is built from public standards: a COSE_Sign1 message
 whose payload is a CBOR Web Token, its subject's key bound by a proof-of-possession claim, every key
 and every signature Ed25519. A link names both ends of what it signs, under a type of its own, so it
 cannot be forged, moved under another key, or made by accident by a signature meant for anything
@@ -20,13 +22,14 @@ key, a link and a chain are made. `cygnus-core` validates, and never makes a key
 **In scope**: reading a key, a link and a chain, in bytes and in text; validating a chain against a
 given authority, within a depth when one is given; the issuer role, the depth an issuer grants, and
 the attenuation of what each link grants; the path, the link identifiers,
-the roles and the groups a validated chain gives; in `cygnus-chain`, making an Ed25519 key pair from
+the roles and the groups a validated chain gives, and the application's claim of each link on its path; in `cygnus-chain`, making an Ed25519 key pair from
 the backend's random bytes, reading and writing it as PKCS #8, and making a link and the chain it
 completes.
 
 **Out of scope**: making roots, anchors, leaves, their keys and their links in `cygnus-core` — they are
 made outside it, with `cygnus-chain`, `scripts/chain.sh` or any tool (constitution, Principle V);
-keeping a private key, which is the application's (constitution, Principle I); which authorities, roles and groups a node trusts, and which keys and
+keeping a private key, which is the application's (constitution, Principle I); what an application's
+claim says, and whether each link's lies within the one above it, which is the application's to judge; which authorities, roles and groups a node trusts, and which keys and
 links are revoked (`specs/003-membership`); proving that the peer holds the leaf's key, which the
 handshake does (`specs/004-transport`).
 
@@ -142,6 +145,9 @@ identifier and its claims, and compare the bytes.
 4. **Given** a key pair `cygnus-chain` made, **When** it is written as PKCS #8 in PEM, **Then**
    `cygnus-core` and openssl read the same key; and a key openssl wrote reads and writes back the same
    text
+5. **Given** an application's claim, **When** `cygnus-chain` and `scripts/chain.sh` each make a link
+   carrying it, **Then** the bytes are the same, and `cygnus-core` gives the claim back unchanged with
+   the validated chain, having read none of it
 
 ---
 
@@ -160,6 +166,8 @@ identifier and its claims, and compare the bytes.
 - `cygnus-chain` writes a link's roles in one order whatever order it is given them, so it makes the
   bytes of a link `scripts/chain.sh` wrote with its roles in that order; a link with its roles in
   another order reads the same in `cygnus-core`, and is not made again byte for byte.
+- An application's claim is bytes to `cygnus-core`: whatever they hold, the link is validated by the
+  rest of its claims, and a link too large for its bound with them is refused.
 
 ## Requirements *(mandatory)*
 
@@ -221,6 +229,14 @@ identifier and its claims, and compare the bytes.
   - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
   - **Code**: `crates/cygnus-chain/src/link.rs`, `crates/cygnus-chain/src/cbor.rs`, `crates/cygnus-chain/src/lib.rs`
   - **Test**: `crates/cygnus-chain/src/cbor.rs`, `crates/cygnus-chain/src/tests.rs`
+- **FR-016** `[pending]` — The system MUST read a link's application claim — the byte string under the claim `cy-app` of the table *The claims of a link* — as bytes it carries and never reads, signed with the link and held within its bound; and give, with a validated chain, the application claim of each link on its path, leaf first, unchanged, so that the application judges them, whether each lies within the one above it included.
+  - **Standard**: [RFC-8392] §4 · [RFC-8949] §4.2.1 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-017** `[pending]` — The system MUST write, in `cygnus-chain`, the application claim it is given into the link it makes, as the claim `cy-app`, refusing before it signs a link it makes too large; and `scripts/chain.sh` MUST write the same bytes for the same claim, so that the two makers stay proven against each other.
+  - **Standard**: [RFC-8949] §4.2.1 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 ### The bytes of a link
 
 | Part | Bytes |
@@ -246,6 +262,7 @@ identifier and its claims, and compare the bytes.
 | Groups | the text `cy-groups` | the groups the subject holds, each once, at most 16, each 1 to 64 bytes of UTF-8 | when it holds any |
 | Depth | the text `cy-depth` | how many links may follow below the subject, from 1 to 3 | with the role `issuer` only |
 | Grants | the text `cy-grants` | a map of `roles` and `groups`, each a list as above: what the subject may grant below it | with the role `issuer` only |
+| Application | the text `cy-app` | a byte string, the application's own, which `cygnus-core` carries and never reads | when the application gives one |
 
 Every claim the table does not name refuses the link: a claim of cygnus's is always critical.
 
@@ -273,7 +290,9 @@ tests, a chain that breaks it.
 - **Role**: what a key may do in its network — be a member, relay, issue links, sign revocation lists.
 - **Group**: a name a chain grants its leaf, which access rules may select (`specs/003-membership`).
 - **Validated path**: the keys from the leaf to the trusted authority, each with its link's
-  identifier, and the roles and groups the leaf holds.
+  identifier and its application claim, and the roles and groups the leaf holds.
+- **Application claim**: bytes an application signs into a link — `cygnus-vpn`'s grants among them —,
+  carried by `cygnus-core` and judged by the application alone.
 
 ## Success Criteria *(mandatory)*
 

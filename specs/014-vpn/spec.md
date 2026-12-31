@@ -29,15 +29,17 @@ identifier, an address under the network's prefix octet, a /64 subnet and a UUID
 key's own leading bits, convert into one another without loss, and each give those bits back as a
 partial key; and it finds a member's whole key from its address in the network's table. A network may
 also grant a member addresses of its own choosing — IPv6 or IPv4 — and routes to the networks behind
-it, each signed by a key on the member's chain within what that key was itself granted, as Nebula's
-certificate authority signs a host's networks and the networks behind it.
+it, each carried in a link of the member's chain within what the link above it lets its issuer grant,
+as Nebula's certificate authority signs a host's networks and the networks behind it into its
+certificate; and `cygnus` makes keys, chains and revocation lists, as Nebula's `nebula-cert` makes
+certificates, through `cygnus-chain`.
 
 **In scope**: the configuration files — their grammar, includes, named objects and collections, the
 levels relays and rules are given at —; key files; the command line —
-`init`, `check`, `show`, `fmt`, `explain`, `chain inspect`, `run` —; reloading; the log of refusals;
+`init`, `check`, `show`, `fmt`, `explain`, `key`, `chain`, `revoke`, `run` —; reloading; the log of refusals;
 an endpoint per member; prefix octets per network; the tunnel device; forwarding by exact match;
 the addresses and routes a network grants its members, and the routes the configuration installs
-through them; IPv4 between granted addresses; the firewall — its rules, the flows it tracks, what it
+through them, and the bytes a link carries a grant in; IPv4 between granted addresses; the firewall — its rules, the flows it tracks, what it
 answers —; checking every packet's source; the packet size, the answer to a packet too big and to one
 refused; the first packets of a tunnel; connections kept warm; names; batching; events; the
 local-network profile; replicating each network's records and revocation lists, and the overlay that
@@ -48,7 +50,8 @@ key from its address.
 **Out of scope**: the mechanisms of `cygnus-core` (`specs/001-keys-and-identity` to `specs/013-relays`);
 merkv's and egregora's own mechanisms, each specified in its own repository; the relay server, which is
 `cygnus-relay`'s and configured in its own files (`specs/013-relays`, FR-016);
-the bytes a grant is carried in, and the tools that make one; private keys sealed under a passphrase;
+the bytes of a key, a link, a chain and a revocation list, and their making, which are `cygnus-chain`'s
+(`specs/002-chains`, `specs/003-membership`); private keys sealed under a passphrase;
 other operating systems than Linux.
 
 ## Normative References
@@ -74,12 +77,13 @@ other operating systems than Linux.
 | `RFC-1191` | The answer to an IPv4 packet too big that may not be fragmented |
 | `RFC-1812` | The ICMP answer, for IPv4, to a packet administratively refused |
 | `RFC-9293` | The reset that answers a TCP segment the firewall refuses |
+| `RFC-8949` | The deterministic CBOR a link carries a grant in |
 
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A private network from one file (Priority: P1)
 
-An operator makes a root and a chain for each machine with the repository's tooling, runs `cygnus init`,
+An operator makes a root and a chain for each machine with `cygnus key new` and `cygnus chain issue`, runs `cygnus init`,
 names the root and the key files, and starts `cygnus run` on two machines. Each reaches the other's
 address — pings cross, as the firewall `cygnus init` writes lets ICMP in and everything out —; nobody
 else does.
@@ -389,7 +393,7 @@ range refused.
   - **Standard**: [RFC-6092] §3.2.2 REC-12, §3.2.3 REC-14, §3.3.1 REC-35
   - **Code**: —
   - **Test**: —
-- **FR-008** `[pending]` — The system MUST offer the commands of the table *Commands*, each doing what the table says, and none of them making a key or signing a link.
+- **FR-008** `[pending]` — The system MUST offer the commands of the table *Commands*, each doing what the table says; make keys, links, chains and revocation lists through `cygnus-chain` alone (`specs/002-chains`, FR-014, FR-015, FR-017; `specs/003-membership`, FR-016), as Nebula's `nebula-cert` makes certificates, never in code of its own, refusing before it signs what `cygnus-chain` refuses; and write a private key only to a new file, never over one that exists, that its owner alone may read and write.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
@@ -527,8 +531,8 @@ range refused.
   - **Standard**: [RFC-9293] §3.5.2 · [RFC-1812] §5.2.7.1 · [RFC-4443] §3.1 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-042** `[pending]` — The system MUST take a member's granted addresses — IPv6 or IPv4, each with the length of the network it lives in — and its granted routes — the IPv6 and IPv4 networks behind it — only from grants signed by a key on its proven chain, each within what the key above it was itself granted, the network's root granting any; refuse a grant beyond its signer's, logging it as FR-010 says; and take no address or route of a member from the configuration or from the member's own word.
-  - **Standard**: [LIT-NEBULA] `config/pki` (clause not verified)
+- **FR-042** `[pending]` — The system MUST take a member's granted addresses — IPv6 or IPv4, each with the length of the network it lives in — and its granted routes — the IPv6 and IPv4 networks behind it — only from the application claims of the links on its proven path (`specs/002-chains`, FR-016), in the bytes of the table *The grant*: its own link's addresses and routes, each within the ranges the link above it holds, and every link's ranges within those above them, a link the network's root signs bounded by the table alone; refuse a grant beyond its signer's, or a claim not in those bytes, logging it as FR-010 says, the member keeping the address its key gives; and take no address or route of a member from the configuration or from the member's own word.
+  - **Standard**: [RFC-8949] §4.2.1 · [LIT-NEBULA] `config/pki` (clause not verified)
   - **Code**: —
   - **Test**: —
 - **FR-043** `[pending]` — The system MUST hold a member's granted addresses on the tunnel device beside the one its key gives, sending the networks they live in into the tunnel; find a member's key from a granted address in its network's table alone, with no message sent, as from the address its key gives (FR-037); and use for neither an address granted to two members of a network, or held in two networks of the host, failing its lookup with both keys named.
@@ -550,7 +554,12 @@ range refused.
 | `cygnus fmt` | Writes a configuration file in its canonical form |
 | `cygnus explain <key> <direction>` | Names the rule that allows that key in that direction, or says that none does and why |
 | `cygnus explain <key> in\|out <protocol> [<port>]` | Names the firewall rule that lets such a packet in from that key or out to it, or says that none does and why |
+| `cygnus key new <file>` | Makes an Ed25519 key pair from the backend's random bytes, writes it as PKCS #8 in PEM to a new file only its owner may read and write, and prints its public key |
+| `cygnus key show <file>` | Prints the public key of a key file |
+| `cygnus chain issue` | With an issuer's key file and its chain — none for a root —, signs a subject's public key with the roles, groups, depth, grants, addresses, routes and ranges it is given, and writes the subject's chain as text |
+| `cygnus chain verify <file> <root>` | Validates a chain against a root as a peer does, and names the roles, groups, addresses and routes it grants, or why it is refused |
 | `cygnus chain inspect <file>` | Shows a chain in readable form: every link's issuer, subject, time, identifier, roles, groups and grants, and the addresses and routes granted along it |
+| `cygnus revoke` | With a lists key file and its chain, writes a revocation list of the keys and links it is given, its order the one given or the next after the list it replaces |
 | `cygnus run` | Runs the endpoints and the tunnel |
 
 ### Grammar
@@ -623,6 +632,23 @@ that peer, used only where its network grants them (FR-016).
 | Idle time of a UDP flow | 5 min |
 | Idle time of a flow of any other protocol, ICMP among them | 5 min |
 
+### The grant
+
+The application claim (`specs/002-chains`, FR-016) of a link in a network `cygnus-vpn` runs: one CBOR
+map, in CBOR's deterministic encoding.
+
+| Field | Key | Value | Present |
+|---|---|---|---|
+| Addresses | `1` | the subject's addresses, each an array of its 4 bytes, IPv4, or 16, IPv6, and the length of the network it lives in; at most 8 | when the link grants any |
+| Routes | `2` | the networks behind the subject, each an array of its first address — no bit set past the length — and its length; at most 16 | when the link grants any |
+| Address ranges | `3` | the networks within which the subject may grant addresses below it, written as routes are; at most 8 | with the role `issuer` only |
+| Route ranges | `4` | the networks within which the subject may grant routes below it; at most 8 | with the role `issuer` only |
+
+Each list holds an entry once, in ascending order of its bytes. A link's addresses — the networks they
+live in — and its routes each lie inside one of the ranges of the link above it, and its ranges inside
+that link's; a link the network's root signs is bounded by this table alone. A claim that is not this
+map, or holds another key, grants nothing (FR-042).
+
 ### The names of a node
 
 | Form | Bits | Layout |
@@ -651,8 +677,8 @@ Yggdrasil's: 112 after the count in an address, 48 in a subnet.
   of the peer as its chain proves it, and the inner networks on either side.
 - **Flow**: packets a firewall rule allowed and the answers they draw, tracked until they stay idle or
   their tunnel closes.
-- **Grant**: an address or a route a network gives a member, signed by a key on the member's chain
-  within what that key was granted.
+- **Grant**: the addresses and routes a link gives its subject, and the ranges it may grant below it,
+  carried as the link's application claim, within what the link above it lets its issuer grant.
 - **Replicated table**: a network's members' records and its revocation list, kept as merkv
   collections and carried among its members by egregora; the records' collection is the store
   `cygnus-core`'s table lives in.
@@ -721,8 +747,8 @@ Yggdrasil's: 112 after the count in an address, 48 in a subnet.
 - Nebula's design is followed where the constitution allows, and its code may be taken under its MIT
   license, its notice kept beside it; where they differ, the constitution decides — keys and chains, no
   lighthouse, no expiry, iroh's protocol on the wire.
-- Keys and chains are made with the repository's tooling or any tool that writes the same files; cygnus
-  never makes one.
+- Keys, chains and revocation lists are made with `cygnus`'s own commands, through `cygnus-chain`, with
+  `scripts/chain.sh`, or with any tool that writes the same bytes; `cygnus-core` never makes one.
 - The configuration holds no private key, so it can be kept in version control; the key files it names
   cannot.
 - A key's bits are as random as the key: the count is 0 for half of all keys, 1 for a quarter, and so
