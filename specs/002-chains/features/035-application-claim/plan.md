@@ -1,6 +1,6 @@
 # Implementation Plan: The application's claim in a link
 
-**Branch**: `feature/035-application-claim` | **Specification**: [002-chains](spec.md)
+**Branch**: `feature/035-application-claim` | **Specification**: [002-chains](../../spec.md)
 
 **Input**: the two `[pending]` requirements of `specs/002-chains` the maintainer opened on 2026-12-30 —
 FR-016 (`cygnus-core`) and FR-017 (`cygnus-chain`) —, with User Story 4's scenario 5 and its edge case.

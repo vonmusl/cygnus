@@ -40,8 +40,8 @@ beside the tasks around it.
   `specs/deviations.md`
 - [x] T009 The test binaries built first with two jobs; `mise run test`, `mise run clippy`,
   `mise run lint`, `mise run spec-status`; the lock at 444
-- [ ] T010 `/speckit-converge`
-- [ ] T011 Move `plan.md`, `research.md` and `tasks.md` to `features/035-application-claim/`
+- [x] T010 `/speckit-converge`
+- [x] T011 Move `plan.md`, `research.md` and `tasks.md` to `features/035-application-claim/`
 
 ## Order
 
