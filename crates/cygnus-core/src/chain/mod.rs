@@ -3,10 +3,11 @@
 //! A network's operator holds an authority's key; a node proves it belongs with a **chain**: up to four
 //! [`Link`]s, leaf first. A link is a COSE_Sign1 message (RFC 9052) over CBOR Web Token claims
 //! (RFC 8392): the subject's key in a confirmation claim, the issuer's key, the link's identifier, the
-//! roles and groups the subject holds and — for an issuer — how deep it may issue and what it may grant.
-//! Its signature is Ed25519, verified strictly, by the issuer's key over COSE's signature structure,
-//! whose protected header names the algorithm and the type `cygnus-link-v2`: a signature made for
-//! anything else does not verify as a link's.
+//! roles and groups the subject holds, how deep it may issue and what it may grant — for an issuer —,
+//! and a claim of the application's own, which cygnus carries and never reads. Its signature is
+//! Ed25519, verified strictly, by the issuer's key over COSE's signature structure, whose protected
+//! header names the algorithm and the type `cygnus-link-v2`: a signature made for anything else does
+//! not verify as a link's.
 //!
 //! A link is read whole and strictly, before any signature is checked: one form of CBOR, every claim
 //! known, every bound kept, both keys ones cygnus accepts, the issuer not the subject. A chain's links
@@ -14,7 +15,8 @@
 //! with no authority given (FR-010); [`Chain::validate`] finds the path from the leaf to an authority
 //! and holds it to the rules of the specification: only a key whose own link grants it the role
 //! `issuer` signs below it, no deeper than its depth (FR-012), and no link grants more than its issuer
-//! may grant (FR-013). The path gives the keys, the links' identifiers and what the leaf holds (FR-007).
+//! may grant (FR-013). The path gives the keys, the links' identifiers and what the leaf holds (FR-007),
+//! and the application's claim of every link on it (FR-016).
 //!
 //! A link states no time: trust in it ends by revocation, never by age (constitution, Principle V).
 //! cygnus never makes a key and never signs a link: chains are made externally.
@@ -27,6 +29,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::Range;
 use core::sync::atomic::{AtomicU8, Ordering as AtomicOrdering};
 
 use crate::cose::cbor::{self, Value};
@@ -74,6 +77,9 @@ const DEPTH: &str = "cy-depth";
 
 /// The claim of what an issuer may grant.
 const GRANTS: &str = "cy-grants";
+
+/// The claim of the application's own, which cygnus carries and never reads.
+const APP: &str = "cy-app";
 
 /// The entry of the grants that names roles.
 const GRANT_ROLES: &str = "roles";
@@ -404,6 +410,9 @@ struct Claims {
     depth: Option<u8>,
     /// What the subject may grant, when it is an issuer.
     grants: Grants,
+    /// Where the application's claim lies in the link's bytes, when the link carries one: kept as a
+    /// range of bytes the link holds already, never copied, never read.
+    app: Option<Range<usize>>,
 }
 
 /// The Ed25519 key in the 32 bytes of `value`.
@@ -517,15 +526,30 @@ fn claim_name(key: &Value<'_>) -> String {
     }
 }
 
-/// The claims of the map `value`, each read by its row of the specification's table, and any claim the
-/// table does not name refused: every claim of cygnus's is critical (FR-011, rule 6). The identifier,
-/// the subject and the issuer are always there; the depth is there exactly when the roles hold
-/// `issuer`, and the grants only then. An error names the claim and why.
-fn claims_of(value: &Value<'_>) -> Result<Claims, (String, &'static str)> {
+/// Where the application's claim `value` lies in `bytes`, the link it was read from (FR-016): a byte
+/// string, whatever it holds, kept as the range of the link's bytes its content is — the reader opens a
+/// link in place, so every value it reads is a slice of the link's bytes.
+fn app_of(value: &Value<'_>, bytes: &[u8]) -> Result<Range<usize>, &'static str> {
+    let Value::Bytes(app) = value else {
+        return Err("it is not a byte string");
+    };
+    let lies = app.as_ptr().addr().checked_sub(bytes.as_ptr().addr()).and_then(|start| Some(start..start.checked_add(app.len())?));
+    match lies {
+        Some(range) if bytes.get(range.clone()).is_some_and(|found| found.as_ptr() == app.as_ptr()) => Ok(range),
+        _ => Err("it does not lie in the link's bytes"),
+    }
+}
+
+/// The claims of the map `value`, read from the link's `bytes`, each read by its row of the
+/// specification's table, and any claim the table does not name refused: every claim of cygnus's is
+/// critical (FR-011, rule 6). The identifier, the subject and the issuer are always there; the depth is
+/// there exactly when the roles hold `issuer`, and the grants only then; the application's claim when
+/// the application gave one. An error names the claim and why.
+fn claims_of(value: &Value<'_>, bytes: &[u8]) -> Result<Claims, (String, &'static str)> {
     let Value::Map(entries) = value else {
         return Err(("set".to_string(), "the claims are not a map"));
     };
-    let (mut id, mut subject, mut issuer, mut depth, mut grants) = (None, None, None, None, None);
+    let (mut id, mut subject, mut issuer, mut depth, mut grants, mut app) = (None, None, None, None, None, None);
     let (mut roles, mut groups) = (Roles::default(), Vec::new());
     for (key, value) in entries {
         let named = |reason| (claim_name(key), reason);
@@ -537,6 +561,7 @@ fn claims_of(value: &Value<'_>) -> Result<Claims, (String, &'static str)> {
             Value::Text(GROUPS) => groups = groups_of(value).map_err(named)?,
             Value::Text(DEPTH) => depth = Some(depth_of(value).map_err(named)?),
             Value::Text(GRANTS) => grants = Some(grants_of(value).map_err(named)?),
+            Value::Text(APP) => app = Some(app_of(value, bytes).map_err(named)?),
             _ => return Err(named("the specification does not name it, and every claim is critical")),
         }
     }
@@ -551,7 +576,7 @@ fn claims_of(value: &Value<'_>) -> Result<Claims, (String, &'static str)> {
     if grants.is_some() && !issues {
         return Err((GRANTS.to_string(), "it is there without the role issuer"));
     }
-    Ok(Claims { id, subject, issuer, roles, groups, depth, grants: grants.unwrap_or_default() })
+    Ok(Claims { id, subject, issuer, roles, groups, depth, grants: grants.unwrap_or_default(), app })
 }
 
 /// A link's signature not checked yet.
@@ -623,7 +648,7 @@ impl Link {
             cose::Fault::Header(reason) => Error::Header { place, reason },
         };
         let opened = cose::open(bytes, &TYPE).map_err(fault)?;
-        let claims = claims_of(&opened.claims).map_err(|(claim, reason)| Error::Claim { place, claim, reason })?;
+        let claims = claims_of(&opened.claims, bytes).map_err(|(claim, reason)| Error::Claim { place, claim, reason })?;
         let signature = opened.signature().map_err(fault)?;
         if let Some(reason) = claims.subject.refusal() {
             return Err(Error::Key { place, which: "subject", reason });
@@ -696,6 +721,12 @@ impl Link {
     pub fn grants(&self) -> &Grants {
         &self.claims.grants
     }
+
+    /// The application's claim, when the link carries one (FR-016): the bytes signed with the link,
+    /// which cygnus carries and never reads, given back as they were written.
+    pub fn app_claim(&self) -> Option<&[u8]> {
+        self.claims.app.clone().map(|range| &self.bytes[range])
+    }
 }
 
 impl fmt::Debug for Link {
@@ -708,6 +739,8 @@ impl fmt::Debug for Link {
 /// A chain that passed: its path from the leaf to the trusted authority, and what the leaf holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ValidatedPath {
+    /// The chain validated, shared with whoever holds it: the links on the path are its first.
+    chain: Chain,
     /// The keys on the path, leaf first, the authority last.
     keys: Vec<PublicKey>,
     /// The identifiers of the links on the path, leaf first.
@@ -743,6 +776,13 @@ impl ValidatedPath {
     /// The groups the leaf's link grants it (FR-007); none when the leaf is the authority.
     pub fn groups(&self) -> &[String] {
         &self.groups
+    }
+
+    /// The application's claim of every link on the path, leaf first, as each link carries it or not
+    /// (FR-016) — for the application to judge, whether each lies within the one above it included;
+    /// none when the leaf is the authority. The links past the authority's are not given.
+    pub fn app_claims(&self) -> impl ExactSizeIterator<Item = Option<&[u8]>> {
+        self.chain.links()[..self.links.len()].iter().map(Link::app_claim)
     }
 }
 
@@ -913,7 +953,7 @@ impl Chain {
     /// alone; the links after it are not read.
     pub fn validate(&self, leaf: &PublicKey, authority: &PublicKey, depth: u8) -> Result<ValidatedPath, Error> {
         if leaf == authority {
-            return Ok(ValidatedPath { keys: vec![*leaf], links: Vec::new(), roles: Roles::default(), groups: Vec::new() });
+            return Ok(ValidatedPath { chain: Chain::empty(), keys: vec![*leaf], links: Vec::new(), roles: Roles::default(), groups: Vec::new() });
         }
         let unreached = Error::Unreached { authority: *authority, depth };
         let Some(first) = self.links.first() else {
@@ -933,6 +973,7 @@ impl Chain {
             judged(place, &pair[0], &pair[1])?;
         }
         Ok(ValidatedPath {
+            chain: self.clone(),
             keys: core::iter::once(*leaf).chain(path.iter().map(|link| link.claims.issuer)).collect(),
             links: path.iter().map(|link| link.claims.id).collect(),
             roles: first.claims.roles,

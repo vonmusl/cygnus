@@ -8,8 +8,8 @@
 #
 # A link is a COSE_Sign1 message (RFC 9052): a protected header naming EdDSA and the type
 # cygnus-link-v2, an empty unprotected header, the claims as the payload — the link's identifier, the
-# subject's key, the issuer's key, the roles and groups the subject holds and, for an issuer, its depth
-# and what it may grant —, and the issuer's Ed25519 signature over COSE's signature structure. A
+# subject's key, the issuer's key, the roles and groups the subject holds, for an issuer its depth and
+# what it may grant, and a claim of the application's own —, and the issuer's Ed25519 signature over COSE's signature structure. A
 # revocation list is one too (specs/003-membership), of the type cygnus-revocations-v1: the network's
 # root key, the order its signer gives it, the keys and links it revokes, and the signer's chain, signed
 # by a key that holds the role lists. The script writes the CBOR itself, in its deterministic form, as
@@ -41,14 +41,16 @@
 #            --depth n          how many links may follow below it, 1 to 3 (an issuer's)
 #            --grant-roles r,…  the roles it may grant below it (an issuer's)
 #            --grant-groups g,… the groups it may grant below it (an issuer's)
+#            --app hex          the application's claim, its bytes in lowercase hexadecimal; cygnus
+#                               carries it and never reads it
 #
 # <issuer> and <out> are paths without extension. <out>.pub is the key as 64 hexadecimal digits —
 # what a whitelist's authority and a blacklist hold —; <out>.link is the link's bytes in hexadecimal;
 # <out>.chain is what a node presents: the text armour of its link, then the issuer's chain's links,
-# leaf first. An empty option (--roles '') leaves its claim out. A list's order is two numbers of 0 to
-# 2^63 - 1, compared first by first: cygnus keeps a signer's list only when its order is greater than
-# the one it holds. The script checks no rule of validation: a chain or a list it makes may be one
-# cygnus refuses.
+# leaf first. An empty option (--roles '') leaves its claim out, so an empty claim of the application's
+# is one this script cannot write. A list's order is two numbers of 0 to 2^63 - 1, compared first by
+# first: cygnus keeps a signer's list only when its order is greater than the one it holds. The script
+# checks no rule of validation: a chain or a list it makes may be one cygnus refuses.
 #
 # Exit status: 0 done; 1 openssl failed; 2 wrong usage or a file that would be overwritten.
 
@@ -211,6 +213,7 @@ reset_options() {
 	opt_depth=""
 	opt_grant_roles=""
 	opt_grant_groups=""
+	opt_app=""
 	opt_extra_key=""
 	opt_extra_value=""
 }
@@ -225,10 +228,15 @@ options() {
 		--depth) opt_depth="$2" ;;
 		--grant-roles) opt_grant_roles="$2" ;;
 		--grant-groups) opt_grant_groups="$2" ;;
+		--app) opt_app="$2" ;;
 		*) usage ;;
 		esac
 		shift 2
 	done
+	case "$opt_app" in
+	*[!0-9a-f]*) die "--app takes lowercase hexadecimal digits" 2 ;;
+	esac
+	[ $((${#opt_app} % 2)) -eq 0 ] || die "--app takes an even count of hexadecimal digits" 2
 }
 
 # The grants of the options, as a CBOR map: roles, groups, or both.
@@ -251,6 +259,7 @@ claims_of() {
 	[ -z "$opt_groups" ] || set -- "$@" "$(cb_text cy-groups)" "$(cb_list cb_text "$opt_groups")"
 	[ -z "$opt_depth" ] || set -- "$@" "$(cb_text cy-depth)" "$(cb_uint "$opt_depth")"
 	[ -z "$opt_grant_roles$opt_grant_groups" ] || set -- "$@" "$(cb_text cy-grants)" "$(grants_of)"
+	[ -z "$opt_app" ] || set -- "$@" "$(cb_text cy-app)" "$(cb_bytes "$opt_app")"
 	[ -z "$opt_extra_key" ] || set -- "$@" "$opt_extra_key" "$opt_extra_value"
 	cb_map "$@"
 }
@@ -518,6 +527,10 @@ testset() {
 	issued "$dir/granting" "$dir/beyond-grant"
 	issued "$dir/anchor" "$dir/wide" --roles issuer --depth 2 --grant-roles member
 	issued "$dir/wide" "$dir/beyond-depth"
+	# The application's claim: an issuer granted an address range, and a member granted an address in
+	# it, in the bytes of spec 014's table The grant — which cygnus carries and never reads.
+	issued "$dir/root" "$dir/grant-anchor" --roles issuer --depth 1 --grant-roles member --app a1038182440a2a000010
+	issued "$dir/grant-anchor" "$dir/grant-node" --app a1018182440a2a000110
 	# The links read and refused, each alone in its chain, each signed as cygnus signs unless its
 	# signature is what is broken: node-a's key under the anchor's, but for one part.
 	reset_options
@@ -540,6 +553,9 @@ testset() {
 	variant "$dir/exp-claim" "$(link_signed "$ts_key" "$(claims_of "$ts_id" "$ts_node" "$ts_anchor")")"
 	opt_extra_key="$(cb_text cy-extra)"
 	variant "$dir/unknown-claim" "$(link_signed "$ts_key" "$(claims_of "$ts_id" "$ts_node" "$ts_anchor")")"
+	# FR-016: the application's claim, but a text, not a byte string.
+	opt_extra_key="$(cb_text cy-app)" opt_extra_value="$(cb_text grant)"
+	variant "$dir/app-not-bytes" "$(link_signed "$ts_key" "$(claims_of "$ts_id" "$ts_node" "$ts_anchor")")"
 	opt_extra_key="" opt_extra_value="" opt_depth=1
 	variant "$dir/member-depth" "$(link_signed "$ts_key" "$(claims_of "$ts_id" "$ts_node" "$ts_anchor")")"
 	opt_depth="" opt_roles="issuer"

@@ -153,8 +153,30 @@ fn foreign_headers_and_claims_are_refused() {
     let unnamed = "the specification does not name it, and every claim is critical";
     assert_eq!(refused("exp-claim"), claim("4", unnamed));
     assert_eq!(refused("unknown-claim"), claim("cy-extra", unnamed));
+    assert_eq!(refused("app-not-bytes"), claim("cy-app", "it is not a byte string"));
     assert_eq!(refused("member-depth"), claim("cy-depth", "it is there without the role issuer"));
     assert_eq!(refused("issuer-without-depth"), claim("cy-depth", "it is missing, and the role issuer needs it"));
+}
+
+/// FR-016, US4 scenario 5: the application's claim of every link on a validated path is given back,
+/// leaf first, the bytes the script wrote, read by none; a link without one gives none; the links past
+/// the authority the chain is validated against are not given; an authority's own path has no link,
+/// so no claim.
+#[test]
+fn the_application_claim_is_carried_and_given_back() {
+    let (address, range) = (hex_bytes("a1018182440a2a000110").expect("hex"), hex_bytes("a1038182440a2a000010").expect("hex"));
+    let node = chain("grant-node");
+    assert_eq!(node.links()[0].app_claim(), Some(address.as_slice()));
+    assert_eq!(node.links()[1].app_claim(), Some(range.as_slice()));
+    let validated = node.validate(&key("grant-node"), &key("root"), 4).expect("grant-node under the root");
+    assert_eq!(validated.app_claims().collect::<Vec<_>>(), [Some(address.as_slice()), Some(range.as_slice())]);
+    assert_eq!(validated.groups(), &[] as &[String], "the claim grants nothing cygnus reads");
+    let short = node.validate(&key("grant-node"), &key("grant-anchor"), 4).expect("grant-node under its anchor");
+    assert_eq!(short.app_claims().collect::<Vec<_>>(), [Some(address.as_slice())]);
+    let plain = chain("node-a").validate(&key("node-a"), &key("root"), 4).expect("node-a");
+    assert_eq!(plain.app_claims().collect::<Vec<_>>(), [None, None]);
+    let authority = Chain::empty().validate(&key("root"), &key("root"), 4).expect("the root");
+    assert_eq!(authority.app_claims().len(), 0);
 }
 
 /// FR-011: one form of CBOR only — a longer head, keys out of order.

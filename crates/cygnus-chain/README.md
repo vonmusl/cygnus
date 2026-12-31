@@ -7,7 +7,7 @@
 | What | How |
 |---|---|
 | A key pair | `KeyPair::generate` from 32 bytes of your backend's generator, or `KeyPair::from_seed`; read and written as PKCS #8 in PEM, exactly as openssl writes it |
-| A link | `Signer::issue`: a signer — a key pair with the chain it presents, empty for an authority — signs a subject's key with a `Statement` of roles, groups and, for an issuer, what it may grant |
+| A link | `Signer::issue`: a signer — a key pair with the chain it presents, empty for an authority — signs a subject's key with a `Statement` of roles, groups, for an issuer what it may grant, and a claim of the application's own, which `cygnus-core` carries and gives back with the validated chain |
 | A revocation list | `Signer::revoke`: a signer holding the role `lists` signs `Revocations` for its network; a list of no entry ends what it revoked before |
 
 🔐 Before it signs, it refuses whatever `cygnus-core` would refuse — a role twice, a group too long, a depth out of bounds, a grant beyond the issuer's own, an entry on the signer's own path —, each as a typed error that says what. Then it hands you a chain only once `cygnus-core` validates it against the key at its top, and a list only once a policy of its network would take it. Signatures are the identity's Ed25519 (ed25519-dalek), deterministic; every random byte comes from your backend. It keeps nothing and writes no file: you store keys, chains and lists where you choose.

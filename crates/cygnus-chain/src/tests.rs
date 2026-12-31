@@ -81,7 +81,7 @@ fn counting(first: u8) -> Counting {
 /// What `link` states, as a [`Statement`] the maker takes.
 fn statement_of(link: &Link) -> Statement {
     let issuing = link.depth().map(|depth| Issuing { depth, roles: link.grants().roles().iter().collect(), groups: link.grants().groups().to_vec() });
-    Statement { roles: link.roles().iter().collect(), groups: link.groups().to_vec(), issuing }
+    Statement { roles: link.roles().iter().collect(), groups: link.groups().to_vec(), issuing, app: link.app_claim().map(<[u8]>::to_vec) }
 }
 
 /// The chain of the node `name`, or the empty chain of an authority, which has no `.chain`.
@@ -265,12 +265,32 @@ fn a_network_made_here_validates() {
     assert!(matches!(network.anchor.issue(&failing, pair(5).public_key(), &Statement::member()), Err(Error::Random(_))));
 }
 
+/// User Story 4 scenario 5 (FR-016, FR-017): the application's claims of a network made here — an
+/// empty one among them — come back through `cygnus-core`, leaf first, as they were given; a chain
+/// without any gives none. The bytes `scripts/chain.sh` writes for the same claim are those this crate
+/// writes: `every_link_of_the_set_is_made_again_byte_for_byte` makes `grant-anchor` and `grant-node`
+/// again.
+#[test]
+fn the_application_claims_come_back_as_given() {
+    let network = network();
+    let issuing = Issuing { depth: 1, roles: vec![Role::Member], groups: Vec::new() };
+    let stated = Statement { roles: vec![Role::Issuer], issuing: Some(issuing), app: Some(b"a range".to_vec()), ..Statement::default() };
+    let anchor = network.root.issue_with_id(LinkId::from_bytes([4; ID]), pair(6).public_key(), &stated).expect("an issuer with a claim");
+    let anchor = Signer::new(pair(6), anchor).expect("it signs");
+    let member = anchor.issue_with_id(LinkId::from_bytes([5; ID]), pair(7).public_key(), &Statement { app: Some(Vec::new()), ..Statement::member() }).expect("a member with an empty claim");
+    assert_eq!(member.links()[0].app_claim(), Some(&[][..]));
+    let path = member.validate(&pair(7).public_key(), &network.root.key().public_key(), MAX_CHAIN as u8).expect("valid");
+    assert_eq!(path.app_claims().collect::<Vec<_>>(), [Some(&[][..]), Some(&b"a range"[..])]);
+    let plain = network.member.chain().validate(&pair(4).public_key(), &network.root.key().public_key(), MAX_CHAIN as u8).expect("valid");
+    assert_eq!(plain.app_claims().collect::<Vec<_>>(), [None, None]);
+}
+
 /// Roles are written member, relay, issuer, lists, whatever order they are given in; groups in the
 /// order given.
 #[test]
 fn roles_go_in_their_order_and_groups_in_theirs() {
     let root = Signer::new(pair(1), Chain::empty()).expect("an authority");
-    let given = Statement { roles: vec![Role::Lists, Role::Relay, Role::Member], groups: vec!["b".to_string(), "a".to_string()], issuing: None };
+    let given = Statement { roles: vec![Role::Lists, Role::Relay, Role::Member], groups: vec!["b".to_string(), "a".to_string()], issuing: None, app: None };
     let chain = root.issue_with_id(LinkId::from_bytes([1; ID]), pair(2).public_key(), &given).expect("a link");
     let sorted = Statement { roles: vec![Role::Member, Role::Relay, Role::Lists], ..given.clone() };
     assert_eq!(chain.links()[0].to_bytes(), link::signed(&pair(1), LinkId::from_bytes([1; ID]), &pair(2).public_key(), &sorted));
@@ -306,6 +326,7 @@ fn a_link_cygnus_core_would_refuse_is_never_signed() {
     assert!(matches!(root.issue_with_id(id, PublicKey::from_bytes(small), &Statement::member()), Err(Error::Key { .. })));
     let large: Vec<String> = (0..16).map(|n| format!("{n:02}{}", "g".repeat(62))).collect();
     assert!(matches!(refused(root, Statement { groups: large, ..Statement::member() }), Error::LinkTooLarge { .. }));
+    assert!(matches!(refused(root, Statement { app: Some(vec![0; 1000]), ..Statement::member() }), Error::LinkTooLarge { .. }));
     assert!(matches!(refused(&network.member, Statement::member()), Error::NotIssuer { .. }));
     assert!(matches!(refused(anchor, Statement { roles: vec![Role::Relay], ..Statement::default() }), Error::Beyond { .. }));
     let admins = refused(anchor, Statement { groups: groups(&["admins"]), ..Statement::member() });

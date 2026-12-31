@@ -6,7 +6,7 @@
 
 ## 💡 About
 
-🔗 The transport proves a peer's key; a chain says which authority trusts that key, and for what. A **link** is a COSE_Sign1 message (RFC 9052) over CBOR Web Token claims (RFC 8392): the subject's key in a confirmation claim, the issuer's key, a 16-byte identifier a revocation can name, the roles the subject holds — `member`, `relay`, `issuer`, `lists` — and its groups, and for an issuer how many links may follow below it (1 to 3) and which roles and groups it may grant. A **chain** is up to four links, leaf first, each one's issuer the next one's subject; a node whose own key is an authority presents none (spec 002).
+🔗 The transport proves a peer's key; a chain says which authority trusts that key, and for what. A **link** is a COSE_Sign1 message (RFC 9052) over CBOR Web Token claims (RFC 8392): the subject's key in a confirmation claim, the issuer's key, a 16-byte identifier a revocation can name, the roles the subject holds — `member`, `relay`, `issuer`, `lists` — and its groups, for an issuer how many links may follow below it (1 to 3) and which roles and groups it may grant, and a claim of the application's own, `cy-app`. A **chain** is up to four links, leaf first, each one's issuer the next one's subject; a node whose own key is an authority presents none (spec 002).
 
 ✍️ The signature is Ed25519 by the issuer's key over COSE's signature structure, whose protected header names EdDSA and the type `cygnus-link-v2`. A signature made for anything else — another protocol, another type, the claims alone — does not verify as a link's; a link cannot be moved under another issuer, since the issuer's key is in what was signed. Every signature is checked strictly, so a key of small order or a malleable signature never passes. A link remembers what its check found, and so does every copy of it: the bytes never change once read, so a chain checked once — by the transport or the members' table — is validated again by the policy at no cost.
 
@@ -24,6 +24,8 @@ The link the authority signed is bounded by the specification's tables alone. A 
 🧾 A link states no time and never expires: trust in a key ends when a revocation names it or its link ([membership.md](membership.md)), so validating a chain reads no clock.
 
 📜 A chain's text is its **armour**: its bytes in base64 between `-----BEGIN CYGNUS CHAIN-----` and `-----END CYGNUS CHAIN-----`, as PEM's text is. cygnus writes it in lines of 64 characters and reads lines of any length, but refuses any other character, a wrong padding or bits left over after the last byte: one chain, one text. The admission message carries the chain's bytes ([transport.md](transport.md)); a configuration carries its armour ([config.md](config.md)).
+
+📦 The application's claim is bytes the application signs into a link — `cygnus-vpn`'s grants of addresses and routes first among them. cygnus reads none of it: the claim counts toward the link's 1 024 bytes, and the validated path gives back the claim of every link on it, leaf first, as a range of bytes the link already holds, for the application to judge, whether each lies within the one above it included (FR-016). `cygnus-chain` writes it from a `Statement`, and `chain.sh` with `--app <hex>`, the same bytes (FR-017).
 
 🎭 The path gives the roles and groups to the admission policy: the default one, the access rules, selects by them — a rule's chain selector matches only a leaf granted the role its direction asks for, and a peer is admitted into the first group its leaf's link grants ([access.md](access.md)).
 
