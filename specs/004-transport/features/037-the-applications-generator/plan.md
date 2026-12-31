@@ -1,6 +1,6 @@
 # Implementation Plan: Every random byte from the application's generator
 
-**Branch**: `feature/037-the-applications-generator` | **Specification**: [004-transport](spec.md)
+**Branch**: `feature/037-the-applications-generator` | **Specification**: [004-transport](../../spec.md)
 
 **Input**: the five `[pending]` requirements of `specs/004-transport` the maintainer opened on
 2026-12-31 — FR-032 (`cygnus-core`), FR-042 (`cygnus-sntrup761`), FR-043 (`cygnus-aws-lc`), FR-045
@@ -53,9 +53,10 @@ endpoint's generator, kept per exchange and generator; `random`: its page); `cyg
 generator leaves its constructor); `cygnus-aws-lc` (X25519 of its own over AWS-LC's agreement, the
 hybrid kept); `cygnus-rustcrypto` (new); `tests/native.sh` (the hook's stage); the contracts.
 
-**New dependencies**: `cygnus-rustcrypto`'s own — `ml-kem` 0.3.7, `aes-gcm` 0.11, `aes` 0.9, `chacha20`
-0.10 and `sha2` 0.11, which the transport already locks; `x25519-dalek` 3, `chacha20poly1305` 0.11 (with
-`poly1305` 0.9), `hmac` 0.13 and `hkdf` 0.13, new. The lock goes from 444 packages to 450. Its tests take
+**New dependencies**: `cygnus-rustcrypto`'s own — `ml-kem` 0.3.7, `curve25519-dalek` 5, `aes-gcm` 0.11
+(AES's block through it), `chacha20` 0.10 and `sha2` 0.11, which the transport or the identity already
+locks; `chacha20poly1305` 0.11 (with `poly1305` 0.9), `hmac` 0.13 and `hkdf` 0.13, new. The lock goes from
+444 packages to 449. Its tests take
 `tokio`, `getrandom` 0.4 (to name the hook's error type) and `cygnus-aws-lc` (the hybrid agreed with
 AWS-LC's). `cygnus-core`'s own build is unchanged.
 
@@ -68,7 +69,7 @@ breaking, `cygnus-core` 0.4.0 at the release. `Sntrup761X25519::new(group)` — 
 object, on both ends of a handshake; a failing generator fails the handshake. `cygnus-rustcrypto` —
 ML-KEM-768 key pairs and encapsulations against OpenSSL 3.5's for the same seeds and bytes, X25519
 against RFC 7748 §6.1, the hybrid's layout and its refusals, the suites against RFC 9001 Appendix A and
-RFC 8439, HKDF against RFC 5869 and OpenSSL; the same bytes give the same shares; handshakes on the
+AWS-LC's, HKDF against RFC 5869 and OpenSSL; the same bytes give the same shares; handshakes on the
 profile, on lists of its own, and against `cygnus-aws-lc` from either end; the hook's test.
 
 **Constraints**: no generator in any backend crate but `cygnus-aws-lc`'s AWS-LC one; no `unsafe` in any
@@ -87,7 +88,7 @@ vectors were taken from the RFCs on rfc-editor.org and from OpenSSL 3.5.10.
 | `RFC-7748` | §5, §6.1 | no — clause not verified | X25519 and its vectors; the all-zero secret refused |
 | `RFC-8446` | §7.4.2, §B.4 | no — clause not verified | An all-zero X25519 secret aborts; each suite's hash and key length |
 | `RFC-9001` | §5.3, §5.4, §6.6, Appendix A | no — clause not verified | The suites' packet protection, header masks and limits, and their vectors |
-| `RFC-8439` | §2.8.2 | no — clause not verified | ChaCha20-Poly1305's vector |
+| `RFC-8439` | §2.8 | no — clause not verified | ChaCha20-Poly1305, held to RFC 9001 A.5's vector and to AWS-LC's |
 | `RFC-5869` | Appendix A | no — clause not verified | HKDF's vectors |
 | `LIT-GETRANDOM` | custom backend | no — clause not verified | The hook's name, signature and how a program sets it |
 
@@ -137,7 +138,7 @@ crates/cygnus-rustcrypto/                   # the new backend: src/lib.rs, src/e
                                             # src/suite.rs, src/tests.rs, tests/handshake.rs,
                                             # tests/generator.rs, README.md
 tests/native.sh                             # the hook's stage, a target of its own
-tests/contracts/cargo-deps.sh               # cygnus-rustcrypto's lists; ceiling 450
+tests/contracts/cargo-deps.sh               # cygnus-rustcrypto's lists; ceiling 449
 tests/contracts/wrapped-libraries.sh        # what cygnus-rustcrypto wraps
 docs/backend.md, docs/organization.md, README.md
 ```

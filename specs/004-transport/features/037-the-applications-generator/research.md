@@ -1,6 +1,6 @@
 # Research: Every random byte from the application's generator
 
-**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](spec.md)
+**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](../../spec.md)
 
 ## R1 — Where the generator enters the key exchange
 
@@ -46,7 +46,8 @@
 
 ## R4 — X25519 and the hybrid's layout
 
-- **Decision**: x25519-dalek's `x25519(k, u)` and `X25519_BASEPOINT_BYTES`; the private key 32 drawn
+- **Decision**: curve25519-dalek's Montgomery form — `mul_base_clamped(k)`, `mul_clamped(k)` —, as
+  `cygnus-sntrup761` uses it, with no x25519-dalek on top; the private key 32 drawn
   bytes, wiped when dropped; an all-zero secret refused. X25519MLKEM768 (0x11EC): the dialing end's
   share is ML-KEM-768's encapsulation key (1 184 bytes) then X25519's public key (32); the accepting
   end's the ciphertext (1 088) then its X25519 key (32); the secret ML-KEM's (32) then X25519's (32).
@@ -113,7 +114,8 @@
 - **Decision**: ML-KEM-768 from OpenSSL 3.5.10 — `openssl genpkey -algorithm ML-KEM-768 -pkeyopt
   hexseed:<d‖z>` and `openssl pkeyutl -encap -pkeyopt hexikme:<m>` —, written into the tests as the
   seeds, the SHA-256 of the key and the ciphertext, and the secret; X25519 from RFC 7748 §6.1; the suites
-  from RFC 9001 Appendix A.2 (AES-128-GCM, client Initial) and A.5 (ChaCha20-Poly1305), RFC 8439 §2.8.2;
+  from RFC 9001 Appendix A.1–A.3 (AES-128-GCM, the Initial packets) and A.5 (ChaCha20-Poly1305), and every
+  suite against AWS-LC's — sealing, opening and masking the same bytes —;
   HKDF-SHA-256 from RFC 5869 Appendix A, HKDF-SHA-384 from `openssl kdf`, as `cygnus-aws-lc`'s tests take
   them.
 - **Rationale**: an independent implementation for every primitive the crate computes, so a fault of
