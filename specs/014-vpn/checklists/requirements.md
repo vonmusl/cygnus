@@ -36,6 +36,9 @@ meant to shrink.
 - The command `cygnus`, its subcommands and the grammar (FR-001 to FR-010, the tables *Commands* and *Grammar*): the words a person types
 - PKCS #8, DER and PEM (FR-004): the key files openssl writes and cygnus reads
 - The tunnel device, IPv6, ICMPv6 Packet Too Big and Destination Unreachable, TCP's maximum segment size, QUIC datagrams, UDP (FR-014 to FR-018, FR-022): the packets that cross the host's boundary and the answers the standards fix
+- TCP, UDP, ICMP, ports, fragments, a TCP reset, IPv4 and its ICMP answers (FR-038 to FR-041, FR-044, the grammar's `pass`, the table *Limits*): what a firewall reads in the packets that cross the host's boundary, and the answers and idle times the standards fix
+- Nebula (Purpose and Scope, FR-008, FR-022, FR-038 to FR-042): the design the constitution names as `cygnus-vpn`'s model
+- CBOR in its deterministic encoding (FR-042, the table *The grant*): the bytes a link carries a grant in, which every maker writes the same
 - egregora's sealed beacon (FR-024, the grammar's `beacon`): finding members on the local network, signed and encrypted under the network's key, off by default
 - merkv and egregora (FR-026, FR-027, SC-006, SC-007): the replicated store and the overlay whose protocols cross the boundary between members
 - The MTU of 1 280 bytes and the limits (FR-014, the table *Limits*): IPv6's minimum link MTU and the bounds of the tunnel

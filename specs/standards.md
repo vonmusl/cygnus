@@ -103,6 +103,20 @@
 
 ---
 
+## 🧱 Packets, the tunnel and its firewall
+
+🧱 **`cygnus-vpn` carries IP packets between its members, and filters them**: IPv4 between the addresses a network grants, the answers a router owes for a packet too big or refused, and the flows a stateful firewall tracks and how long each may stay idle.
+
+| ID | Document | Edition | Governs here | Access | File |
+|---|---|---|---|---|---|
+| `RFC-791` | RFC 791 — *Internet Protocol* | 1981 | The IPv4 packet the tunnel carries between granted addresses, and its fragmentation | free (IETF) | `RFC-791.txt` |
+| `RFC-1191` | RFC 1191 — *Path MTU Discovery* | 1990 | The ICMP answer, with the next hop's MTU, to an IPv4 packet too big that may not be fragmented | free (IETF) | `RFC-1191.txt` |
+| `RFC-1812` | RFC 1812 — *Requirements for IP Version 4 Routers* | 1995 | The ICMP code a router answers with when it filters a packet: communication administratively prohibited | free (IETF) | `RFC-1812.txt` |
+| `RFC-6092` | RFC 6092 — *Recommended Simple Security Capabilities in Customer Premises Equipment (CPE) for Providing Residential IPv6 Internet Service* (Informational) | 2011 | A stateful filter's flows: how long each protocol's may stay idle at the least, how a flow is refreshed, the ICMP errors that belong to it | free (IETF) | `RFC-6092.txt` |
+| `RFC-9293` | RFC 9293 — *Transmission Control Protocol (TCP)* | 2022 | The reset that answers a segment the firewall refuses | free (IETF) | `RFC-9293.txt` |
+
+---
+
 ## 🛡️ Security practice
 
 🧰 **Practice, not algorithms**: how keys are managed, which controls a networked component keeps, and how its software is developed.
@@ -118,12 +132,13 @@
 
 ## 🐾 Inspiration
 
-🌍 **cygnus is inspired by Yggdrasil**, and by ironwood, the routing library under it. Both are cited for design, not compliance: where an idea is taken from them, the specification says so and cites it.
+🌍 **cygnus is inspired by Yggdrasil**, and by ironwood, the routing library under it; **`cygnus-vpn` follows Nebula**, Slack's overlay network, wherever the constitution does not ask otherwise. All three are cited for design, not compliance: where an idea is taken from them, the specification says so and cites it. Nebula's license, MIT, lets its code be taken as well, its notice kept beside it.
 
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `LIT-YGGDRASIL` | Yggdrasil Network — project documentation and whitepaper: addresses derived from keys, the TUN interface | site, read on 2026-11-29 | The idea of an IPv6 address that carries a key's own leading bits, found back to the whole key by a lookup among nodes, and of a tunnel that carries it | free (online: yggdrasil-network.github.io) | — |
 | `LIT-IRONWOOD` | ironwood — the routing library under Yggdrasil: `network/router.go`, `network/bloomfilter.go`, `network/pathfinder.go` (MPL-2.0; read for the design, not copied) | commit `0712ecc`, 2026-10-23 | The lookup among nodes: a tree rooted at the lowest key, a filter per link of what lies behind it, and a lookup that follows only the links whose filter holds what it seeks | free (online: github.com/Arceliar/ironwood) | — |
+| `LIT-NEBULA` | Nebula — Slack's overlay network (MIT): its documentation — `config/firewall`, `config/pki`, `config/lighthouse`, `config/relay`, `config/tun` — and its source, the firewall, the certificates and the tunnel | v1.12.0, 2026-10-29 | `cygnus-vpn`'s model: a firewall over the identities a chain proves, with flows it tracks; addresses and routes a network grants its members; the tunnel device and the packets that cross it | free (online: nebula.defined.net, github.com/slackhq/nebula) | — |
 
 ---
 
