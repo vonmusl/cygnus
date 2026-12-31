@@ -141,6 +141,7 @@
 | `cygnus-core` | The library: a node's key, chains of keys, admission as a pluggable policy with revocations and access rules as its default, the transport on iroh, the members' records in a table the application may plug in, and a peer's use of relays — what a peer does, and what peers and relays share |
 | `cygnus-sntrup761` | sntrup761 and X25519 at once, a key exchange an application may put in its backend |
 | `cygnus-aws-lc` | A backend on AWS-LC an application may take whole: the key exchanges and suites cygnus recommends, and nothing else |
+| `cygnus-rustcrypto` | A backend in Rust alone, on RustCrypto, an application may take whole: the same picks, every secret from the application's own generator, no standard library needed |
 | `cygnus-chain` | The maker of chains: key pairs from the application's backend, links and revocation lists, each checked by `cygnus-core` before it is given, byte for byte what `scripts/chain.sh` makes |
 | `cygnus-relay` | The relay daemon the network's owner runs: iroh's stock relay, with `cygnus-core`, egregora and merkv above it, nothing changed on the wire; it speaks of keys alone, its owner configures it, and one relay serves `cygnus-vpn` and any other application on the three blocks; it carries between two members only what its rules allow, and only their cipher |
 | `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregora |
@@ -155,11 +156,13 @@
 
 🧱 Want exactly that, without writing it? `cygnus-aws-lc` is that backend, in a crate of its own: X25519MLKEM768 and X25519, ChaCha20-Poly1305, AES-256-GCM and AES-128-GCM, on AWS-LC — a FIPS 140-3 validated module whose ML-KEM is formally verified —, and nothing weaker. Take its profile by name, list your own from what it offers, or take its pieces into a backend of your own. It's still your choice and never a default: `cygnus-core` doesn't depend on it, and a contract keeps AWS-LC out of every other crate of mine.
 
+🎲 Want every random byte of your program from your own generator, down to a microcontroller? `cygnus-rustcrypto` is the same picks in Rust alone, on RustCrypto — my choice for a program with no standard library —: every endpoint hands your generator to every key exchange, so X25519's keys and ML-KEM's seeds and encapsulations are drawn from it and nothing else, and the same bytes give the same shares. What iroh draws on its own goes through `getrandom`, and `getrandom` lets your program take that over: the crate's page shows the ten lines, and my suite proves a program that sets them connects with every one of those draws going through them.
+
 🦢 Want sntrup761, the lattice OpenSSH pairs with X25519? `cygnus-sntrup761` is a key exchange you can drop into your backend, under the number you choose. It's the one construction this repository writes, and `cygnus-core` never depends on it.
 
 🎛️ cygnus runs on iroh exactly as released, so you can build on it straight from crates.io. Relays get your backend too, checked by the key you pin, or under the Web PKI with your backend's own signature checks, so stock iroh relays just work: they carry nothing but what's already encrypted end to end.
 
-> ⚠️ Not every implementation cygnus uses has had a public security audit — `cygnus-sntrup761` and its combiner, and iroh and its QUIC stack among them; iroh as released brings a little cryptography of its own — its token keys' generator, the AES-GCM of QUIC's Retry tags, BLAKE3 —, has no setting to stop an accepting end from handing out session tickets, and doesn't let it decide the order of what is agreed. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
+> ⚠️ Not every implementation cygnus uses has had a public security audit — `cygnus-sntrup761` and its combiner, RustCrypto's ML-KEM, SHA-2 and HKDF in `cygnus-rustcrypto`, and iroh and its QUIC stack among them; iroh as released brings a little cryptography of its own — its token keys' generator, the AES-GCM of QUIC's Retry tags, BLAKE3 —, has no setting to stop an accepting end from handing out session tickets, and doesn't let it decide the order of what is agreed. Each one is written down, with its safeguard and its way out, in the *Accepted Deviations* of the specification that uses it. I'd rather tell you than pretend.
 
 ---
 

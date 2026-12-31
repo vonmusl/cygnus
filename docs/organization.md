@@ -22,6 +22,8 @@
 | `crates/cygnus-core/tests/backend/mod.rs` | The tests' cryptographic backend, AWS-LC through aws-lc-rs: the one file the unit tests take in and the integration tests declare as a module, never a dependency of a crate built on the library |
 | `crates/cygnus-aws-lc/` | A backend an application may take whole: AWS-LC with what the constitution recommends and nothing else, its one profile, the application's own lists from those, and each piece for a backend of the application's own type; the library never depends on it |
 | `crates/cygnus-aws-lc/README.md` | The crate's page on crates.io: what it offers, how to take it |
+| `crates/cygnus-rustcrypto/` | A backend in Rust alone an application may take whole: RustCrypto's implementations of what the constitution recommends, over the application's own generator, every secret drawn from it, `no_std`; its tests include the program that sets the transport's random-number hook; the library never depends on it |
+| `crates/cygnus-rustcrypto/README.md` | The crate's page on crates.io: what it offers, how to take it, and the hook that sends the transport's draws to the same generator |
 | `crates/cygnus-chain/` | The maker of chains, which the library never depends on: Ed25519 key pairs from the application's backend and their PKCS #8 text, a signer that issues links and signs revocation lists, refusing before it signs what the library would refuse; its tests remake `scripts/chain.sh`'s set byte for byte |
 | `crates/cygnus-chain/README.md` | The crate's page on crates.io: what it makes, how to use it |
 | `crates/cygnus-sntrup761/` | sntrup761 and X25519 at once, the hybrid key exchange an application may put in its backend: the one construction this repository writes, which the library never depends on |
@@ -39,7 +41,7 @@
 | `specs/NNN-<domain>/` | One domain: `spec.md`, `checklists/`, and the plans of its features under `features/` |
 | `image/Containerfile` | The one build image: a pinned Alpine with the tools the simulated networks use, and a pinned Rust; nothing cygnus builds |
 | `tests/run.sh` | Every contract, then the native suites |
-| `tests/native.sh` | The native suites, in the build image, with no network |
+| `tests/native.sh` | The native suites, in the build image, with no network; then the hook's test, built with the transport's random-number hook set, in a target of its own |
 | `tests/lint.sh` | ShellCheck over every script, in a pinned container |
 | `tests/contracts/` | The structural contracts, each proven on its fixtures first |
 | `tests/fixtures/` | The fixtures the contracts prove themselves on |
