@@ -50,10 +50,11 @@ fn the_provider_offers_the_backends_lists_in_its_order() {
     assert_eq!(suite_numbers(&other), vec![0x1301, 0x1302]);
 }
 
-/// FR-041: each object of a backend is made the TLS library's once, recognized by its own pointer —
-/// two backends that hold the same object share it, and another object under the same number is one
-/// of its own —, each backend's generator is its own source, and no provider is set for the whole
-/// process.
+/// FR-032, FR-041: each object of a backend is made the TLS library's once, recognized by its own
+/// pointer — two backends that hold the same suite share it, and another object under the same number
+/// is one of its own —; a key exchange is made a group once per generator it is handed, so two
+/// backends that hold the same exchange each hand it their own; each backend's generator is its own
+/// source; and no provider is set for the whole process.
 #[test]
 fn each_object_is_made_once_and_known_by_its_pointer() {
     let counted = CountedExchange::of("x25519");
@@ -61,8 +62,13 @@ fn each_object_is_made_once_and_known_by_its_pointer() {
     let two = Tests::of(vec![counted, exchange("x25519mlkem768")], vec![suite("aes-128-gcm")], Vec::new());
     let three = Tests::of(vec![CountedExchange::of("x25519")], vec![suite("aes-128-gcm")], Vec::new());
     let (first, second, third) = (provider(one), provider(two), provider(three));
-    assert!(std::ptr::addr_eq(first.kx_groups[0], second.kx_groups[0]), "one object, one group");
+    assert!(std::ptr::addr_eq(first.kx_groups[0], provider(one).kx_groups[0]), "one object with one generator, one group");
+    assert!(!std::ptr::addr_eq(first.kx_groups[0], second.kx_groups[0]), "one object with two generators, one group");
     assert!(!std::ptr::addr_eq(first.kx_groups[0], third.kx_groups[0]), "another object under the same number");
+    drop(first.kx_groups[0].start().unwrap());
+    assert!(counted.handed(one), "the exchange was not handed its backend's generator");
+    drop(second.kx_groups[0].start().unwrap());
+    assert!(counted.handed(two), "the exchange was handed another backend's generator");
     let common = |provider: &CryptoProvider| match provider.cipher_suites[0] {
         SupportedCipherSuite::Tls13(suite) => suite as *const Tls13CipherSuite,
         SupportedCipherSuite::Tls12(_) => unreachable!("cygnus speaks TLS 1.3 alone"),
@@ -80,6 +86,58 @@ fn the_provider_draws_from_the_backends_generator() {
     let mut buf = [0u8; 32];
     provider(chosen).secure_random.fill(&mut buf).unwrap();
     assert_eq!(chosen.drawn(), 32);
+}
+
+/// A key exchange that draws its secret from the generator it is handed and gives it as its share —
+/// whose generator its secrets come from, told by the bytes.
+#[derive(Debug)]
+struct Drawing;
+
+/// A [`Drawing`] exchange started: the bytes drawn.
+struct Drawn([u8; 32]);
+
+impl crate::backend::PendingExchange for Drawn {
+    /// The bytes drawn.
+    fn share(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// The bytes drawn, again.
+    fn complete(self: Box<Self>, _: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>, crate::backend::CryptoError> {
+        Ok(zeroize::Zeroizing::new(self.0.to_vec()))
+    }
+}
+
+impl crate::backend::KeyExchange for Drawing {
+    /// X25519's number.
+    fn group(&self) -> u16 {
+        0x001D
+    }
+
+    /// 32 bytes drawn from `random`.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn crate::backend::PendingExchange>, crate::backend::CryptoError> {
+        let mut drawn = [0u8; 32];
+        random.fill(&mut drawn).map_err(|error| crate::backend::CryptoError::new(format!("the generator failed: {error}")))?;
+        Ok(Box::new(Drawn(drawn)))
+    }
+}
+
+/// The one [`Drawing`] exchange.
+static DRAWING: Drawing = Drawing;
+
+/// FR-032: the group the TLS library starts hands the exchange the backend's generator, on either
+/// end — what the exchange draws is drawn from the backend, and from nothing else.
+#[test]
+fn the_exchange_draws_from_the_backends_generator() {
+    let chosen = Tests::of(vec![&DRAWING], vec![suite("aes-128-gcm")], Vec::new());
+    let group = provider(chosen).kx_groups[0];
+    let before = chosen.drawn();
+    let started = group.start().unwrap();
+    assert_eq!(chosen.drawn() - before, 32, "the dialing end's secret was not drawn from the backend");
+    assert_ne!(started.pub_key(), [0u8; 32]);
+    let completed = group.start_and_complete(&[7u8; 32]).unwrap();
+    assert_eq!(chosen.drawn() - before, 64, "the accepting end's secret was not drawn from the backend");
+    assert_eq!(completed.pub_key.len(), 32);
 }
 
 /// A backend whose generator always fails, with the tests' lists.
@@ -122,6 +180,42 @@ fn a_failing_generator_fails_the_handshake() {
     let name = rustls::pki_types::ServerName::try_from("peer.invalid").unwrap();
     let error = rustls::ClientConnection::new(Arc::new(config), name).unwrap_err();
     assert_eq!(error, rustls::Error::FailedToGetRandomBytes);
+}
+
+/// A backend whose generator always fails, whose one key exchange draws from it.
+struct ExhaustedDrawing;
+
+/// [`ExhaustedDrawing`]'s one key exchange.
+static DRAWING_ONLY: [&dyn crate::backend::KeyExchange; 1] = [&DRAWING];
+
+impl Random for ExhaustedDrawing {
+    /// Always fails.
+    fn fill(&self, dest: &mut [u8]) -> Result<(), crate::random::RandomError> {
+        Err(crate::random::RandomError::Failed { length: dest.len(), reason: "the test's generator always fails".into() })
+    }
+}
+
+impl Backend for ExhaustedDrawing {
+    /// The exchange that draws.
+    fn key_exchanges(&self) -> &[&'static dyn crate::backend::KeyExchange] {
+        &DRAWING_ONLY
+    }
+
+    /// The tests' cipher suites.
+    fn cipher_suites(&self) -> &[&'static dyn crate::backend::CipherSuite] {
+        backend().cipher_suites()
+    }
+}
+
+/// FR-032 (User Story 7, edge case): a generator that fails when a key exchange draws from it fails the
+/// exchange, on either end — no share is sent, and nothing is drawn elsewhere.
+#[test]
+fn a_failing_generator_fails_the_key_exchange() {
+    static EXHAUSTED: ExhaustedDrawing = ExhaustedDrawing;
+    let group = provider(&EXHAUSTED).kx_groups[0];
+    let error = group.start().err().expect("an exchange started on a failing generator");
+    assert!(error.to_string().contains("the generator failed"), "{error}");
+    assert!(group.start_and_complete(&[7u8; 32]).is_err(), "a share answered on a failing generator");
 }
 
 /// FR-034, FR-040: the transport's servers are checked with the backend's own Web PKI algorithms —

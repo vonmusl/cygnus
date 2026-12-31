@@ -649,15 +649,17 @@ async fn the_initial_packets_are_sealed_by_the_backends_aes_128_gcm() {
     assert!(aes.sealed() >= 1, "the Initial packets were not sealed by the backend's AES-128-GCM");
 }
 
-/// FR-037, FR-041: each endpoint runs on its own backend's objects alone — two endpoints of one
-/// process on two backends, each with an X25519 and a ChaCha20-Poly1305 of its own under the same
-/// numbers, each completing and sealing with its own, both ways —, and carries the application's bytes.
+/// FR-032, FR-037, FR-041: each endpoint runs on its own backend's objects alone — two endpoints of
+/// one process on two backends, each with an X25519 and a ChaCha20-Poly1305 of its own under the same
+/// numbers, each completing and sealing with its own, both ways, each exchange handed its own
+/// endpoint's generator on both ends —, and carries the application's bytes.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_endpoint_runs_on_its_own_backend() {
     let (kx_a, kx_b) = (CountedExchange::of("x25519"), CountedExchange::of("x25519"));
     let (suite_a, suite_b) = (CountedSuite::of("chacha20-poly1305"), CountedSuite::of("chacha20-poly1305"));
-    let a = endpoint_on("node-a", offering(), Arc::new(lists()), only(vec![kx_a], vec![suite_a])).await;
-    let b = endpoint_on("node-b", offering(), Arc::new(lists()), only(vec![kx_b], vec![suite_b])).await;
+    let (on_a, on_b) = (only(vec![kx_a], vec![suite_a]), only(vec![kx_b], vec![suite_b]));
+    let a = endpoint_on("node-a", offering(), Arc::new(lists()), on_a).await;
+    let b = endpoint_on("node-b", offering(), Arc::new(lists()), on_b).await;
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     let mut stream = to_b.open(7).await.unwrap();
     stream.send(&[b"its own"]).await.unwrap();
@@ -665,6 +667,7 @@ async fn each_endpoint_runs_on_its_own_backend() {
     let (_, mut accepted) = from_a.accept().await.unwrap();
     assert_eq!(accepted.receive().await.unwrap().unwrap(), b"its own");
     assert_eq!((kx_a.completed(), kx_b.completed()), (1, 1));
+    assert!(kx_a.handed(on_a) && kx_b.handed(on_b), "an exchange was not handed its own endpoint's generator (FR-032)");
     assert!(suite_a.sealed() >= 1 && suite_b.sealed() >= 1);
     let _ = connect(&b, &a, "node-a").await;
     assert_eq!((kx_a.completed(), kx_b.completed()), (2, 2));

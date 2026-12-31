@@ -2,9 +2,14 @@
 //!
 //! cygnus draws no random byte on its own, and ships no generator. The application's cryptographic
 //! backend is a [`Random`] — the generator it trusts — and every module draws from it alone: the TLS
-//! handshake's randoms and every value the backend's key exchanges draw (spec 004, FR-018). The
-//! transport's own values — QUIC's connection IDs, reset and token keys — stay its own (spec 004,
-//! AD-06).
+//! handshake's randoms (spec 004, FR-018), and every secret of a key exchange, the endpoint handing the
+//! backend's generator to each exchange it starts and each share it answers (FR-032).
+//!
+//! The transport's own values — QUIC's connection IDs, reset and token keys, and the seeds of its
+//! random-number library's generators — go through `getrandom`, whose custom backend a program sets
+//! when it is built (`--cfg getrandom_backend="custom"`) to send them to a function it defines: over
+//! the same generator, every one of them is the application's too (FR-046; `cygnus-rustcrypto`'s page
+//! shows the function). What stays the operating system's is written in spec 004, AD-06.
 //!
 //! A draw that fails is an error of the operation that needed it: cygnus never falls back to another
 //! source and never invents bytes.

@@ -13,6 +13,8 @@
 
 🔐 Post-quantum first, always beside a classical half; Bernstein's cipher first, then a 256-bit key; AES-128-GCM last, since QUIC protects its Initial packets with it and every backend must give it. AWS-LC is a FIPS 140-3 validated module whose ML-KEM is formally verified; X25519MLKEM768's combination of its halves is rustls's, over AWS-LC. The crate writes no primitive and no construction of its own.
 
+🎲 X25519's private key is drawn from the generator the endpoint hands the exchange — your backend's. X25519MLKEM768's secrets come from AWS-LC's own generator whatever it is handed: aws-lc-rs builds ML-KEM keys and encapsulations from no other (an *Accepted Deviation*, AD-12 of the [specification](https://github.com/vonmusl/cygnus/tree/master/specs/004-transport)). For every secret drawn from a generator of your own, list X25519 alone, or take `cygnus-rustcrypto`.
+
 ## 🧩 Use
 
 ```rust

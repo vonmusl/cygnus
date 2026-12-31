@@ -6,7 +6,7 @@
 //! | Key exchanges | X25519MLKEM768 (`0x11ec`), X25519 (`0x001d`) |
 //! | Cipher suites | ChaCha20-Poly1305 (`0x1303`), AES-256-GCM (`0x1302`), AES-128-GCM (`0x1301`), the last the one QUIC protects its Initial packets with |
 //! | The Web PKI | every signature check of AWS-LC's that rustls's Web PKI table holds |
-//! | Random bytes | AWS-LC's generator |
+//! | Random bytes | AWS-LC's generator, as [`Generator`] and as the backend's own |
 //!
 //! An application takes the one profile by its name, [`AwsLc::recommended`] — the key exchanges and
 //! the suites in the order above —, or lists its own from those with [`AwsLc::new`], in its order; or
@@ -26,16 +26,22 @@
 //! # let _ = (recommended, own);
 //! ```
 //!
-//! It writes no primitive and no construction of its own: the key exchanges are rustls's over AWS-LC
-//! — X25519MLKEM768's combination of its two halves among them —, and everything else is AWS-LC's,
-//! called through aws-lc-rs. Every object is made once and lives for the process, as the interfaces
-//! ask.
+//! It writes no primitive and no construction of its own: X25519MLKEM768 is rustls's over AWS-LC — its
+//! combination of its two halves among it —, and everything else is AWS-LC's, called through aws-lc-rs.
+//! Every object is made once and lives for the process, as the interfaces ask.
+//!
+//! **Where the key exchanges' secrets come from.** X25519's private key is drawn from the generator the
+//! endpoint hands the exchange — the backend's —, so a backend of the application's own type with a
+//! generator of its own (with [`Exchange::get`]) has X25519 draw from that generator. X25519MLKEM768's
+//! secrets come from AWS-LC's own generator whatever the endpoint hands it: aws-lc-rs builds ML-KEM keys
+//! and encapsulations from no other (spec 004, AD-12). An application that must draw every secret from
+//! a generator of its own lists X25519 alone here, or takes `cygnus-rustcrypto`.
 
 use std::fmt;
 use std::sync::LazyLock;
 
 use aws_lc_rs::aead::{self, quic, Aad, LessSafeKey, Nonce, UnboundKey};
-use aws_lc_rs::{digest, hkdf, hmac};
+use aws_lc_rs::{agreement, digest, hkdf, hmac};
 use cygnus_core::backend::{check, Aead, Backend, CipherSuite, CryptoError, Hash, HashState, HeaderProtection, KeyExchange, KeySchedule, PendingExchange, Refused, WebPki, NONCE_LEN, SAMPLE_LEN, TAG_LEN};
 use cygnus_core::random::{Random, RandomError};
 use rustls::crypto::aws_lc_rs::{default_provider, kx_group};
@@ -83,24 +89,74 @@ impl KeyExchange for Group {
         u16::from(self.0.name())
     }
 
-    /// The dialing end's half.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
+    /// The dialing end's half, both halves' secrets drawn from AWS-LC's generator (004 AD-12).
+    fn start(&self, _: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
         let active = self.0.start().map_err(|error| CryptoError::new(error.to_string()))?;
         Ok(Box::new(Started(active)))
     }
 
-    /// The accepting end's part at once: ML-KEM answers with its ciphertext.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+    /// The accepting end's part at once: ML-KEM answers with its ciphertext; the secrets AWS-LC's
+    /// generator's (004 AD-12).
+    fn respond(&self, peer: &[u8], _: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
         let done = self.0.start_and_complete(peer).map_err(|error| CryptoError::new(error.to_string()))?;
         Ok((done.pub_key, Zeroizing::new(done.secret.secret_bytes().to_vec())))
     }
 }
 
-/// X25519MLKEM768: rustls's combination of X25519 and ML-KEM-768 over AWS-LC.
+/// X25519MLKEM768: rustls's combination of X25519 and ML-KEM-768 over AWS-LC, whose secrets AWS-LC
+/// draws from its own generator — aws-lc-rs builds ML-KEM keys from no other (004 AD-12).
 static X25519MLKEM768: Group = Group(kx_group::X25519MLKEM768);
 
-/// X25519 over AWS-LC.
-static X25519: Group = Group(kx_group::X25519);
+/// X25519 over AWS-LC, its private key drawn from the generator the endpoint hands it (FR-043).
+#[derive(Debug)]
+struct X25519Exchange;
+
+/// The one X25519 exchange.
+static X25519: X25519Exchange = X25519Exchange;
+
+/// An X25519 exchange started: the private key, kept until the peer's share arrives — AWS-LC wipes it
+/// when it is freed —, and this end's share.
+struct X25519Started {
+    /// The private key.
+    private: agreement::PrivateKey,
+    /// This end's public key.
+    share: [u8; 32],
+}
+
+/// The refusal of a peer's X25519 share: not 32 bytes, or a key of small order, whose secret is all
+/// zeros and which AWS-LC refuses (RFC 7748 §6.1, RFC 8446 §7.4.2).
+fn invalid_x25519_share() -> CryptoError {
+    CryptoError::new("the peer's key share is not an X25519 public key")
+}
+
+impl PendingExchange for X25519Started {
+    /// This end's public key.
+    fn share(&self) -> &[u8] {
+        &self.share
+    }
+
+    /// The secret of the private key and the peer's public key.
+    fn complete(self: Box<Self>, peer: &[u8]) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+        agreement::agree(&self.private, agreement::UnparsedPublicKey::new(&agreement::X25519, peer), invalid_x25519_share(), |secret| Ok(Zeroizing::new(secret.to_vec())))
+    }
+}
+
+impl KeyExchange for X25519Exchange {
+    /// X25519's number.
+    fn group(&self) -> u16 {
+        0x001D
+    }
+
+    /// A fresh key pair: the private key 32 bytes drawn from `random`, wiped here once AWS-LC holds them.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
+        let mut drawn = Zeroizing::new([0u8; 32]);
+        random.fill(&mut drawn[..]).map_err(|error| CryptoError::new(format!("the generator failed: {error}")))?;
+        let private = agreement::PrivateKey::from_private_key(&agreement::X25519, &drawn[..]).map_err(|_| failed("the X25519 key"))?;
+        let public = private.compute_public_key().map_err(|_| failed("the X25519 public key"))?;
+        let share: [u8; 32] = public.as_ref().try_into().map_err(|_| failed("the X25519 public key"))?;
+        Ok(Box::new(X25519Started { private, share }))
+    }
+}
 
 /// A suite's key schedule on AWS-LC: its digest, HMAC and HKDF.
 struct Schedule {

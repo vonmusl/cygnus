@@ -16,6 +16,7 @@ use cygnus_core::config::Options;
 use cygnus_core::identity::{IdentityKey, PublicKey};
 use cygnus_core::lists::{Blacklist, Group, Lists, Whitelist};
 use cygnus_core::order::Timeless;
+use cygnus_core::random::Random;
 use cygnus_core::tls::Credentials;
 use cygnus_core::transport::{Endpoint, Error};
 use cygnus_sntrup761::{Sntrup761X25519, GROUP};
@@ -82,24 +83,24 @@ impl KeyExchange for Counted {
         self.hybrid.group()
     }
 
-    /// Started.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
-        Ok(Box::new(Started(self.hybrid.start()?, self.completed)))
+    /// Started, drawing from the generator handed.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
+        Ok(Box::new(Started(self.hybrid.start(random)?, self.completed)))
     }
 
-    /// Answered, and counted.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
-        let answer = self.hybrid.respond(peer)?;
+    /// Answered, and counted, drawing from the generator handed.
+    fn respond(&self, peer: &[u8], random: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+        let answer = self.hybrid.respond(peer, random)?;
         self.completed.fetch_add(1, Ordering::SeqCst);
         Ok(answer)
     }
 }
 
-/// A backend whose one key exchange is the hybrid, drawing from the tests' backend's generator; its
+/// A backend whose one key exchange is the hybrid, handed the backend's generator; its
 /// suites ChaCha20-Poly1305 then AES-128-GCM. The count of exchanges completed comes with it.
 fn hybrid_only() -> (&'static Tests, &'static AtomicUsize) {
     let completed: &'static AtomicUsize = kept(AtomicUsize::new(0));
-    let counted: &'static Counted = kept(Counted { hybrid: Sntrup761X25519::new(GROUP, backend::backend()), completed });
+    let counted: &'static Counted = kept(Counted { hybrid: Sntrup761X25519::new(GROUP), completed });
     (Tests::of(vec![counted], vec![suite("chacha20-poly1305"), suite("aes-128-gcm")], Vec::new()), completed)
 }
 

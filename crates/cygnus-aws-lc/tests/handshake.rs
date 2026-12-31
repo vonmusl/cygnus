@@ -82,14 +82,14 @@ impl KeyExchange for CountedExchange {
         self.inner.group()
     }
 
-    /// Started; its completion counted.
-    fn start(&self) -> Result<Box<dyn PendingExchange>, CryptoError> {
-        Ok(Box::new(Started(self.inner.start()?, self.completed)))
+    /// Started, with the generator handed; its completion counted.
+    fn start(&self, random: &dyn Random) -> Result<Box<dyn PendingExchange>, CryptoError> {
+        Ok(Box::new(Started(self.inner.start(random)?, self.completed)))
     }
 
-    /// Answered, and counted.
-    fn respond(&self, peer: &[u8]) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
-        let answer = self.inner.respond(peer)?;
+    /// Answered with the generator handed, and counted.
+    fn respond(&self, peer: &[u8], random: &dyn Random) -> Result<(Vec<u8>, Zeroizing<Vec<u8>>), CryptoError> {
+        let answer = self.inner.respond(peer, random)?;
         self.completed.fetch_add(1, Ordering::SeqCst);
         Ok(answer)
     }
