@@ -6,9 +6,9 @@
 
 A peer proves it belongs to a network with a chain of links that ends at an authority the network's
 operator holds. Each link is a statement the key above signs about the key below it: that key, the
-roles and groups the key holds, — for a key that may issue links in
-turn — what it may grant and how deep, and a claim of the application's own, which `cygnus-core`
-carries and never reads — `cygnus-vpn`'s grants of addresses and routes (`specs/014-vpn`), as
+roles and groups the key holds, what it may grant and how deep — for a key that may
+issue links in turn —, and a claim of the application's own, which `cygnus-core` carries and never
+reads — `cygnus-vpn`'s grants of addresses and routes (`specs/014-vpn`), as
 Nebula's certificates carry a host's networks. A link is built from public standards: a COSE_Sign1 message
 whose payload is a CBOR Web Token, its subject's key bound by a proof-of-possession claim, every key
 and every signature Ed25519. A link names both ends of what it signs, under a type of its own, so it
