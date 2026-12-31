@@ -131,6 +131,12 @@ member of its network from its key, in the records the members sign and share. I
   may read files, keep state and offer tooling; those are its own, and never reach into the library.
   `cygnus-vpn` is one composition of `cygnus-core`'s mechanisms and defaults, not the shape every
   application must take.
+- **`cygnus-vpn` follows Nebula** ([LIT-NEBULA]) wherever this constitution does not ask otherwise:
+  its firewall over the identities a chain proves, the addresses and routes a network grants its
+  members, its tunnel device and how packets cross it — inside QUIC, for cygnus keeps iroh's protocol
+  on the wire (Principle VIII). What is written here wins where the two differ: keys and chains rather
+  than Nebula's certificates, the records the members share rather than a lighthouse to ask, no
+  expiry. Code taken from Nebula keeps Nebula's MIT notice beside it.
 - **`cygnus-core` is the peer's, and what peers and relays share.** It holds only what a peer does —
   its use of relays among it — and what a peer and a relay both need: keys, chains and their roles,
   the rules and the revocations, the TLS toward a relay. The relay is `cygnus-relay`'s alone: the relay
@@ -403,8 +409,14 @@ that only the whole key completes.
 - One key in two networks is the same key in both, and the two can tell: where that matters, a machine
   takes one identity per network.
 - In `cygnus-vpn`, an address is a name, never a proof: it is checked against the key the handshake
-  proved, on every connection, and every tunnelled packet's source address must be its sender's proven
-  address, or lie in the routes the configuration declares behind that sender.
+  proved, on every connection, and every tunnelled packet's source address must be one of its sender's
+  addresses — the one its key gives, or one its network grants it —, or lie in its subnet or in a
+  route its network grants it.
+- **A network may grant more names, signed.** Besides the address its key gives, which every member
+  keeps, a network may grant a member addresses of its own choosing — IPv6 or IPv4 — and routes to the
+  networks behind it, as Nebula's certificates carry them ([LIT-NEBULA]). A grant is signed by a key on
+  the member's chain, within what that key was itself granted (Principle V); `cygnus-core` reads no
+  address in it, wherever it travels.
 - In `cygnus-vpn`, an address leads to a key, and never stands for it: the rest of the key comes from
   the network's membership records, and a key found is taken only when it gives back the same address.
 - A key whose first 128 bits are all zero gives no address: `cygnus-vpn` refuses it as a peer.
@@ -416,7 +428,9 @@ that need no other name. In `cygnus-vpn`, an address derived from the key needs 
 another's address takes a key that matches it in every bit the address carries — about 2^113 key
 generations at the least; carrying the key's own bits, rather than a hash of them, lets a network find
 a key from an address alone, in the records its members share, and keeps Yggdrasil's own addresses one
-octet away.
+octet away. A granted address serves what a derived one cannot — software that speaks only IPv4, an
+address plan an operator lays out, the networks behind a member —, and is signed as a group is, so
+taking one still takes the network's signature.
 
 **From the philosophy** — T1, T5, T6; G1, G4, G5: a key needs no registry to hand it out (T5) and is
 the foundation's one name, which any application builds on (G5); in the VPN, an address that comes
@@ -548,7 +562,8 @@ the simple design, and the one a foundation can be built on without waste.
 ### XIV. Deny by Default, Allow by Rule
 
 Access is granted only by rules that name identities — a root, an authority and a depth, a group a
-chain grants, a whole key — and, for routed traffic, IP routes; with no rule, nothing connects.
+chain grants, a whole key — and, for routed traffic, IP routes, and inside a `cygnus-vpn` tunnel,
+protocols and ports; with no rule, nothing connects, and nothing passes.
 
 - **Rules only allow.** No rule denies, and the order rules are written in never changes a verdict:
   the rules given in any number of places are judged as one union.
@@ -560,13 +575,21 @@ chain grants, a whole key — and, for routed traffic, IP routes; with no rule, 
 - **Directions say who opens.** A rule says who may open a tunnel to a node, to whom the node may open
   one, who may hold the connections that carry the network's records, and which announced relays the
   node accepts; once a tunnel is open, its packets flow both ways.
-- **Rules stop at layer 3.** They speak of identities — keys — and of the underlay's IP networks,
-  never of protocols or ports: inside a `cygnus-vpn` interface a source address is an authenticated
-  identity, so ports are the host firewall's to filter, over addresses `cygnus-vpn` has proven.
+- **`cygnus-core`'s rules stop at layer 3.** They speak of identities — keys — and of the underlay's
+  IP networks, never of protocols or ports: whom a node lets open a tunnel is the transport's
+  question, and what passes inside one is the application's.
+- **`cygnus-vpn` filters every packet, as Nebula does** ([LIT-NEBULA]). Its firewall only allows too:
+  a packet passes into or out of a tunnel when a rule names its protocol, its port and the identity
+  behind it — a key, a root, an authority, a group, or several groups at once, as the chain proves
+  them —, or when it belongs to a flow a rule allowed; with no rule, nothing passes. The identity is
+  read from the connection the packet travels on, never from an address taken on trust, and every
+  flow it tracks is judged again when its rules, the revocations or a peer's chain change.
 
 **Why:** an allow-list is the only list whose mistakes fail closed: a rule forgotten denies, a rule
 mistyped matches nothing. A deny rule forgotten, mistyped or placed in the wrong order lets in whom it
-was written to keep out.
+was written to keep out. A tunnel that opened every port to an allowed peer would leave the host's
+firewall to tell peers apart by their addresses; the VPN knows, for every packet, the key that sent it
+and what its chain grants, so that is where packets are filtered — by who sent them.
 
 **From the philosophy** — T2, T3, T8; G3, G7: whom a network lets in is its owner's to write (T3, G3),
 judged by mathematics — a chain to a root, a whole key — and not by anyone's database (T2); and what is
@@ -703,7 +726,8 @@ They admit no exception, and every plan is checked against each one.
 24. **Nothing unwritten connects** (Principle VIII). No default contacts a peer, a relay, the local
     network or the router; each is reached only when the configuration names it. There is no public
     table.
-25. **Rules only allow** (Principle XIV). There is no deny rule, and with no rule nothing connects.
+25. **Rules only allow** (Principle XIV). There is no deny rule, and with no rule nothing connects —
+    nor, inside a `cygnus-vpn` tunnel, passes.
 26. **Pure logic on `core` and `alloc`** (Principle XV). Formats, rules and judgements hold no lock,
     open no file or socket, read no clock and start no thread of their own; `std` stays at the edge.
 
@@ -820,4 +844,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.2.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-30
+**Version**: 13.3.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-30
