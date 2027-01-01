@@ -1,6 +1,6 @@
 # Implementation Plan: Two networks of one node
 
-**Branch**: `feature/039-two-networks` | **Specification**: [013-relays](spec.md)
+**Branch**: `feature/039-two-networks` | **Specification**: [013-relays](../../spec.md)
 
 **Input**: the six `[pending]` requirements the maintainer opened on 2027-01-01, all `cygnus-core`'s —
 spec 013 FR-017, FR-018 and FR-019 with User Stories 5 and 6, SC-006, SC-007 and AD-02; spec 007 FR-022

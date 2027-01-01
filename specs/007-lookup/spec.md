@@ -296,10 +296,10 @@ sign the node's own record; close it, and bind another endpoint with the same ta
   - **Standard**: [NIST-800-53] SC-5, SI-10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`
-- **FR-022** `[pending]` — The system MUST let the application build a network's table with no endpoint — over its store, for the network of a root key, with the node's credentials, the admission policy and the ordering interface —, judging every record the store holds as FR-021 says, taking and judging records and lists as FR-015, FR-016 and FR-019 say, and signing no record of the node's own while no endpoint uses it; and let an endpoint be bound with that table, whose network must be the one the endpoint asks to be admitted to, its credentials and its policy the table's: the endpoint keeps every record the table holds without judging it again, and signs the node's record once it gives its place (FR-011); refuse the table to a second endpoint while one uses it, and leave it, when that endpoint closes, as the endpoint left it, to be bound again.
+- **FR-022** `[implemented]` — The system MUST let the application build a network's table with no endpoint — over its store, for the network of a root key, with the node's credentials, the admission policy and the ordering interface —, judging every record the store holds as FR-021 says, taking and judging records and lists as FR-015, FR-016 and FR-019 say, and signing no record of the node's own while no endpoint uses it; and let an endpoint be bound with that table, whose network must be the one the endpoint asks to be admitted to, its credentials and its policy the table's: the endpoint keeps every record the table holds without judging it again, and signs the node's record once it gives its place (FR-011); refuse the table to a second endpoint while one uses it, and leave it, when that endpoint closes, as the endpoint left it, to be bound again.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/error.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 
 ### Limits
 

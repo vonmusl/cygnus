@@ -448,10 +448,10 @@ open and its events say nothing of the second.
   - **Standard**: [LIT-GETRANDOM] (clause not verified)
   - **Code**: `crates/cygnus-rustcrypto/README.md`, `crates/cygnus-core/src/random/mod.rs`, `tests/native.sh`
   - **Test**: `crates/cygnus-rustcrypto/tests/generator.rs`
-- **FR-047** `[pending]` — The system MUST keep two endpoints of one key in one process apart: each with its own options, admission policy, backend, relays, members' table and events, nothing one holds — its paths, the addresses it found, its relays, its records — reaching the other's dials or events; closing one leaving every connection of the other open; and another endpoint of the same key bound as soon as one has closed.
+- **FR-047** `[implemented]` — The system MUST keep two endpoints of one key in one process apart: each with its own options, admission policy, backend, relays, members' table and events, nothing one holds — its paths, the addresses it found, its relays, its records — reaching the other's dials or events; closing one leaving every connection of the other open; and another endpoint of the same key bound as soon as one has closed.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`
 
 ### Key Entities
 

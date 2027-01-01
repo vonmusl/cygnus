@@ -1,6 +1,6 @@
 # Research: Two networks of one node
 
-**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](spec.md)
+**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](../../spec.md)
 
 Every line number below is iroh 1.7.0's, as released on the public registry.
 

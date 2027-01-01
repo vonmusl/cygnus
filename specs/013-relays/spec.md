@@ -258,18 +258,18 @@ other is unreached; see its record name no relay.
   - **Standard**: [NIST-800-53] CM-6 (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-017** `[pending]` — The system MUST let the application replace, while the endpoint runs, the relays its configuration declares — its home relays and its dial relays together, whole —: take the new ones only when they are valid as a configuration's are, the endpoint's backend can check each of them, and no other endpoint of the node's key holds one (FR-012), and otherwise refuse them whole, with an error that names the relay and why, and nothing changed; then leave every relay it declared and declares no more, as a relay its network stops announcing is left (AD-01), take every new one, and sign the node's record anew where it names a relay left or where its home relay moves (`specs/007-lookup`, FR-011), closing no connection to a peer.
+- **FR-017** `[implemented]` — The system MUST let the application replace, while the endpoint runs, the relays its configuration declares — its home relays and its dial relays together, whole —: take the new ones only when they are valid as a configuration's are, the endpoint's backend can check each of them, and no other endpoint of the node's key holds one (FR-012), and otherwise refuse them whole, with an error that names the relay and why, and nothing changed; then leave every relay it declared and declares no more, as a relay its network stops announcing is left (AD-01), take every new one, and sign the node's record anew where it names a relay left or where its home relay moves (`specs/007-lookup`, FR-011), closing no connection to a peer.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
-- **FR-018** `[pending]` — The system MUST offer the application, as a subscription — the latest report first, then each new one as the transport makes it —, how the node reaches each of its home candidates: the round trip of the transport's probes to it over UDP on IPv4, over UDP on IPv6 and over HTTPS, each absent when that probe got no answer, so that a candidate no probe reached is reported unreached and one reached over HTTPS alone is told apart; the first report made as the endpoint binds, each later one when the transport measures again, and no relay probed but the home candidates (FR-001).
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/relay/known.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/relay/tests.rs`
+- **FR-018** `[implemented]` — The system MUST offer the application, as a subscription — the latest report first, then each new one as the transport makes it —, how the node reaches each of its home candidates: the round trip of the transport's probes to it over UDP on IPv4, over UDP on IPv6 and over HTTPS, each absent when that probe got no answer, so that a candidate no probe reached is reported unreached and one reached over HTTPS alone is told apart; the first report made as the endpoint binds, each later one when the transport measures again, and no relay probed but the home candidates (FR-001).
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-019** `[pending]` — The system MUST let the application bind an endpoint that only measures its home candidates: its record names none of them, so that no member looks for it at a relay, and it reports them as FR-018 says; the transport as released keeps it connected at the nearest nonetheless, as it keeps any endpoint (AD-02).
+  - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/relay/tests.rs`
+- **FR-019** `[implemented]` — The system MUST let the application bind an endpoint that only measures its home candidates: its record names none of them, so that no member looks for it at a relay, and it reports them as FR-018 says; the transport as released keeps it connected at the nearest nonetheless, as it keeps any endpoint (AD-02).
   - **Standard**: [LIT-IROH] (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/toml.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
 
 ### Limits
 
