@@ -45,6 +45,10 @@ pub mod relay;
 pub mod tls;
 pub mod transport;
 
+/// The stable profile's vectors, read for the tests (spec 004, FR-050).
+#[cfg(test)]
+pub(crate) mod vectors;
+
 /// The tests' backend — AWS-LC through aws-lc-rs, X25519MLKEM768 first —, the one file the unit tests
 /// and the integration tests share (`tests/backend/mod.rs`; spec 004, research R8).
 #[cfg(test)]

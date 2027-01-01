@@ -25,6 +25,10 @@ Bind an endpoint with a backend: a `&'static` value of your own type implementin
 
 An endpoint contacts nothing its configuration doesn't name: no router port mapping, no local-network broadcast, no relay, no public table, no telemetry, until you turn it on. n0's public relays are never a default, and never needed: your network runs its own.
 
+## 🧊 A wire that stays
+
+The bytes `cygnus-core` writes are the stable profile `cygnus-stable-v1`, which every later release accepts: the protocol's name and version, the admission, the close codes, a stream's framing, and the links, lists and records it signs. A change comes as a new version beside them, never in their place. Their vectors ship in this package, under `vectors/stable-v1/`, so that you can pin them in your own tests ([wire.md](https://github.com/vonmusl/cygnus/blob/master/docs/wire.md)).
+
 ## 🎛️ Features
 
 | Feature | Default | What it adds |

@@ -176,3 +176,43 @@ fn relays_out_of_their_form_are_refused() {
         assert_eq!(refused("node-a", claims(|claims| with(claims, SERVES, value))), Malformed::Claim { claim: SERVES.to_string(), reason: why });
     }
 }
+
+/// Spec 007 FR-023, SC-006: the stable profile's record read as it was published — the member's, for
+/// the network of the root, of order (1, 1), its locators, its home relay named by its key, the relay
+/// server it runs, its chain —, judged as one its network takes, its bytes given back unchanged; and
+/// the member, signing the same record, writes the same bytes.
+#[test]
+fn the_stable_profile_record_reads_and_signs_as_published() {
+    use alloc::sync::Arc;
+    use crate::access::{Access, Direction, Rule};
+    use crate::lists::Blacklist;
+    use crate::members::{MemoryStore, Members};
+    use crate::order::Timeless;
+    use crate::relay::RelayRef;
+    use crate::tls::Credentials;
+    use crate::vectors::{file, hex, identity as seeded, key, vector};
+    let chain = |name: &str| Chain::from_bytes(&vector(&format!("chain-{name}"))).unwrap_or_else(|error| panic!("the chain of {name}: {error}"));
+    let fields = Fields {
+        network: key("root"),
+        order: Order::new(1, 1),
+        locators: [at("192.0.2.1:7523"), at("[2001:db8::1]:7523")].to_vec(),
+        relays: [RelayRef::Key(key("relay"))].to_vec(),
+        serves: Some(relay_url("https://relay.example.org/")),
+        chain: chain("member"),
+    };
+    let signed = Record::sign(&fields, &seeded("member"));
+    let vectors = file("records");
+    assert!(vectors.iter().any(|(name, bytes)| name == "record" && *bytes == signed), "signed otherwise than published:\n= record\n{}", hex(&signed));
+    let rule = Rule::new(Direction::Control, [format!("root:{}", key("root")).parse().expect("a selector")].to_vec(), None, Vec::new()).expect("a rule");
+    let policy = Arc::new(Access::new(key("root"), Vec::new(), [rule].to_vec(), Blacklist::default()));
+    let credentials = Credentials::new(chain("issuer"), seeded("issuer")).expect("the issuer's credentials");
+    let members = Members::new(key("root"), credentials, policy, Box::new(Timeless::new(0)), MemoryStore::new());
+    for (name, bytes) in vectors {
+        assert_eq!(name, "record", "a vector of records.hex no test knows: {name}");
+        let record = Record::from_stored(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(record.to_bytes(), bytes.as_slice(), "{name} given back");
+        assert_eq!((record.network(), record.key(), record.order(), record.locators(), record.relays(), record.serves()), (key("root"), key("member"), fields.order, &fields.locators[..], &fields.relays[..], fields.serves.as_ref()), "{name}: what it says");
+        assert_eq!(record.chain().to_bytes(), vector("chain-member"), "{name}: its chain");
+        members.judge(&bytes).unwrap_or_else(|error| panic!("{name} judged: {error}"));
+    }
+}

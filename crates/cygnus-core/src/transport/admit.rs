@@ -32,7 +32,7 @@ use crate::identity::PublicKey;
 const ADMISSION: u8 = 0x01;
 
 /// The verdict an end sends once it has admitted the other.
-const ADMITTED: u8 = 0x02;
+pub(super) const ADMITTED: u8 = 0x02;
 
 
 /// The TLS alert a dialing end ends the handshake with when the accepting end proves another key than
@@ -83,7 +83,7 @@ pub(super) fn alpn(name: &[u8], version: u16) -> Vec<u8> {
 }
 
 /// The version an ALPN names, when it is `name/version` with a version of `ours`.
-fn version_of(name: &[u8], alpn: &[u8], ours: &[u16]) -> Option<u16> {
+pub(super) fn version_of(name: &[u8], alpn: &[u8], ours: &[u16]) -> Option<u16> {
     let rest = alpn.strip_prefix(name)?.strip_prefix(b"/")?;
     let version = std::str::from_utf8(rest).ok()?.parse::<u16>().ok()?;
     ours.contains(&version).then_some(version)
@@ -136,16 +136,16 @@ fn announced(head: &[u8]) -> Result<usize, Garbled> {
 
 /// What a peer's admission message presents: the network it asks for, by its root's key, and its chain.
 #[derive(Debug, PartialEq, Eq)]
-struct Presented {
+pub(super) struct Presented {
     /// The network's root key.
-    network: PublicKey,
+    pub(super) network: PublicKey,
     /// The chain.
-    chain: Chain,
+    pub(super) chain: Chain,
 }
 
 /// What an admission message presents, read whole and bounded: its head, the root's key one cygnus
 /// accepts (spec 001, FR-013), then exactly the length it announces, read strictly (spec 002, FR-011).
-fn presented(bytes: &[u8]) -> Result<Presented, Garbled> {
+pub(super) fn presented(bytes: &[u8]) -> Result<Presented, Garbled> {
     let length = announced(bytes)?;
     if bytes.len() != HEAD + length {
         return Err(Garbled::Cut);

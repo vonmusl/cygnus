@@ -1,0 +1,80 @@
+# cygnus-stable-v1 — the bytes of a connection. docs/wire.md describes every vector.
+
+# The protocol's name and version, as the ALPN carries them: the name, "/", the version in decimal
+# digits. A dialing end offers each version it speaks, newest first; the members' protocol speaks
+# version 1 under its own name, cygnus-members by default.
+
+= alpn-cygnus-1
+6379676e75732f31
+
+= alpn-cygnus-65535
+6379676e75732f3635353335
+
+= alpn-members-1
+6379676e75732d6d656d626572732f31
+
+# The admission message, on the connection's first stream both ways, which the dialing end opens:
+# 0x01, the network's root key (32 bytes), the chain's length (2 bytes, big-endian), the chain. Here
+# the member of keys.hex asks for the network of root with chain-member of links.hex.
+
+= admission
+018a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f
+5c022482d28453a20127106e6379676e75732d6c696e6b2d7632a058aea60750
+101112131415161718191a1b1c1d1e1f08a101a301012006215820ed4928c628
+d1c2c6eae90338905995612959273a5c63f93636c14614ac8737d16663792d61
+707056616e206170706c69636174696f6e277320636c61696d6863792d726f6c
+657382666d656d6265726572656c61796963792d67726f75707381636f707369
+63792d69737375657258208139770ea87d175f56a35466c34c7ecccb8d8a91b4
+ee37a25df60f5b8fc9b3945840b54ef09110905b0cd611b42c7257170a1bb569
+5376aaec8d8d53da889feda9e3a8e4bf54817983c28763eacf5d63cf65d8083d
+dc4a6f6b47a0f3c3d95827020bd28453a20127106e6379676e75732d6c696e6b
+2d7632a058bfa70750000102030405060708090a0b0c0d0e0f08a101a3010120
+062158208139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b
+8fc9b3946863792d6465707468016863792d726f6c6573816669737375657269
+63792d6772616e7473a265726f6c657382666d656d6265726572656c61796667
+726f75707381636f70736963792d67726f75707381636f70736963792d697373
+75657258208a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf37488
+01b40f6f5c5840249983e3fb50bed76a140595f3f4b79b42e66c384029bf3418
+11c3fff307e7009b2e688455dd4768cf59fc7ae46423d8d896c501b8d09c99a7
+901ec65b543e04
+
+# The verdict an end sends once it has admitted the other, before it ends its half of that stream.
+
+= verdict
+02
+
+# The codes a connection is closed with, with no reason, each as 8 bytes, big-endian (on the wire, the
+# variable-length integer of QUIC's CONNECTION_CLOSE frame of the application, RFC 9000 §19.19): 0 a
+# normal end; an application's own code, below 2^32; from 2^32 the endpoint's own.
+
+= close-normal
+0000000000000000
+
+= close-leaf-not-proven
+0000000100000003
+
+= close-garbled
+0000000100000005
+
+= close-late
+0000000100000006
+
+= close-revoked
+0000000100000007
+
+= close-too-long
+0000000100000100
+
+# the admission policy's refusal of code c: 2^32 + 0x10000 + c, here c = 0 and c = 65535
+= close-policy-0
+0000000100010000
+
+= close-policy-65535
+000000010001ffff
+
+# A stream, as the end that opens it writes it: its tag (1 byte), here 7; then the message "cygnus"
+# and the empty message, each as its length (4 bytes, big-endian) and its bytes; then the bytes "raw",
+# written as they are. A datagram carries the application's bytes as they are, with no framing.
+
+= stream
+07000000066379676e757300000000726177

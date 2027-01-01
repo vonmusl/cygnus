@@ -383,3 +383,77 @@ fn a_list_cygnus_core_would_refuse_is_never_signed() {
     let many: Vec<LinkId> = (0..1025u32).map(|n| LinkId::from_bytes(u128::from(n).to_be_bytes())).collect();
     assert!(matches!(refused(&network.lists, with(Vec::new(), many)), Error::Entries { found: 1025 }));
 }
+
+/// The vectors of the stable profile's file `text`, by name (research R2 of feature 041): a line
+/// `= name` opens a vector, the lines after it are its bytes in hexadecimal, white space ignored, and a
+/// line opened by `#` is a comment.
+fn vectors(text: &str) -> BTreeMap<String, Vec<u8>> {
+    let mut vectors: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let mut open: Option<String> = None;
+    for line in text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        match line.strip_prefix('=') {
+            Some(name) => {
+                let name = name.trim().to_string();
+                assert!(vectors.insert(name.clone(), Vec::new()).is_none(), "the vector {name} twice");
+                open = Some(name);
+            }
+            None => {
+                let name = open.as_ref().expect("bytes after a vector's name");
+                vectors.get_mut(name).expect("a vector opened").extend(unhex(&line.split_whitespace().collect::<String>()));
+            }
+        }
+    }
+    vectors
+}
+
+/// `bytes` in hexadecimal, 32 bytes to a line, as the vectors' files write them.
+fn hex(bytes: &[u8]) -> String {
+    bytes.chunks(32).map(|line| line.iter().map(|byte| format!("{byte:02x}")).collect::<String>()).collect::<Vec<_>>().join("\n")
+}
+
+/// The sixteen bytes counted from `first`: the identifiers of the stable profile's links.
+fn counted(first: u8) -> LinkId {
+    LinkId::from_bytes(core::array::from_fn(|at| first + at as u8))
+}
+
+/// Every key, link, chain and the revocation list of the stable profile's vectors, made here from its
+/// seeds, identifiers and statements (research R3 of feature 041), by the names the vectors give them.
+fn stable_profile() -> Vec<(String, Vec<u8>)> {
+    let names = ["root", "issuer", "member", "lists", "relay", "revoked"];
+    let mut made: Vec<(String, Vec<u8>)> = Vec::new();
+    for (seed, name) in (1u8..).zip(names) {
+        made.push((format!("{name}-seed"), vec![seed; SEED]));
+        made.push((name.to_string(), pair(seed).public_key().to_bytes().to_vec()));
+    }
+    let ops = || vec!["ops".to_string()];
+    let root = Signer::new(pair(1), Chain::empty()).expect("the root, an authority");
+    let issuing = Issuing { depth: 1, roles: vec![Role::Member, Role::Relay], groups: ops() };
+    let issuer = root.issue_with_id(counted(0x00), pair(2).public_key(), &Statement { roles: vec![Role::Issuer], groups: ops(), issuing: Some(issuing), app: None }).expect("the issuer");
+    let issuer = Signer::new(pair(2), issuer).expect("the issuer signs");
+    let member = issuer.issue_with_id(counted(0x10), pair(3).public_key(), &Statement { roles: vec![Role::Member, Role::Relay], groups: ops(), issuing: None, app: Some(b"an application's claim".to_vec()) }).expect("the member");
+    let lists = root.issue_with_id(counted(0x20), pair(4).public_key(), &Statement { roles: vec![Role::Lists], ..Statement::default() }).expect("the lists key");
+    let lists = Signer::new(pair(4), lists).expect("the lists key signs");
+    let list = lists.revoke(&Revocations { network: pair(1).public_key(), order: Order::new(1, 2), keys: vec![pair(6).public_key()], links: vec![counted(0x30)] }).expect("the list");
+    for (name, chain) in [("issuer", issuer.chain()), ("member", &member), ("lists", lists.chain())] {
+        made.push((format!("link-{name}"), chain.links()[0].to_bytes().to_vec()));
+    }
+    for (name, chain) in [("issuer", issuer.chain()), ("member", &member), ("lists", lists.chain())] {
+        made.push((format!("chain-{name}"), chain.to_bytes()));
+    }
+    made.push(("list".to_string(), list.to_bytes().to_vec()));
+    made
+}
+
+/// Spec 002 FR-019, SC-006; spec 003 SC-006: every key, link, chain and the revocation list of the
+/// stable profile `cygnus-stable-v1`, made again here from its seeds, identifiers and statements, has
+/// the bytes `cygnus-core` publishes — a second maker of the profile's signed bytes.
+#[test]
+fn the_stable_profile_is_made_again_byte_for_byte() {
+    let mut published = vectors(include_str!("../../cygnus-core/vectors/stable-v1/keys.hex"));
+    published.extend(vectors(include_str!("../../cygnus-core/vectors/stable-v1/links.hex")));
+    published.extend(vectors(include_str!("../../cygnus-core/vectors/stable-v1/revocations.hex")));
+    let made = stable_profile();
+    let otherwise: Vec<String> = made.iter().filter(|(name, bytes)| published.get(name) != Some(bytes)).map(|(name, bytes)| format!("= {name}\n{}", hex(bytes))).collect();
+    assert!(otherwise.is_empty(), "made otherwise than published:\n{}", otherwise.join("\n"));
+    assert_eq!(published.len(), made.len(), "a vector of the files made by no one here");
+}

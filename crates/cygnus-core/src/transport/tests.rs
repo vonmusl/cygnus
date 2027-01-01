@@ -1233,3 +1233,169 @@ async fn a_peer_gone_ends_by_silence_whatever_its_kernel_answers() {
     assert!(after > before, "the kernel answered the heartbeats with port unreachable");
     peer.join().expect("the peer's thread");
 }
+
+/// Spec 004 FR-050, US10 scenarios 1 and 2, SC-013: the stable profile's bytes of a connection as the
+/// endpoint writes and reads them — the protocol's name and version in the ALPN, the admission message
+/// of the member's chain, the verdict, every close code of the endpoint's own —, each equal to its
+/// published vector and read back as what it says.
+#[test]
+fn the_stable_profile_bytes_of_a_connection_are_as_published() {
+    use crate::members::MEMBERS_VERSION;
+    use crate::vectors::{file, key, vector};
+    let defaults = Options::default();
+    let refusal = |bytes: &[u8]| Refusal::of_code(u64::from_be_bytes(bytes.try_into().expect("a code in 8 bytes")));
+    let own = |refused: Refusal| refused.code().expect("a code of the endpoint's own").to_be_bytes().to_vec();
+    for (name, bytes) in file("transport") {
+        let made = match name.as_str() {
+            "alpn-cygnus-1" | "alpn-cygnus-65535" | "alpn-members-1" => {
+                let (protocol, version) = match name.as_str() {
+                    "alpn-cygnus-1" => (&defaults.alpn, 1),
+                    "alpn-cygnus-65535" => (&defaults.alpn, u16::MAX),
+                    _ => (&defaults.members_alpn, MEMBERS_VERSION),
+                };
+                assert_eq!(admit::version_of(protocol, &bytes, &[version]), Some(version), "{name} read back");
+                admit::alpn(protocol, version)
+            }
+            "admission" => {
+                let chain = Chain::from_bytes(&vector("chain-member")).expect("the member's chain");
+                assert_eq!(admit::presented(&bytes).expect("read back"), admit::Presented { network: key("root"), chain: chain.clone() }, "{name} read back");
+                admit::message(&key("root"), &chain)
+            }
+            "verdict" => [admit::ADMITTED].to_vec(),
+            "close-normal" => u64::from(DONE).to_be_bytes().to_vec(),
+            "close-too-long" => TOO_LONG.to_be_bytes().to_vec(),
+            "close-leaf-not-proven" | "close-garbled" | "close-late" | "close-revoked" | "close-policy-0" | "close-policy-65535" => {
+                let refused = match name.as_str() {
+                    "close-leaf-not-proven" => Refusal::LeafNotProven,
+                    "close-garbled" => Refusal::Garbled,
+                    "close-late" => Refusal::Late,
+                    "close-revoked" => Refusal::Revoked,
+                    "close-policy-0" => Refusal::Policy(0),
+                    _ => Refusal::Policy(u16::MAX),
+                };
+                assert_eq!(refusal(&bytes), Some(refused), "{name} read back");
+                own(refused)
+            }
+            // Checked over a connection, as the other end reads it: a_stream_carries_the_stable_framing.
+            "stream" => continue,
+            _ => panic!("a vector of transport.hex no test knows: {name}"),
+        };
+        assert_eq!(made, bytes, "{name}");
+    }
+    assert_eq!((refusal(&vector("close-normal")), refusal(&vector("close-too-long"))), (None, None), "neither a refusal");
+}
+
+/// Spec 004 FR-050, US10 scenario 3: a stream opened with the tag 7, carrying the message "cygnus", the
+/// empty message and then the bytes "raw", reaches the other end as the profile's vector `stream` —
+/// the tag the accept gives, then every byte as it came.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_carries_the_stable_framing() {
+    let published = crate::vectors::vector("stream");
+    let b = endpoint_with("node-b", options(), Arc::new(everyone())).await;
+    let a = endpoint_with("node-a", options(), Arc::new(everyone())).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut sending = to_b.open_one_way(published[0]).await.expect("a stream opened");
+    sending.send(&[b"cygnus", b""]).await.expect("two messages sent");
+    sending.write(b"raw").await.expect("bytes written");
+    sending.finish().expect("the stream finished");
+    let (tag, mut receiving) = from_a.accept_one_way().await.expect("a stream accepted");
+    let (mut came, mut room) = ([tag].to_vec(), [0u8; 64]);
+    while let Some(count) = receiving.read(&mut room).await.expect("read") {
+        came.extend_from_slice(&room[..count]);
+    }
+    assert_eq!(came, published);
+}
+
+/// The datagrams a hop carried, each way, and those whose first byte had the fixed bit clear.
+#[derive(Debug, Default)]
+struct Carried {
+    /// From the dialing end.
+    up: AtomicUsize,
+    /// To the dialing end.
+    down: AtomicUsize,
+    /// Either way, with the fixed bit (0x40 of the first byte) clear.
+    clear: AtomicUsize,
+}
+
+impl Carried {
+    /// `datagram` counted on `way`, and among the clear ones when its fixed bit is.
+    fn count(&self, way: &AtomicUsize, datagram: &[u8]) {
+        way.fetch_add(1, Ordering::Relaxed);
+        if datagram.first().is_none_or(|first| first & 0x40 == 0) {
+            self.clear.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+}
+
+/// A hop from an IPv4 socket, where the dialing end sends, to an IPv6 one that reaches `to`: the one
+/// path an end bound to IPv4 alone and one bound to IPv6 alone share (research R6 of feature 041). It
+/// counts what it carries.
+async fn bridge(to: SocketAddr) -> (SocketAddr, Arc<Carried>, tokio::task::JoinHandle<()>) {
+    let outer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("the hop's IPv4 socket");
+    let inner = tokio::net::UdpSocket::bind("[::1]:0").await.expect("the hop's IPv6 socket");
+    inner.connect(to).await.expect("the hop's way on");
+    let (hop, carried) = (outer.local_addr().expect("the hop's address"), Arc::new(Carried::default()));
+    let counting = carried.clone();
+    let carrying = tokio::spawn(async move {
+        let (mut sender, mut up, mut down) = (None, vec![0u8; 65_536], vec![0u8; 65_536]);
+        loop {
+            tokio::select! {
+                Ok((length, from)) = outer.recv_from(&mut up) => {
+                    sender = Some(from);
+                    counting.count(&counting.up, &up[..length]);
+                    let _ = inner.send(&up[..length]).await;
+                }
+                Ok(length) = inner.recv(&mut down) => {
+                    if let Some(sender) = sender {
+                        counting.count(&counting.down, &down[..length]);
+                        let _ = outer.send_to(&down[..length], sender).await;
+                    }
+                }
+            }
+        }
+    });
+    (hop, carried, carrying)
+}
+
+/// `bytes` bytes written on a stream of one way `from` opens, then finished.
+async fn poured(from: &Connection, bytes: usize) -> Result<(), Error> {
+    let (mut sending, block) = (from.open_one_way(1).await?, [0x5a_u8; 16 * 1024]);
+    for _ in 0..bytes / block.len() {
+        sending.write(&block).await?;
+    }
+    sending.finish()
+}
+
+/// How many bytes came on the first stream of one way `to` accepts, read to its end.
+async fn drained(to: &Connection) -> Result<usize, Error> {
+    let (_, mut receiving) = to.accept_one_way().await?;
+    let (mut came, mut room) = (0, vec![0u8; 64 * 1024]);
+    while let Some(count) = receiving.read(&mut room).await? {
+        came += count;
+    }
+    Ok(came)
+}
+
+/// Spec 004 FR-051, US10 scenario 4, SC-013: a connection between an end bound to IPv4 alone and one
+/// bound to IPv6 alone, carried by a hop that reads every datagram, 2 MiB each way: every datagram, over
+/// 1 000 each way, has its fixed bit set — neither end announced the grease, which would have had the
+/// other clear it on about half its packets (research R5 of feature 041).
+#[tokio::test(flavor = "multi_thread")]
+async fn every_packet_keeps_the_fixed_bit() {
+    const BYTES: usize = 2 * 1024 * 1024;
+    let b = endpoint_with("node-b", Options { listen: "[::1]:0".parse().expect("an address"), ..options() }, Arc::new(everyone())).await;
+    let a = endpoint_with("node-a", options(), Arc::new(everyone())).await;
+    let (hop, carried, carrying) = bridge(at(&b)[0]).await;
+    let through = [hop];
+    let (dialed, accepted) = tokio::join!(a.dial(key("node-b"), &through), b.accept());
+    let (dialed, accepted) = (dialed.expect("dialed through the hop"), accepted.expect("accepted"));
+    let (up, down, to_b, to_a) = tokio::join!(poured(&dialed, BYTES), poured(&accepted, BYTES), drained(&accepted), drained(&dialed));
+    up.expect("poured up");
+    down.expect("poured down");
+    assert_eq!((to_b.expect("drained at b"), to_a.expect("drained at a")), (BYTES, BYTES), "every byte came");
+    let (up, down, clear) = (carried.up.load(Ordering::Relaxed), carried.down.load(Ordering::Relaxed), carried.clear.load(Ordering::Relaxed));
+    carrying.abort();
+    println!("the fixed bit: {up} datagrams up, {down} down, {clear} with it clear");
+    assert!(up >= 1000 && down >= 1000, "{up} datagrams up and {down} down: fewer than 1 000 a way");
+    assert_eq!(clear, 0, "datagrams with the fixed bit clear");
+}

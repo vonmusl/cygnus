@@ -520,3 +520,22 @@ fn signers_that_revoke_each_other_both_count_for_nothing() {
     }
     assert!(outcomes.iter().all(|outcome| *outcome == (2, true)), "{outcomes:?}");
 }
+
+/// Spec 003 FR-017, SC-006: the stable profile's revocation list taken as a list of its network — its
+/// signer the lists key with its chain, its order (1, 2), revoking exactly the key `revoked` and the
+/// link `30…3f` —, its bytes given back unchanged.
+#[test]
+fn the_stable_profile_list_is_taken_as_published() {
+    use crate::vectors::{file, key, vector};
+    for (name, bytes) in file("revocations") {
+        assert_eq!(name, "list", "a vector of revocations.hex no test knows: {name}");
+        let list = RevocationList::from_bytes(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(list.to_bytes(), bytes.as_slice(), "{name} given back");
+        let link = LinkId::from_bytes(core::array::from_fn(|at| 0x30 + at as u8));
+        assert_eq!((list.network(), list.signer(), list.chain().to_bytes(), list.order()), (key("root"), key("lists"), vector("chain-lists"), Order::new(1, 2)), "{name}: whose, by whom, of which order");
+        assert_eq!((list.keys(), list.links()), (&[key("revoked")][..], &[link][..]), "{name}: what it revokes");
+        let access = Access::new(key("root"), Vec::new(), Vec::new(), Blacklist::default());
+        access.take_list(&bytes).unwrap_or_else(|error| panic!("{name} taken: {error}"));
+        assert_eq!(access.lists().iter().map(|held| held.to_bytes().to_vec()).collect::<Vec<_>>(), core::slice::from_ref(&bytes), "{name} held as it came");
+    }
+}
