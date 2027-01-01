@@ -193,18 +193,18 @@ and a peer of no group refused.
   - **Standard**: [RFC-9052] §4.2 · [RFC-8949] §4.2.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/revocation.rs`, `crates/cygnus-core/vectors/stable-v1/revocations.hex`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`
-- **FR-018** `[pending]` — The system MUST judge a connection of the introduction protocol (`specs/013-relays`, FR-020) by the rules of the direction `introduce`, on either side, as it judges one of the members' protocol by `control`; with no such rule, refuse every one.
+- **FR-018** `[implemented]` — The system MUST judge a connection of the introduction protocol (`specs/013-relays`, FR-020) by the rules of the direction `introduce`, on either side, as it judges one of the members' protocol by `control`; with no such rule, refuse every one.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-019** `[pending]` — The system MUST judge, on the dialing end, a peer of another network the dial names (`specs/004-transport`, FR-052) as a candidate of that network: admitted only when the network is a root the policy declares and a rule of its direction allows the peer; refuse a peer that presents a network other than the one the dial named; and, on the accepting end, judge a candidate only as asking for the node's own network, as before.
+  - **Code**: `crates/cygnus-core/src/access/rules.rs`, `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/transport/introductions.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/introduced.rs`
+- **FR-019** `[implemented]` — The system MUST judge, on the dialing end, a peer of another network the dial names (`specs/004-transport`, FR-052) as a candidate of that network: admitted only when the network is a root the policy declares and a rule of its direction allows the peer; refuse a peer that presents a network other than the one the dial named; and, on the accepting end, judge a candidate only as asking for the node's own network, as before.
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-020** `[pending]` — The system MUST tell the policy, of a candidate a member admits while an introduction of that key holds (`specs/013-relays`, FR-023), the key of the introducer that introduced it.
+  - **Code**: `crates/cygnus-core/src/access/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Test**: `crates/cygnus-core/src/access/tests.rs`, `crates/cygnus-core/src/transport/introduced.rs`
+- **FR-020** `[implemented]` — The system MUST tell the policy, of a candidate a member admits while an introduction of that key holds (`specs/013-relays`, FR-023), the key of the introducer that introduced it.
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/admission/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/introductions.rs`
+  - **Test**: `crates/cygnus-core/src/transport/introduced.rs`
 
 ### Directions
 

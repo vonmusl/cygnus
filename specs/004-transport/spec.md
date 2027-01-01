@@ -542,10 +542,10 @@ packet, and find the fixed bit set on each.
   - **Standard**: [RFC-9287] §3 · [RFC-9000] §17.2 · [RFC-9000] §17.3
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-052** `[pending]` — The system MUST let the application dial a peer as a member of another network, naming that network's root: send it in the admission message in place of the node's own network (FR-004), and admit the peer only when it presents that same network and the policy admits it as one of it (`specs/003-membership`, FR-019); and dial a member an introducer introduced at the relay the introduction names (`specs/013-relays`, FR-024).
+- **FR-052** `[implemented]` — The system MUST let the application dial a peer as a member of another network, naming that network's root: send it in the admission message in place of the node's own network (FR-004), and admit the peer only when it presents that same network and the policy admits it as one of it (`specs/003-membership`, FR-019); and dial a member an introducer introduced at the relay the introduction names (`specs/013-relays`, FR-024).
   - **Standard**: —
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/introduced.rs`, `crates/cygnus-core/src/access/tests.rs`
 
 ### Key Entities
 
