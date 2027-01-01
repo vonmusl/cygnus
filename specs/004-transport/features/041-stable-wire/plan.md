@@ -1,6 +1,6 @@
 # Implementation Plan: A wire that stays
 
-**Branch**: `feature/041-stable-wire` | **Specification**: [004-transport](spec.md)
+**Branch**: `feature/041-stable-wire` | **Specification**: [004-transport](../../spec.md)
 
 **Input**: the six `[pending]` requirements the maintainer opened on 2027-01-01 — spec 004 FR-050 and
 FR-051, spec 002 FR-018, spec 003 FR-017 and spec 007 FR-023, `cygnus-core`'s; spec 002 FR-019,

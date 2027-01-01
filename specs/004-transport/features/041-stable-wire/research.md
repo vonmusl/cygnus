@@ -1,6 +1,6 @@
 # Research: A wire that stays
 
-**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](spec.md)
+**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](../../spec.md)
 
 ## R1 — What the profile holds, in the code
 

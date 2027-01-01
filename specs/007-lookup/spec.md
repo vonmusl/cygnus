@@ -300,10 +300,10 @@ sign the node's own record; close it, and bind another endpoint with the same ta
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/error.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
-- **FR-023** `[pending]` — The system MUST read and sign, in every later release, a member's record in the bytes of the table *The record* — the type `cygnus-record-v1` — as the stable profile `cygnus-stable-v1` fixes them (`specs/004-transport`, FR-050): the profile's vector record is read as a record of its network, its key, order, locators, relays, relay server and chain, and is judged as one its network takes; a node of the vector's key, signing the same record, writes the same bytes; a change of them MUST come as a new type beside, never in its place.
+- **FR-023** `[implemented]` — The system MUST read and sign, in every later release, a member's record in the bytes of the table *The record* — the type `cygnus-record-v1` — as the stable profile `cygnus-stable-v1` fixes them (`specs/004-transport`, FR-050): the profile's vector record is read as a record of its network, its key, order, locators, relays, relay server and chain, and is judged as one its network takes; a node of the vector's key, signing the same record, writes the same bytes; a change of them MUST come as a new type beside, never in its place.
   - **Standard**: [RFC-9052] §4.2 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/record/mod.rs`, `crates/cygnus-core/vectors/stable-v1/records.hex`
+  - **Test**: `crates/cygnus-core/src/record/tests.rs`
 
 ### Limits
 

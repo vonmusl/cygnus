@@ -237,14 +237,14 @@ identifier and its claims, and compare the bytes.
   - **Standard**: [RFC-8949] §4.2.1 (clause not verified)
   - **Code**: `crates/cygnus-chain/src/link.rs`, `scripts/chain.sh`
   - **Test**: `crates/cygnus-chain/src/tests.rs`
-- **FR-018** `[pending]` — The system MUST read, in every later release, a link and a chain in the bytes of the tables *The bytes of a link* and *The claims of a link* — the type `cygnus-link-v2` — as the stable profile `cygnus-stable-v1` fixes them (`specs/004-transport`, FR-050): every link and chain of the profile's vectors, made from fixed keys, validates against its root with the same path, roles, groups, grants and application claims, and gives back its bytes unchanged; a change of them MUST come as a new type beside, never in its place.
+- **FR-018** `[implemented]` — The system MUST read, in every later release, a link and a chain in the bytes of the tables *The bytes of a link* and *The claims of a link* — the type `cygnus-link-v2` — as the stable profile `cygnus-stable-v1` fixes them (`specs/004-transport`, FR-050): every link and chain of the profile's vectors, made from fixed keys, validates against its root with the same path, roles, groups, grants and application claims, and gives back its bytes unchanged; a change of them MUST come as a new type beside, never in its place.
   - **Standard**: [RFC-9052] §4.2 · [RFC-8949] §4.2.1 (clause not verified)
-  - **Code**: —
-  - **Test**: —
-- **FR-019** `[pending]` — The system MUST make, in `cygnus-chain`, from the stable profile's fixed keys, identifiers and statements, every link and chain of its vectors and its revocation list (`specs/003-membership`, FR-017), byte for byte, so that the profile's signed bytes have two makers proven against each other.
+  - **Code**: `crates/cygnus-core/src/chain/mod.rs`, `crates/cygnus-core/vectors/stable-v1/links.hex`, `crates/cygnus-core/vectors/stable-v1/keys.hex`
+  - **Test**: `crates/cygnus-core/src/chain/tests.rs`, `crates/cygnus-core/src/vectors.rs`
+- **FR-019** `[implemented]` — The system MUST make, in `cygnus-chain`, from the stable profile's fixed keys, identifiers and statements, every link and chain of its vectors and its revocation list (`specs/003-membership`, FR-017), byte for byte, so that the profile's signed bytes have two makers proven against each other.
   - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-chain/src/link.rs`, `crates/cygnus-chain/src/list.rs`
+  - **Test**: `crates/cygnus-chain/src/tests.rs`
 ### The bytes of a link
 
 | Part | Bytes |
