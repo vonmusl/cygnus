@@ -1,6 +1,6 @@
 # Implementation Plan: A dial from the round trip it knows
 
-**Branch**: `feature/040-dial-rtt` | **Specification**: [004-transport](spec.md)
+**Branch**: `feature/040-dial-rtt` | **Specification**: [004-transport](../../spec.md)
 
 **Input**: the two `[pending]` requirements the maintainer opened on 2027-01-01, both `cygnus-core`'s —
 spec 004 FR-048 and FR-049, with User Story 9, SC-011, SC-012 and AD-13.

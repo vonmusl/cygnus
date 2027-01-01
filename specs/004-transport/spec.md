@@ -490,14 +490,14 @@ unreachable": the connection ends by its silence, at the idle time, and no soone
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/transport/relayed.rs`
-- **FR-048** `[pending]` — The system MUST let the application dial a peer — on its protocol or the members' — starting from a round trip it measured before, over the same network, in place of the transport's default of 333 ms: the round trip the dial's loss recovery takes until it measures one, on each path the connection opens, taken as 1 ms when shorter and as 333 ms when longer; and tell the application the smoothed round trip of the path a connection uses now, to hand to a later dial.
+- **FR-048** `[implemented]` — The system MUST let the application dial a peer — on its protocol or the members' — starting from a round trip it measured before, over the same network, in place of the transport's default of 333 ms: the round trip the dial's loss recovery takes until it measures one, on each path the connection opens, taken as 1 ms when shorter and as 333 ms when longer; and tell the application the smoothed round trip of the path a connection uses now, to hand to a later dial.
   - **Standard**: [RFC-9002] §6.2.2 · [RFC-9002] §6.1.2
-  - **Code**: —
-  - **Test**: —
-- **FR-049** `[pending]` — The system MUST end no connection and give up no path because a report that a datagram could not be delivered arrived — an ICMP or ICMPv6 destination unreachable, which anyone on the path can forge —, a peer that is gone being found by the connection's silence (FR-014); and tell the application, as a hint of the connection, of each such report that answers a datagram the connection sent, naming the peer and the path, changing nothing by itself — reports the transport as released does not read, so that none is told until cygnus's own client reads them (AD-13).
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
+- **FR-049** `[implemented]` — The system MUST end no connection and give up no path because a report that a datagram could not be delivered arrived — an ICMP or ICMPv6 destination unreachable, which anyone on the path can forge —, a peer that is gone being found by the connection's silence (FR-014); and tell the application, as a hint of the connection, of each such report that answers a datagram the connection sent, naming the peer and the path, changing nothing by itself — reports the transport as released does not read, so that none is told until cygnus's own client reads them (AD-13).
   - **Standard**: [RFC-8085] §5.2 · [RFC-4443] §3.1 · [RFC-792] p. 4
-  - **Code**: —
-  - **Test**: —
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`
 
 ### Key Entities
 

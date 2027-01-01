@@ -1,6 +1,6 @@
 # Research: A dial from the round trip it knows
 
-**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](spec.md)
+**Plan**: [plan.md](plan.md) | **Specification**: [spec.md](../../spec.md)
 
 What the transport as released does with a round trip handed to a dial, and with a report that a
 datagram could not be delivered — read in iroh 1.7.0, noq 1.7.0, noq-proto 1.7.0 and noq-udp 1.7.0 as
@@ -79,11 +79,16 @@ unconnected: no report reaches the transport, so none can end a connection or gi
 §5.2 asks that a response to such reports be robust to transient ones, and that they be checked against
 what was sent — both hold trivially, and the own client must keep them when it reads the queue.
 
-**The test**: the peer runs on a runtime of its own, shut down at once, then dropped where no runtime
-runs — so neither cygnus's drop (which closes on the current runtime) nor iroh's (which aborts its
-tasks, `socket.rs:223–238`) sends a close. Its sockets closed, the kernel answers the dialer's
+**The test**: the peer runs on a runtime of one thread, which runs nothing once its `block_on` returns;
+the runtime is dropped, then the endpoint and its connection, where no runtime runs — so neither
+cygnus's drop (which closes on the current runtime) nor iroh's (which aborts its tasks,
+`socket.rs:223–238`) nor the connection's implicit close has anything left to send it. A runtime of
+several threads, shut down in the background, is not enough: under the parallel run a worker still
+polled the QUIC driver after the connection's drop asked for a close, and the close went out. Its sockets closed, the kernel answers the dialer's
 heartbeats with "port unreachable" — counted in the kernel's ICMP statistics (`/proc/net/snmp`,
-`OutDestUnreachs`) — and the connection ends as silent at its idle time, no sooner (SC-012).
+`OutDestUnreachs`) — and the connection ends as silent no sooner than its idle time (SC-012), and
+within a heartbeat after it: the idle timer starts again when the first ack-eliciting packet goes out
+after the last one received (RFC 9000 §10.1), here the next heartbeat.
 
 ## R6 — Proving the round trip on loopback
 
