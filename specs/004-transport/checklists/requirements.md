@@ -51,6 +51,8 @@ meant to shrink.
 - Keep-alive interval 5 s (FR-015): a reliability parameter, the transport's own
 - The initial round trip, 333 ms, and its bounds, 1 ms and 333 ms (FR-048, SC-011): RFC 9002's default and timer granularity, the values the requirement is about
 - ICMP and ICMPv6 destination unreachable (FR-049, AD-13): the reports the requirement says end nothing
+- The stable profile's bytes — the ALPN's form, the admission message and its verdict, the close codes, a stream's framing (FR-050, SC-013): the bytes on the wire the requirement freezes
+- The QUIC fixed bit and its grease (FR-051, SC-013): the bit on the wire the requirement keeps set
 
 ## Notes
 

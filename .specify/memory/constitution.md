@@ -501,10 +501,23 @@ be direct are the owner's own (T3); and a node that contacts nothing unwritten l
   put in its own names what it wraps, and nothing else.
 - **Every message on the wire is a value of a type declared in `cygnus-core`**, with its version; no
   message is assembled by hand.
+- **A wire that stays: the stable profile `cygnus-stable-v1`.** The bytes cygnus itself writes — the
+  protocol's name and version in the ALPN, the admission message and its verdict, the codes a
+  connection is closed with, a stream's framing, the links and chains, the members' records, the
+  revocation lists — and the fixed bit set on every packet, its grease never announced, make the
+  stable profile `cygnus-stable-v1`. Every later release accepts it, cygnus's own client included; a
+  change comes as a new version beside it — a new version in the ALPN, a new kind of message, a new
+  type of signed object, a new profile —, never in its place. cygnus publishes the profile's bytes as
+  vectors in `cygnus-core`'s package, made from fixed keys: every release reads, validates and writes
+  them back unchanged, and `cygnus-chain` makes them anew (Principle V). QUIC v1 and TLS 1.3 are the
+  standards' own; the cryptography on the wire is the backend's the application chooses (Principle
+  III); and what the transport adds beneath cygnus's bytes — its paths, its frames, its relay
+  protocol — enters a profile only with cygnus's own client, as a new profile beside this one.
 - **Configuration is a set of types `cygnus-core` declares** (Principle I).
 
 **Why:** the machinery behind a transfer changes; whoever uses it should not have to change with it.
-One typed protocol in one place keeps two ends from disagreeing on what a byte means.
+One typed protocol in one place keeps two ends from disagreeing on what a byte means; and only the
+owner of the wire can promise that a node away for years still speaks with one built long after it.
 
 **From the philosophy** — T4, T7; G5: a foundation others build on must not shift under them: what
 is complex is wrapped where it can be replaced without anyone noticing, and what crosses the wire is
@@ -859,4 +872,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.4.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2026-12-31
+**Version**: 13.5.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2027-01-01

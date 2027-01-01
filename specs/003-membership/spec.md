@@ -189,6 +189,10 @@ and a peer of no group refused.
   - **Standard**: [RFC-9052] §4.2, §4.4 · [RFC-8949] §4.2.1 · [RFC-8032] §5.1.6 (clause not verified)
   - **Code**: `crates/cygnus-chain/src/list.rs`, `crates/cygnus-chain/src/cbor.rs`
   - **Test**: `crates/cygnus-chain/src/tests.rs`
+- **FR-017** `[pending]` — The system MUST take, in every later release, a revocation list in the bytes of the table *The bytes of a revocation list* — the type `cygnus-revocations-v1` — as the stable profile `cygnus-stable-v1` fixes them (`specs/004-transport`, FR-050): the profile's vector list is taken as a list of its network, of its signer and order, revoking exactly its entries, and gives back its bytes unchanged; a change of them MUST come as a new type beside, never in its place.
+  - **Standard**: [RFC-9052] §4.2 · [RFC-8949] §4.2.1 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Directions
 
@@ -266,6 +270,8 @@ authority's own key holds no link, so no role: only `key:` and `anyone` match it
 - **SC-005**: Every revocation list of the repository's test set that `cygnus-core` reads, made again
   by `cygnus-chain` from its signer's key and chain, its network, its order and its entries, has the
   same bytes; and every list `cygnus-chain` makes in the tests is one `cygnus-core` takes.
+- **SC-006**: The stable profile's vector list is taken by `cygnus-core` and made again, byte for byte,
+  by `cygnus-chain`.
 
 ## Assumptions
 

@@ -30,7 +30,9 @@ endpoint; credentials; admission right after
 the handshake, the network named inside it, and the interface of an admission policy; the protocol
 name and its version; streams, messages and datagrams; limits and deadlines; keep-alive; the
 randomness of the handshake; the round trip a dial starts from; what a report that a datagram could
-not be delivered changes; how a connection ends; what the application sees of a connection.
+not be delivered changes; how a connection ends; what the application sees of a connection; the
+bytes of a connection every later release accepts — the stable profile — and their vectors; the
+fixed bit.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
 revocations and the access rules (`specs/003-membership`); the options' form
@@ -48,6 +50,7 @@ which only a relay does.
 | `RFC-9000` | QUIC: streams, connection IDs, idle timeout, stateless reset, address validation |
 | `RFC-9001` | TLS inside QUIC, and the Initial and Retry packets' protection |
 | `RFC-9221` | QUIC datagrams |
+| `RFC-9287` | The QUIC bit's grease, never announced, so that every packet keeps the fixed bit set |
 | `RFC-9308` | How an application maps its data onto QUIC: in order on one stream, large and independent on a stream of its own, read as it comes; datagrams not flow-controlled |
 | `RFC-8446` | TLS 1.3: version, suite, groups, mutual authentication |
 | `RFC-7250` | Raw public keys in the TLS handshake |
@@ -312,6 +315,34 @@ unreachable": the connection ends by its silence, at the idle time, and no soone
 4. **Given** a peer gone with no close, its kernel answering with "port unreachable", **When** those
    reports arrive, **Then** the connection stays open until its silence ends it, at the idle time
 
+### User Story 10 - A wire that stays (Priority: P2)
+
+A device that was away for years comes back and still talks with a node built from a much newer
+release: the bytes cygnus writes beneath the application's messages — the protocol's name and
+version, the admission, the codes a connection ends with, a stream's framing — are the stable profile
+`cygnus-stable-v1`, which every later release accepts, and the profile's vectors, published with
+`cygnus-core`, let the applications above pin them in their own tests.
+
+**Why this priority**: only the owner of the wire can promise it; an application that freezes its own
+messages is still cut off by any change beneath them.
+
+**Independent Test**: have the release at hand read the profile's published vectors, and write each
+one again from what it says, byte for byte; carry a connection through a hop that reads every
+packet, and find the fixed bit set on each.
+
+**Acceptance Scenarios**:
+
+1. **Given** the profile's vector of a protocol's name and version, **When** an endpoint offers that
+   version, **Then** the ALPN it offers is the vector's bytes
+2. **Given** the profile's vector of an admission message, **When** an endpoint presents that chain for
+   that network, **Then** it sends exactly those bytes, and reads them back as that chain and network
+3. **Given** messages sent on a stream, **When** the other end reads the stream's bytes as they came,
+   **Then** they are the profile's framing of those messages
+4. **Given** a connection open, **When** every packet of it is read on the path, **Then** every one has
+   the fixed bit set
+5. **Given** a later release that changes a byte the profile holds, **When** it is built, **Then** the
+   change is a new version beside the profile, and the profile's vectors still pass
+
 ### Edge Cases
 
 - An endpoint closed and bound again under one key, beside another endpoint of that key, changes
@@ -321,6 +352,11 @@ unreachable": the connection ends by its silence, at the idle time, and no soone
   path too, until it measures one; it fails nothing.
 - A report that a datagram could not be delivered ends no connection and moves none: a forged one
   cannot cut a connection.
+- A change of a byte the stable profile holds comes as a new version beside it — a new version in the
+  ALPN, a new kind of admission message, a new type of signed object —; the profile's own vectors
+  still pass.
+- A datagram whose fixed bit is clear is not a packet of any connection of an endpoint: it is
+  discarded.
 - A chain message larger than its bound, or one that does not arrive within the opening deadline,
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
@@ -498,6 +534,14 @@ unreachable": the connection ends by its silence, at the idle time, and no soone
   - **Standard**: [RFC-8085] §5.2 · [RFC-4443] §3.1 · [RFC-792] p. 4
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
+- **FR-050** `[pending]` — The system MUST write, and every later release MUST accept, cygnus's bytes on a connection as the stable profile `cygnus-stable-v1` fixes them: the application protocol's name and version in the ALPN as `name/version`, the version in decimal digits, the dialing end's versions newest first, and the members' protocol at version 1 under its own name; the admission exchange on the first stream both ways, which the dialing end opens — each end's admission message, the byte `0x01`, the network's root key in 32 bytes, the chain's length in 2 bytes, big-endian, and the chain, then its verdict, the byte `0x02`, and the end of its half —; the codes an endpoint closes a connection with, with no reason — 0 for a normal end, the application's own below 2^32, and from 2^32: + 3 for a leaf not proven, + 5 for a garbled admission, + 6 for a late one, + 7 for a peer revoked, + 0x100 for a message over the ceiling, + 0x10000 and the policy's code for the policy's refusal —; a stream's tag, the one byte the end that opens it writes first, then each message as its length in 4 bytes, big-endian, and its bytes, and bytes written as they are; and a datagram as the application's bytes, unframed. A change of any of them MUST come beside the profile, under a new version, never in its place; and the profile's bytes MUST be published as vectors in `cygnus-core`'s package, which every release checks. The transport's own protocol beneath cygnus's bytes — its paths, its frames, its relay protocol — is not in the profile while the transport is used as released (AD-14).
+  - **Standard**: [RFC-7301] §3.1 · [RFC-9000] §2.1 · [RFC-9000] §19.19
+  - **Code**: —
+  - **Test**: —
+- **FR-051** `[pending]` — The system MUST never announce the QUIC bit's grease, MUST discard every packet whose fixed bit is clear, and MUST send every packet of its connections with the fixed bit set, as part of the stable profile (FR-050): a datagram with the bit clear is never one of an endpoint's connections, on the transport as released and on cygnus's own client.
+  - **Standard**: [RFC-9287] §3 · [RFC-9000] §17.2 · [RFC-9000] §17.3
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -564,6 +608,9 @@ unreachable": the connection ends by its silence, at the idle time, and no soone
   round trip in no less than 900 ms, in 100% of the tests.
 - **SC-012**: A peer gone with no close, its kernel answering the connection's datagrams with "port
   unreachable", ends as silent no sooner than 1 s before the idle time, in 100% of the tests.
+- **SC-013**: Every vector of the stable profile `cygnus-stable-v1` is read, validated and written
+  again byte for byte by the release at hand, in 100% of the vectors; and every packet of a connection
+  carried through a hop that reads them — at least 1 000 packets each way — has its fixed bit set.
 
 ## Accepted Deviations
 
@@ -685,6 +732,17 @@ unreachable": the connection ends by its silence, at the idle time, and no soone
 - **Goal**: a hint of the connection for each destination unreachable the kernel reports for a datagram sent on one of its paths — checked against what was sent, naming the peer and the path, changing nothing by itself —, so that an application that already suspects a peer can act sooner than the idle time
 - **How it reaches the goal**: not yet: a connection's silence ends it at the idle time the application sets
 - **Safeguard**: since no report is read, a forged one can end nothing and move nothing (FR-049, SC-012); the migration path is cygnus's own client, which reads the socket's queue of errors
+
+### AD-14 — The stable profile stops at the transport's own protocol
+
+- **Standard**: [LIT-IROH] (clause not verified)
+- **What the standard asks**: nothing of a profile that stays; FR-050 asks that every later release accept cygnus's bytes on a connection
+- **What the system does**: the stable profile `cygnus-stable-v1` holds the bytes cygnus writes, and its vectors are checked by every release (FR-050, FR-051); the transport as released puts its own protocol beneath them — several paths at once, the frames that coordinate hole punching and the paths' changes, its relay protocol — and may change it between its releases, so two nodes of releases far apart may not reach each other where that protocol changed, through a relay above all
+- **Concept**: the transport as everyone gets it from the public registry, whose own protocol is its maintainers' to change
+- **Reason**: the maintainer chose to freeze cygnus's own bytes now and leave the paths and the relay hop to cygnus's own client (the maintainer, 2026-12-31: Q46), with no protocol name of the profile's own, which the transport as released could not use to turn its own protocol off (the maintainer, 2027-01-01: Q65)
+- **Goal**: a profile that also holds what lies beneath cygnus's bytes — one path per connection, no frame of the transport's own, the relay hop —, so that a node back after years reaches a newer one through a relay too
+- **How it reaches the goal**: not yet: two nodes reach each other directly over QUIC v1 and TLS 1.3, the standards' own, with cygnus's bytes unchanged; whatever the transport adds beneath is as its release has it
+- **Safeguard**: the application's version agreement is in the profile (FR-050): two ends that share no version fail the handshake, before any byte of the application; the migration path is cygnus's own client, which adds a profile beside this one
 
 ## Assumptions
 
