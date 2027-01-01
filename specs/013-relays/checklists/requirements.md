@@ -36,6 +36,7 @@ meant to shrink.
 - iroh's relay protocol, and the search for a direct path coordinated over it (FR-003, FR-006): the protocol relays and their clients speak — the wire that crosses the boundary
 - TLS over TCP where UDP is refused (FR-003): the carrier a relay falls back to, and the one exception to one cipher on traffic
 - Ed25519, the Web PKI and URLs (FR-001, FR-011): how a relay proves itself
+- UDP on IPv4 and on IPv6, and HTTPS (FR-018): the carriers over which the transport's probes reach a relay, which its report tells apart — whether a network refuses UDP is what the report shows
 - The rule words `register`, `forward`, `same-root`, and the limits (FR-007 to FR-010, the table *Limits*): the words a person writes, and the bounds every relay keeps
 
 ## Notes

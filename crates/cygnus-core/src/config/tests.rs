@@ -66,7 +66,7 @@ fn options_out_of_bounds_are_refused_with_their_path() {
 fn the_toml_form_gives_the_same_configuration() {
     let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\none-way = 0\ndatagrams = 4096\ndatagrams-out = 65536\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
-    let relays = format!("\n[[relays.home]]\nurl = \"https://home.example\"\nkey = \"{}\"\n\n[[relays.home]]\nurl = \"https://stock.example:8443\"\nwebpki = true\n\n[[relays.dial]]\nurl = \"https://[2001:db8::9]\"\nwebpki = true\n", key("node-b"));
+    let relays = format!("\n[relays]\nmeasure = true\n\n[[relays.home]]\nurl = \"https://home.example\"\nkey = \"{}\"\n\n[[relays.home]]\nurl = \"https://stock.example:8443\"\nwebpki = true\n\n[[relays.dial]]\nurl = \"https://[2001:db8::9]\"\nwebpki = true\n", key("node-b"));
     let found = format!("{found}{relays}");
     let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n{found}", key("node-b")))).unwrap();
     let expected = Options {
@@ -90,6 +90,7 @@ fn the_toml_form_gives_the_same_configuration() {
         relays: Relays {
             home: vec![Relay { url: url("https://home.example"), check: Check::Key(key("node-b")) }, Relay { url: url("https://stock.example:8443"), check: Check::WebPki }],
             dial: Some(vec![Relay { url: url("https://[2001:db8::9]"), check: Check::WebPki }]),
+            measure: true,
         },
         serves: Some(url("https://serve.example")),
     };
@@ -112,7 +113,7 @@ fn url(text: &str) -> RelayUrl {
 fn relays_out_of_bounds_are_refused() {
     let relay = |text: &str| Relay { url: url(text), check: Check::WebPki };
     let five = (1..=5).map(|n| relay(&format!("https://r{n}.example"))).collect();
-    match (Options { relays: Relays { home: five, dial: None }, ..Options::default() }).validate() {
+    match (Options { relays: Relays { home: five, dial: None, measure: false }, ..Options::default() }).validate() {
         Err(Error::Relay { source: crate::relay::Error::Declare { list: "relays.home", url, .. } }) => assert_eq!(url, "https://r5.example"),
         other => panic!("{other:?}"),
     }
@@ -121,6 +122,7 @@ fn relays_out_of_bounds_are_refused() {
         ("[[relays.home]]\nurl = \"https://a.example\"\n", "a relay names exactly one of key and webpki = true"),
         (&format!("[[relays.dial]]\nurl = \"https://a.example\"\nwebpki = true\nkey = \"{}\"\n", key("node-b")) as &str, "a relay names exactly one of key and webpki = true"),
         ("[[relays.home]]\nurl = \"http://a.example\"\nwebpki = true\n", "it is not an https URL"),
+        ("[relays]\nmeasure = \"yes\"\n", "invalid type"),
         ("[[relays.home]]\nurl = \"https://a.example\"\nwebpki = true\n[[relays.home]]\nurl = \"https://A.example/\"\nwebpki = true\n", "it is in the list twice"),
     ] {
         match Config::from_toml(&toml_with("", relays)) {

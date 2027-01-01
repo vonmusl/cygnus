@@ -19,7 +19,7 @@ judges, by rules over the chains its clients present, who may stay connected at 
 carries; and it carries only the two ends' cipher, untouched.
 
 The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-003, FR-011 to
-FR-013 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
+FR-013, FR-017 to FR-019 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
 rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 and FR-016 — is
 `cygnus-relay`'s alone: the relay daemon a network's owner runs, an application of its own over
 `cygnus-core`, egregora and merkv, speaking of keys alone, never of addresses, and configured by its
@@ -34,7 +34,8 @@ spreading, merkv's stores — the members' table among them. What it adds, it ad
 protocol, never in it.
 
 **In scope**: a peer's use of relays, in `cygnus-core` — the relays it may use, its home and dial
-relays, the first packets of a connection; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
+relays, the first packets of a connection, the declared relays replaced while the endpoint runs, the report of how the
+node reaches each home candidate, an endpoint that only measures them; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
 per key, judging again when they change, its own configuration; stock relays, which check no chain;
 what a relay learns.
 
@@ -132,8 +133,61 @@ dials it by key reach it there.
    moves to its other home relay, signs a new record naming it, and a peer dialing it by key reaches it
    there
 
+---
+
+### User Story 5 - The owner changes the relays while the node runs (Priority: P2)
+
+The network's relays change while its members run: a relay added, one withdrawn. The application hands
+the node the relays it now declares; the node leaves the one withdrawn, goes home to one still
+declared, and signs its record anew, with no connection to a peer closed and no new endpoint bound.
+
+**Why this priority**: binding the endpoint again drops every connection the node holds, each time the
+list changes.
+
+**Independent Test**: bind a member at home at one relay, with a connection open to a peer; give it a
+list that names only another relay; see it go home there, its record name it, and the connection to
+the peer stay open.
+
+**Acceptance Scenarios**:
+
+1. **Given** a member at home at a relay, **When** the application replaces its declared relays with
+   another, **Then** it goes home at the other, its record names it, and its connections stay open
+2. **Given** a list with an entry that is not valid, or a relay another endpoint of the key holds,
+   **When** the application gives it, **Then** it is refused whole, saying which relay and why, and the
+   relays in use stay as they were
+
+---
+
+### User Story 6 - The application sees how far each relay is (Priority: P2)
+
+An application chooses which of its nodes stand for a group of them by their reach to the network's
+relays: how many they reach, and how fast. Each node reports, for each of its home candidates, whether
+it reached it and in what round trip, over UDP or over HTTPS alone — soon after it binds, and each time
+the transport measures again. A node that binds only to measure names no relay in its record.
+
+**Why this priority**: a choice among nodes by their reach needs the measure the transport already
+makes.
+
+**Independent Test**: bind a node with two home candidates, one of which is down, set to only measure;
+see its first report, within seconds of the bind, give the round trip to the one that runs and say the
+other is unreached; see its record name no relay.
+
+**Acceptance Scenarios**:
+
+1. **Given** a node with two home candidates, **When** it binds, **Then** its first report gives each
+   one's reach within seconds
+2. **Given** a home candidate that is down, **When** the report is made, **Then** it is reported
+   unreached
+3. **Given** a node bound to only measure, **When** it reports, **Then** its record names no relay
+   (AD-02)
+
 ### Edge Cases
 
+- A list of relays refused when it is given leaves the relays in use untouched.
+- A relay no longer declared is dialed through no more, and refused at its next handshake; a connection
+  that goes through it moves to another path or ends, as AD-01 says.
+- A home candidate that answers over HTTPS alone is reported as reached over HTTPS alone: the network
+  between them refuses UDP.
 - A peer whose home relay is not among the node's dial relays cannot be reached through a relay; a dial
   by key with no locator that answers fails, naming the peer's home relay and the node's dial relays.
 - A relay that the rules no longer allow is left at once, and the connections through it move to
@@ -204,6 +258,18 @@ dials it by key reach it there.
   - **Standard**: [NIST-800-53] CM-6 (clause not verified)
   - **Code**: —
   - **Test**: —
+- **FR-017** `[implemented]` — The system MUST let the application replace, while the endpoint runs, the relays its configuration declares — its home relays and its dial relays together, whole —: take the new ones only when they are valid as a configuration's are, the endpoint's backend can check each of them, and no other endpoint of the node's key holds one (FR-012), and otherwise refuse them whole, with an error that names the relay and why, and nothing changed; then leave every relay it declared and declares no more, as a relay its network stops announcing is left (AD-01), take every new one, and sign the node's record anew where it names a relay left or where its home relay moves (`specs/007-lookup`, FR-011), closing no connection to a peer.
+  - **Standard**: —
+  - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/relay/known.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/relay/tests.rs`
+- **FR-018** `[implemented]` — The system MUST offer the application, as a subscription — the latest report first, then each new one as the transport makes it —, how the node reaches each of its home candidates: the round trip of the transport's probes to it over UDP on IPv4, over UDP on IPv6 and over HTTPS, each absent when that probe got no answer, so that a candidate no probe reached is reported unreached and one reached over HTTPS alone is told apart; the first report made as the endpoint binds, each later one when the transport measures again, and no relay probed but the home candidates (FR-001).
+  - **Standard**: [LIT-IROH] (clause not verified)
+  - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/relay/tests.rs`
+- **FR-019** `[implemented]` — The system MUST let the application bind an endpoint that only measures its home candidates: its record names none of them, so that no member looks for it at a relay, and it reports them as FR-018 says; the transport as released keeps it connected at the nearest nonetheless, as it keeps any endpoint (AD-02).
+  - **Standard**: [LIT-IROH] (clause not verified)
+  - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/toml.rs`
+  - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
 
 ### Limits
 
@@ -238,6 +304,8 @@ sets are those of `specs/003-membership`.
 - **Dial relays**: the relays a node accepts to reach others through.
 - **Relay server**: `cygnus-relay` run on a member — iroh's stock relay, with the network's access
   control above it —, with its own configuration, rules and limits.
+- **Relay report**: how a node reaches each of its home candidates — the round trip over UDP on IPv4,
+  over UDP on IPv6 and over HTTPS, or none.
 - **Pair**: two clients a relay server carries packets between, judged as one.
 
 ## Success Criteria *(mandatory)*
@@ -255,6 +323,11 @@ sets are those of `specs/003-membership`.
   tests' backend does — reaches its peers through a stock iroh relay as released,
   and a stock iroh endpoint registers at a `cygnus-relay` its rules allow, with no change on either
   side, in 100% of the tests.
+- **SC-006**: A node bound with two home candidates, one of them down, reports the round trip to the
+  one that runs and the other unreached within 10 seconds of its bind, in 100% of the tests.
+- **SC-007**: A node at home at one relay, given a list that names only another, is at home at the
+  other and its record names it within 10 seconds, every connection to a peer still open, in 100% of
+  the tests.
 
 ## Accepted Deviations
 
@@ -268,6 +341,17 @@ sets are those of `specs/003-membership`.
 - **Goal**: a relay the owner withdraws carries nothing new for the node
 - **How it reaches the goal**: no peer learns the withdrawn relay from the node's record any more, the node opens no connection through it and refuses it at its next handshake; while another home candidate remains, the transport moves to it at once
 - **Safeguard**: what the relay can still carry is QUIC between peers, end to end encrypted, each connection admitted by the node under its rules, so the relay sees no content, only the metadata any relay sees (*Assumptions*); the connection ends a minute after the last datagram the node sends through it, which cygnus's tests show on every run (`transport/relayed.rs`, the announced relay that is left), when it breaks, or when another candidate is taken; the deviation ends with cygnus's own implementation of the transport's protocol, which can close one relay connection (constitution, Principle XV)
+
+### AD-02 — An endpoint that only measures, as the transport as released holds it
+
+- **Standard**: [LIT-IROH] (clause not verified)
+- **What the standard asks**: nothing of an endpoint that only measures; FR-019 asks that it connect to no relay as its home
+- **What the system does**: an endpoint bound to only measure names no relay in its record and reports its home candidates (FR-018); the transport as released still keeps it connected at the nearest candidate its report finds, as it keeps any endpoint, so that relay sees the node's key come and go
+- **Concept**: the transport as everyone gets it from the public registry, which takes as its home the relay its report finds nearest, with no setting that keeps it from taking one
+- **Reason**: the maintainer chose to write an application's ask as the goal of cygnus's own implementation of the transport's protocol, and to accept the transport as released until then (the maintainer, 2027-01-01)
+- **Goal**: an endpoint that probes its home candidates, reports them, and connects to none as its home
+- **How it reaches the goal**: not yet; its record names no relay, so no member looks for it at one and no peer reaches it through one
+- **Safeguard**: the relay learns only that the node's key connected, what it learns of any member at home there (*Assumptions*); the migration path is cygnus's own client, which probes its home candidates without taking one
 
 ## Assumptions
 

@@ -686,7 +686,7 @@ async fn a_backend_that_lacks_a_piece_is_refused_at_bind() {
     let no_exchange = Tests::of(Vec::new(), vec![suite("aes-128-gcm")], Vec::new());
     assert!(matches!(bind(no_exchange, options()).await, Err(Error::Backend(Lacking::NoKeyExchange))));
     let url = crate::relay::RelayUrl::parse("https://stock.example").unwrap();
-    let stock = Options { relays: crate::relay::Relays { home: vec![crate::relay::Relay { url: url.clone(), check: crate::relay::Check::WebPki }], dial: None }, ..options() };
+    let stock = Options { relays: crate::relay::Relays { home: vec![crate::relay::Relay { url: url.clone(), check: crate::relay::Check::WebPki }], dial: None, measure: false }, ..options() };
     let bare = only(vec![exchange("x25519")], vec![suite("aes-128-gcm")]);
     assert!(matches!(bind(bare, stock.clone()).await, Err(Error::Unverifiable { url: refused }) if refused == url));
     bind(backend(), stock).await.expect("a backend with Web PKI checks takes a relay declared under it");
@@ -1020,4 +1020,80 @@ async fn a_peer_named_in_the_configuration_is_dialed_by_key_alone() {
     let blind = endpoint_with("node-c", Options { found: Found { records: false, peers: Vec::new() }, ..options() }, Arc::new(three_rules())).await;
     assert_eq!(blind.members().take(&b.members().own().now().expect("signed at bind")), Ok(Taken::Kept));
     assert!(matches!(blind.dial(key("node-b"), &[]).await, Err(Error::NoLocator { .. })));
+}
+
+/// A policy that judges as `inner` does, and counts the records it is asked to judge (spec 007,
+/// FR-022).
+struct Counting {
+    /// The policy that judges.
+    inner: Access,
+    /// The records judged.
+    records: AtomicUsize,
+}
+
+impl Admission for Counting {
+    /// `inner`'s verdict, a record counted.
+    fn admit(&self, candidate: &crate::admission::Candidate, on: crate::admission::OnVerdict) -> Result<(Option<crate::admission::GroupName>, crate::admission::Hold), Refused> {
+        if matches!(candidate.path(), crate::admission::Path::Record) {
+            self.records.fetch_add(1, Ordering::SeqCst);
+        }
+        self.inner.admit(candidate, on)
+    }
+}
+
+/// Spec 007 FR-022, US7: a table the application builds with no endpoint takes a member's record,
+/// judged once; an endpoint bound with it holds the record with the policy asked nothing more, signs
+/// the node's record and dials the member by key alone; a second endpoint is refused the table while
+/// the first is open, and an endpoint of another network always; the first closed, another binds with
+/// the table at once, holds the record, and signs the node's record at its own place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_table_built_before_its_endpoint() {
+    let b = endpoint_with("node-b", options(), Arc::new(everyone())).await;
+    let record = b.members().own().now().expect("signed at bind");
+    let policy = Arc::new(Counting { inner: everyone(), records: AtomicUsize::new(0) });
+    let members = crate::members::Members::new(key("root"), credentials("node-a"), Arc::clone(&policy) as Arc<dyn Admission>, Box::new(Timeless::new(0)), crate::members::MemoryStore::new());
+    assert_eq!(members.take(&record), Ok(Taken::Kept));
+    assert_eq!(policy.records.load(Ordering::SeqCst), 1, "judged as it is taken");
+    assert_eq!(members.own().now(), None, "no record of the node's own with no endpoint");
+    let first = Endpoint::bind_members(options(), backend(), members.clone()).await.expect("bound with the table");
+    assert!(first.members().get(&key("node-b")).is_ok(), "the record held");
+    let signed = first.members().own().now().expect("the node's record signed");
+    let refused = Endpoint::bind_members(options(), backend(), members.clone()).await.expect_err("the table in use");
+    assert!(matches!(refused, Error::TableInUse { network } if network == key("root")), "{refused}");
+    let elsewhere = Options { network: Some(key("other-root")), ..options() };
+    let refused = Endpoint::bind_members(elsewhere, backend(), members.clone()).await.expect_err("another network");
+    assert!(matches!(refused, Error::OtherNetwork { table, asked } if table == key("root") && asked == key("other-root")), "{refused}");
+    let (dialed, accepted) = tokio::join!(first.dial(key("node-b"), &[]), b.accept());
+    assert_eq!((dialed.expect("dialed from the table").peer().public_key(), accepted.expect("accepted").peer().public_key()), (key("node-b"), key("node-a")));
+    first.close().await;
+    let second = Endpoint::bind_members(options(), backend(), members.clone()).await.expect("the table given back");
+    assert!(second.members().get(&key("node-b")).is_ok(), "the record still held");
+    assert_ne!(second.members().own().now(), Some(signed), "signed at the second endpoint's place");
+    assert_eq!(policy.records.load(Ordering::SeqCst), 1, "no record judged a second time");
+}
+
+/// Spec 013 FR-017, US5 scenario 2: relays declared anew are refused whole — over their bounds, under
+/// the Web PKI when the backend gives no check for it, or holding a relay another endpoint of the
+/// node's key holds —, naming the relay, with the relays in use unchanged and every relay the refused
+/// list took given back; and once the endpoint is closed.
+#[tokio::test(flavor = "multi_thread")]
+async fn relays_declared_anew_are_refused_whole() {
+    let relay = |port: u16| crate::relay::Relay { url: crate::relay::RelayUrl::parse(&format!("https://127.0.0.25:{port}")).unwrap(), check: crate::relay::Check::Key(key("relay")) };
+    let declared = |home: Vec<crate::relay::Relay>| Options { relays: crate::relay::Relays { home, dial: None, measure: false }, ..options() };
+    let node = endpoint_with("node-c", declared(vec![relay(1)]), Arc::new(everyone())).await;
+    let held = endpoint_with("node-c", declared(vec![relay(2)]), Arc::new(everyone())).await;
+    let before = node.relays();
+    let twice = crate::relay::Relays { home: vec![relay(3), relay(3)], dial: None, measure: false };
+    assert!(matches!(node.set_relays(twice).await, Err(Error::Relay(crate::relay::Error::Declare { list: "relays.home", .. }))));
+    let shared = crate::relay::Relays { home: vec![relay(4), relay(2)], dial: None, measure: false };
+    let refused = node.set_relays(shared).await.expect_err("a relay the other endpoint of the key holds");
+    assert!(matches!(&refused, Error::Relay(crate::relay::Error::Shared { url, key: holder }) if *url == relay(2).url && *holder == key("node-c")), "{refused}");
+    assert_eq!(node.relays(), before, "the relays in use unchanged");
+    drop(endpoint_with("node-c", declared(vec![relay(4)]), Arc::new(everyone())).await);
+    let bare = endpoint_on("node-a", options(), Arc::new(everyone()), only(vec![exchange("x25519")], vec![suite("aes-128-gcm")])).await;
+    let stock = crate::relay::Relay { url: crate::relay::RelayUrl::parse("https://stock.example").unwrap(), check: crate::relay::Check::WebPki };
+    let unverifiable = crate::relay::Relays { home: vec![stock.clone()], dial: None, measure: false };
+    assert!(matches!(bare.set_relays(unverifiable).await, Err(Error::Unverifiable { url }) if url == stock.url));
+    held.close().await;
+    assert!(matches!(held.set_relays(crate::relay::Relays::default()).await, Err(Error::Closed)));
 }

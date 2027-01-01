@@ -30,7 +30,8 @@ direct path opens. It never crosses the members' protocol, and no member forward
 replication; the record and what it carries; offering the replication the node's own record, and
 taking from it the records it brought; judging a record, for the table and for the replication; the
 table, its bound and the events that end a record; the store the table lives in — its interface, its
-default, and judging again at start what it holds —; looking up a member by its key; handing what the
+default, and judging again at start what it holds —; the table built before any endpoint and bound to
+one later; looking up a member by its key; handing what the
 table holds to the transport's dial; taking and offering
 revocation lists; the bounds of what the replication hands in; the table the application can watch;
 the errors.
@@ -193,8 +194,37 @@ record changes and when a connection of the members' protocol opens.
 2. **Given** a subscription, **When** a record is taken or dropped, or such a connection opens or ends,
    **Then** the change is delivered when it happens
 
+---
+
+### User Story 7 - A table kept before its endpoint (Priority: P2)
+
+A node carries a network's records before it is in that network — it joins when it is chosen, and
+leaves when it is not —, so that it can dial at once when it joins. It keeps that network's table with
+no endpoint: each record judged as a member's table judges it before it is kept or passed on. When the
+node joins, its endpoint takes that table as it is, with no record judged twice; when it leaves, the
+table stays, for the next time.
+
+**Why this priority**: judging every record again when the node joins costs seconds — a signature or
+three per record, up to the table's bound — at the moment it should start dialing.
+
+**Independent Test**: build a table with no endpoint; take a member's record in it, and see a forged
+one refused; bind an endpoint with the table; see it hold the record with no second judgement, and
+sign the node's own record; close it, and bind another endpoint with the same table.
+
+**Acceptance Scenarios**:
+
+1. **Given** a table with no endpoint, **When** the replication hands it a record, **Then** the record
+   is judged as an endpoint's table judges it, and kept or refused
+2. **Given** a table holding records, **When** an endpoint binds with it, **Then** the endpoint keeps
+   them with no second judgement, and the node's record is signed
+3. **Given** a table an open endpoint uses, **When** a second endpoint binds with it, **Then** the
+   second is refused
+4. **Given** the endpoint that used a table closed, **When** another binds with it, **Then** it takes the
+   table as the first left it
+
 ### Edge Cases
 
+- A table built for one network is refused to an endpoint that asks for another.
 - A record of a key already held, with an order not greater than the one held, is ignored, and the
   replication is told not to pass it on.
 - A member whose replication has brought nothing knows only itself and the peers it holds connections
@@ -266,6 +296,10 @@ record changes and when a connection of the members' protocol opens.
   - **Standard**: [NIST-800-53] SC-5, SI-10 (clause not verified)
   - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/members/store.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/members/tests.rs`
+- **FR-022** `[implemented]` — The system MUST let the application build a network's table with no endpoint — over its store, for the network of a root key, with the node's credentials, the admission policy and the ordering interface —, judging every record the store holds as FR-021 says, taking and judging records and lists as FR-015, FR-016 and FR-019 say, and signing no record of the node's own while no endpoint uses it; and let an endpoint be bound with that table, whose network must be the one the endpoint asks to be admitted to, its credentials and its policy the table's: the endpoint keeps every record the table holds without judging it again, and signs the node's record once it gives its place (FR-011); refuse the table to a second endpoint while one uses it, and leave it, when that endpoint closes, as the endpoint left it, to be bound again.
+  - **Standard**: —
+  - **Code**: `crates/cygnus-core/src/members/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/error.rs`
+  - **Test**: `crates/cygnus-core/src/members/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`
 
 ### Limits
 

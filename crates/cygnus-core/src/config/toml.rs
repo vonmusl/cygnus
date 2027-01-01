@@ -71,6 +71,9 @@
 //! key = "<64 hexadecimal digits of a peer's Ed25519 public key>"
 //! locators = ["192.0.2.7:7523", "[2001:db8::7]:7523"]
 //!
+//! [relays]
+//! measure = false              # true: the node only measures its home relays, its record names none
+//!
 //! [[relays.home]]              # where the node is found: at most 4, none by default
 //! url = "https://relay.example.net"
 //! key = "<64 hexadecimal digits of the relay's Ed25519 public key>"   # or: webpki = true
@@ -133,6 +136,10 @@ struct RelaysEntry {
     home: Vec<RelayEntry>,
     /// `[[relays.dial]]`; left out, the home relays.
     dial: Option<Vec<RelayEntry>>,
+    /// `measure`: the node only measures its home relays, and its record names none (spec 013,
+    /// FR-019); `false` when left out.
+    #[serde(default)]
+    measure: bool,
 }
 
 /// `[[relays.home]]` or `[[relays.dial]]`: a relay's URL, and its key or the Web PKI.
@@ -359,7 +366,7 @@ fn relay_of(path: &'static str, entry: &RelayEntry) -> Result<Relay, Error> {
 fn relays_of(entry: RelaysEntry) -> Result<Relays, Error> {
     let home = entry.home.iter().map(|relay| relay_of("relays.home", relay)).collect::<Result<Vec<_>, _>>()?;
     let dial = entry.dial.map(|dial| dial.iter().map(|relay| relay_of("relays.dial", relay)).collect::<Result<Vec<_>, _>>()).transpose()?;
-    Ok(Relays { home, dial })
+    Ok(Relays { home, dial, measure: entry.measure })
 }
 
 /// The options of `[endpoint]`, `[found]` and `[relays]`, each left out taking its default.
