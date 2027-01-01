@@ -29,7 +29,8 @@ in its order; the interface of the backend the application plugs in; the cryptog
 endpoint; credentials; admission right after
 the handshake, the network named inside it, and the interface of an admission policy; the protocol
 name and its version; streams, messages and datagrams; limits and deadlines; keep-alive; the
-randomness of the handshake; how a connection ends; what the application sees of a connection.
+randomness of the handshake; the round trip a dial starts from; what a report that a datagram could
+not be delivered changes; how a connection ends; what the application sees of a connection.
 
 **Out of scope**: validating a chain (`specs/002-chains`); the default admission policy, the
 revocations and the access rules (`specs/003-membership`); the options' form
@@ -64,7 +65,10 @@ which only a relay does.
 | `RFC-7748` | X25519 |
 | `RFC-8032` | Ed25519 |
 | `RFC-6887` | Asking the local router for a port mapping |
-| `RFC-8085` | Keep-alive pacing for NAT bindings |
+| `RFC-9002` | The round trip a dial starts from before it measures one, and the timer granularity under which none is taken |
+| `RFC-8085` | Keep-alive pacing for NAT bindings; what an application does with a report that a datagram could not be delivered |
+| `RFC-792` | ICMP's destination unreachable, for a datagram sent over IPv4 |
+| `RFC-4443` | ICMPv6's destination unreachable, for a datagram sent over IPv6 |
 | `RFC-4787` | How long a NAT keeps a UDP mapping, which a heartbeat must outlast |
 | `LIT-IROH` | The peer-to-peer transport and its protocol |
 | `NIST-800-53` | Denial-of-service protection, input validation, error handling |
@@ -279,10 +283,44 @@ open and its events say nothing of the second.
 3. **Given** two endpoints of one key, **When** either dials or accepts, **Then** it uses its own
    relays, locators and table, never the other's, and its events tell nothing of the other
 
+---
+
+### User Story 9 - Dialing again from the round trip it knows (Priority: P3)
+
+A node that dials a peer again over the same network starts from the round trip it measured on its
+last connection, not from the transport's default of a third of a second, so that a packet lost while
+the connection opens is sent again within milliseconds on a local network, not a second later. A peer
+that is gone is found by its silence; a report that a datagram could not be delivered, which anyone on
+the path can forge, ends nothing.
+
+**Why this priority**: a group whose members come and go on one local network opens connections
+often; a lost first packet should cost a few round trips, not a second.
+
+**Independent Test**: drop every packet a node sends for the first 50 ms of a dial: dialed from a
+round trip of 10 ms, the connection opens in well under half a second; dialed from none, only after
+the first second. Then take a peer away with no close, its kernel answering each datagram with "port
+unreachable": the connection ends by its silence, at the idle time, and no sooner.
+
+**Acceptance Scenarios**:
+
+1. **Given** a connection open, **When** the application reads its round trip, **Then** it gets the
+   smoothed round trip of the path the connection uses now
+2. **Given** a round trip handed to a dial, **When** the dial's first packets are lost, **Then** they
+   are sent again after a few times that round trip, not after a second
+3. **Given** a round trip under 1 ms or over 333 ms, **When** it is handed to a dial, **Then** the dial
+   starts from 1 ms or from 333 ms
+4. **Given** a peer gone with no close, its kernel answering with "port unreachable", **When** those
+   reports arrive, **Then** the connection stays open until its silence ends it, at the idle time
+
 ### Edge Cases
 
 - An endpoint closed and bound again under one key, beside another endpoint of that key, changes
   nothing in the other.
+- A round trip handed to a dial over another network than the one it was measured on — a local one's
+  for a dial that ends at a relay — makes the opening send again sooner than it needs to, on each new
+  path too, until it measures one; it fails nothing.
+- A report that a datagram could not be delivered ends no connection and moves none: a forged one
+  cannot cut a connection.
 - A chain message larger than its bound, or one that does not arrive within the opening deadline,
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
@@ -452,6 +490,14 @@ open and its events say nothing of the second.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/members/mod.rs`
   - **Test**: `crates/cygnus-core/src/transport/relayed.rs`
+- **FR-048** `[pending]` — The system MUST let the application dial a peer — on its protocol or the members' — starting from a round trip it measured before, over the same network, in place of the transport's default of 333 ms: the round trip the dial's loss recovery takes until it measures one, on each path the connection opens, taken as 1 ms when shorter and as 333 ms when longer; and tell the application the smoothed round trip of the path a connection uses now, to hand to a later dial.
+  - **Standard**: [RFC-9002] §6.2.2 · [RFC-9002] §6.1.2
+  - **Code**: —
+  - **Test**: —
+- **FR-049** `[pending]` — The system MUST end no connection and give up no path because a report that a datagram could not be delivered arrived — an ICMP or ICMPv6 destination unreachable, which anyone on the path can forge —, a peer that is gone being found by the connection's silence (FR-014); and tell the application, as a hint of the connection, of each such report that answers a datagram the connection sent, naming the peer and the path, changing nothing by itself — reports the transport as released does not read, so that none is told until cygnus's own client reads them (AD-13).
+  - **Standard**: [RFC-8085] §5.2 · [RFC-4443] §3.1 · [RFC-792] p. 4
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -513,6 +559,11 @@ open and its events say nothing of the second.
 - **SC-010**: Two endpoints of one key in one process: the one with a relay closed and bound again
   twice while the other holds four connections, which stay open, its events telling nothing of the
   other, in 100% of the tests.
+- **SC-011**: On the reference board, on loopback, with every packet of the dialing end dropped for the
+  first 50 ms of the dial, a dial from a round trip of 10 ms opens in under 500 ms, and one from no
+  round trip in no less than 900 ms, in 100% of the tests.
+- **SC-012**: A peer gone with no close, its kernel answering the connection's datagrams with "port
+  unreachable", ends as silent no sooner than 1 s before the idle time, in 100% of the tests.
 
 ## Accepted Deviations
 
@@ -623,6 +674,17 @@ open and its events say nothing of the second.
 - **Goal**: every secret of the hybrid from the application's generator
 - **How it reaches the goal**: not on AWS-LC; an application that needs it takes `cygnus-rustcrypto` (FR-045)
 - **Safeguard**: AWS-LC's generator is the one its FIPS 140-3 validation covers; an application that names `cygnus-aws-lc`'s profile is told, by the crate's documentation, which secrets come from where; the migration path is AWS-LC's deterministic key generation and encapsulation reaching its Rust bindings as a supported interface
+
+### AD-13 — The transport reads no report of a datagram not delivered
+
+- **Standard**: [RFC-8085] §5.2 · [RFC-4443] §3.1 · [RFC-792] p. 4
+- **What the standard asks**: an application can use the ICMP errors the UDP layer passes up; it SHOULD check that a report answers a datagram it actually sent, and its response SHOULD be robust to transient "unreachable" reports, which ought not to abort communication (RFC 8085 §5.2); a destination unreachable — ICMP type 3, ICMPv6 type 1 — reports a packet that could not be delivered, a closed port among the reasons (RFC 792, RFC 4443 §3.1)
+- **What the system does**: the transport as released asks the kernel for no such report and reads none, so the application is told of none (FR-049); a peer whose process is gone is found when the connection's silence reaches its idle time
+- **Concept**: the transport as everyone gets it from the public registry
+- **Reason**: the maintainer chose the transport as released, with no patch (the maintainer, 2026-12-30); the maintainer chose to specify the hint now and hold it by this deviation (the maintainer, 2027-01-01: Q61)
+- **Goal**: a hint of the connection for each destination unreachable the kernel reports for a datagram sent on one of its paths — checked against what was sent, naming the peer and the path, changing nothing by itself —, so that an application that already suspects a peer can act sooner than the idle time
+- **How it reaches the goal**: not yet: a connection's silence ends it at the idle time the application sets
+- **Safeguard**: since no report is read, a forged one can end nothing and move nothing (FR-049, SC-012); the migration path is cygnus's own client, which reads the socket's queue of errors
 
 ## Assumptions
 

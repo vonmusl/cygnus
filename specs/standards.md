@@ -59,9 +59,10 @@
 | `RFC-7301` | RFC 7301 — *Transport Layer Security (TLS) Application-Layer Protocol Negotiation Extension* | 2014 | The application protocol every use names, and the refusal of a peer that does not speak it | free (IETF) | `RFC-7301.txt` |
 | `RFC-9000` | RFC 9000 — *QUIC: A UDP-Based Multiplexed and Secure Transport* | 2021 | Streams and their limits, connection IDs, idle timeout, stateless reset, address validation | free (IETF) | `RFC-9000.txt` |
 | `RFC-9001` | RFC 9001 — *Using TLS to Secure QUIC* | 2021 | TLS inside QUIC: what the handshake keys protect, and what keys from public values protect — the Initial and Retry packets —, the cipher exception of the constitution | free (IETF) | `RFC-9001.txt` |
+| `RFC-9002` | RFC 9002 — *QUIC Loss Detection and Congestion Control* | 2021 | The round trip a dial's loss recovery starts from — the previous connection's over the same network, or 333 ms —, and the timer granularity below which none is taken | free (IETF) | `RFC-9002.txt` |
 | `RFC-9221` | RFC 9221 — *An Unreliable Datagram Extension to QUIC* | 2022 | The datagrams that carry tunnelled packets, with no retransmission | free (IETF) | `RFC-9221.txt` |
 | `RFC-9308` | RFC 9308 — *Applicability of the QUIC Transport Protocol* | 2022 | The share of networks that block UDP, which relays answer; how an application maps its data onto QUIC — in order on one stream, large and independent on a stream of its own, read as it comes (§4.4), datagrams not flow-controlled (§15) | free (IETF) | `RFC-9308.txt` |
-| `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings | free (IETF) | `RFC-8085.txt` |
+| `RFC-8085` | RFC 8085 (BCP 145) — *UDP Usage Guidelines* | 2017 | Keep-alive pacing for NAT bindings; what an application does with an ICMP error — checked against what it sent, never a reason to abort on its own | free (IETF) | `RFC-8085.txt` |
 | `RFC-6887` | RFC 6887 — *Port Control Protocol (PCP)* | 2013 | Asking the local router to map the endpoint's port, so that a node behind it can be dialed | free (IETF) | `RFC-6887.txt` |
 | `RFC-4787` | RFC 4787 (BCP 127) — *Network Address Translation (NAT) Behavioral Requirements for Unicast UDP* | 2007 | The kinds of NAT the simulated networks build — their mapping, their filtering, their binding timeouts —, against which hole punching and keep-alives are proven | free (IETF) | `RFC-4787.txt` |
 | `LIT-PATCHBAY` | n0 — *patchbay*, project documentation: routers, NATs, firewalls and links built of Linux network namespaces | 0.8.0, 2026 | The simulated networks the test suite runs cygnus in | free (online: n0-computer.github.io/patchbay) | — |
@@ -101,7 +102,7 @@
 | `RFC-4291` | RFC 4291 — *IP Version 6 Addressing Architecture* | 2006 | The text form and the structure of an IPv6 address and of a prefix, and the ranges already assigned a meaning that a configured prefix may not take | free (IETF) | `RFC-4291.txt` |
 | `RFC-4632` | RFC 4632 — *Classless Inter-domain Routing (CIDR): The Internet Address Assignment and Aggregation Plan* | 2006 | The text form of an IPv4 network, an address and a prefix length, in an access rule's `underlay` | free (IETF) | `RFC-4632.txt` |
 | `RFC-8200` | RFC 8200 — *Internet Protocol, Version 6 (IPv6) Specification* | 2017 | The packet the tunnel carries: its header, source and destination, and the minimum link MTU | free (IETF) | `RFC-8200.txt` |
-| `RFC-4443` | RFC 4443 — *Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification* | 2006 | What the tunnel answers a packet too big for the path, or sent where no rule lets it go | free (IETF) | `RFC-4443.txt` |
+| `RFC-4443` | RFC 4443 — *Internet Control Message Protocol (ICMPv6) for the Internet Protocol Version 6 (IPv6) Specification* | 2006 | What the tunnel answers a packet too big for the path, or sent where no rule lets it go; the destination unreachable a datagram sent over IPv6 may bring back, which the transport ends nothing for | free (IETF) | `RFC-4443.txt` |
 
 ---
 
@@ -112,6 +113,7 @@
 | ID | Document | Edition | Governs here | Access | File |
 |---|---|---|---|---|---|
 | `RFC-791` | RFC 791 — *Internet Protocol* | 1981 | The IPv4 packet the tunnel carries between granted addresses, and its fragmentation | free (IETF) | `RFC-791.txt` |
+| `RFC-792` | RFC 792 — *Internet Control Message Protocol* | 1981 | The destination unreachable a datagram sent over IPv4 may bring back, which the transport ends nothing for | free (IETF) | `RFC-792.txt` |
 | `RFC-1191` | RFC 1191 — *Path MTU Discovery* | 1990 | The ICMP answer, with the next hop's MTU, to an IPv4 packet too big that may not be fragmented | free (IETF) | `RFC-1191.txt` |
 | `RFC-1812` | RFC 1812 — *Requirements for IP Version 4 Routers* | 1995 | The ICMP code a router answers with when it filters a packet: communication administratively prohibited | free (IETF) | `RFC-1812.txt` |
 | `RFC-6092` | RFC 6092 — *Recommended Simple Security Capabilities in Customer Premises Equipment (CPE) for Providing Residential IPv6 Internet Service* (Informational) | 2011 | A stateful filter's flows: how long each protocol's may stay idle at the least, how a flow is refreshed, the ICMP errors that belong to it | free (IETF) | `RFC-6092.txt` |

@@ -49,6 +49,8 @@ meant to shrink.
 - The network named by its root key inside the admission message (FR-004): what crosses the boundary encrypted
 - Router port mapping (FR-027): the protocols spoken to the local router
 - Keep-alive interval 5 s (FR-015): a reliability parameter, the transport's own
+- The initial round trip, 333 ms, and its bounds, 1 ms and 333 ms (FR-048, SC-011): RFC 9002's default and timer granularity, the values the requirement is about
+- ICMP and ICMPv6 destination unreachable (FR-049, AD-13): the reports the requirement says end nothing
 
 ## Notes
 
