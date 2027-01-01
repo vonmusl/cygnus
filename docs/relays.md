@@ -30,6 +30,8 @@ url = "https://relay.example:443"
 key = "<the relay's key>"
 ```
 
+🔄 **Declared anew while it runs.** `Endpoint::set_relays` replaces the declared relays — home, dial and `measure` together — with no new endpoint (spec 013, FR-017). The list is checked as a configuration's is, against the backend's Web PKI check, and against the relays other endpoints of the key hold; one refusal refuses it whole, naming the relay and why, and the relays in use stay as they were. Taken, each relay no longer declared is left as an announced one is (below): out of iroh's map, named in the record no more, refused at its next handshake; the new ones go into the map, iroh measures them at once and takes its home among them, and the node signs its record anew. No connection to a peer closes. iroh's map has two writers then — this and the announced relays' task —, so each brings the map to the candidates as they are when it holds the map's lock.
+
 🔗 A URL is read strictly: `https`, a host — a DNS name, an IPv4 address or a bracketed IPv6 address —, a port or none, at most 256 bytes, no user, path, query or fragment. Its canonical form leaves the port out when it is 443. A relay names exactly one check: its key, or `webpki = true`. A URL twice, or two checks, is refused, naming the list.
 
 ## 🔑 Checked by its key
@@ -47,6 +49,16 @@ sh scripts/chain.sh cert relay relay.example   # relay.key.pem → relay.crt.pem
 🧭 The home candidates are the declared ones, then the announced ones in the order of their keys, at most 4. They fill iroh's relay map, and iroh keeps the node at the nearest of them; when it is lost, iroh moves to another at its next report of the network, every 20 to 26 seconds (spec 013, FR-002, US4). Each move is told as `Event::Home`, and the node signs its record anew, naming the relay it is now at (`cy-relays`): by its key, or by its URL for one under the Web PKI ([lookup.md](lookup.md)). `Endpoint::home` says where the node is now.
 
 > 🔭 One home relay at a time is iroh's way. cygnus's own implementation, when iroh leaves, will let an application hold several at once if it chooses to (constitution, Principle XV).
+
+## 📏 How far each relay is
+
+📶 `Endpoint::reports()` is a subscription to iroh's report of the network, as cygnus shows it (spec 013, FR-018): for each home candidate, in the node's order, a `relay::Reached` with the round trip over UDP on IPv4 and on IPv6 — iroh's QUIC address discovery — and over HTTPS, each `None` when that probe got no answer. `reached()`, `udp()` and `latency()` — the least of the three — read it; a candidate no probe reached is reported unreached, and one reached over HTTPS alone sits behind a network that refuses UDP. The first `next()` gives the latest report, or waits for the first, which iroh makes as the endpoint binds and finishes within 5 seconds; then each new one, every 20 to 26 seconds and at once when the relays change. The subscription ends when the endpoint closes. No relay is probed but the home candidates.
+
+📐 **A node that only measures.** `measure = true` under `[relays]` (or `Relays::measure`) binds a node that names no relay in its record, so that no member looks for it at one, and reports its candidates as above (spec 013, FR-019). It is how a node measures itself for a few seconds before the application decides whether it should stand for its group. Declared anew with `measure = false`, it is found at its relays with no new endpoint.
+
+> ⚠️ **What iroh as released does.** iroh takes as its home the relay its report prefers, on every report, and no setting keeps it from that: a node that only measures is still connected at the nearest candidate, and that relay sees its key come and go, as it sees any member at home there. `Endpoint::home` says so. The maintainer accepted it while cygnus runs on stock iroh (spec 013, AD-02); cygnus's own implementation probes without taking a home. The probes themselves are anonymous — a relay answers them for anyone —, so a relay that answers only its network's members is `cygnus-relay`'s to build.
+
+> 🧪 The report reads iroh's `unstable-net-report` feature, outside iroh's semantic versioning: cygnus-core holds iroh to `>=1.7.0, <1.8.0`, and shows iroh's types to no one.
 
 ## 📣 Announced relays
 
