@@ -121,7 +121,10 @@ member of its network from its key, in the records the members sign and share. I
   collection held in memory. A packet
   between two nodes always travels on a connection between them, direct or through a relay the
   configuration names; no node carries traffic between two others but such a relay, and the relay
-  carries only their end-to-end cipher (Principle III).
+  carries only their end-to-end cipher (Principle III). A member of two networks — an **introducer** —
+  may introduce a member of one to a member of the other: it tells the one whom to expect and at which
+  relay, and the other which network to ask for; what the two then say goes between them, never
+  through it.
 - **Mechanisms in the library, policies plugged in.** `cygnus-core` is a meta-protocol, not a closed
   program: it holds the mechanisms — proving a key, checking a chain's links, carrying bytes, finding
   a node — and takes each policy as an interface the application implements, or as a default cygnus
@@ -463,7 +466,10 @@ it can lead to a connection, never stand in for the proof the handshake gives.
 - **Nothing unwritten connects.** cygnus opens no socket, dials no address and accepts no connection
   the configuration does not name — peers, relays, discovery on the local network and the router's
   port mapping alike: each stays off until the configuration turns it on. cygnus sends no telemetry and
-  asks no one for updates.
+  asks no one for updates. A node that takes introductions goes to a relay only when one of its
+  introducers introduces a peer to it, only to a relay its configuration names for that, and only
+  while the introduction holds; while it is there, it admits through a relay, and from outside its
+  network, only the keys introduced to it.
 - **No central server, and no public table.** A node is found by the records its network's members
   share, with no server at all. It tells where it is to its own network and to no one else: it
   publishes nothing in a public table, and looks no one up in one.
@@ -504,7 +510,7 @@ be direct are the owner's own (T3); and a node that contacts nothing unwritten l
 - **A wire that stays: the stable profile `cygnus-stable-v1`.** The bytes cygnus itself writes — the
   protocol's name and version in the ALPN, the admission message and its verdict, the codes a
   connection is closed with, a stream's framing, the links and chains, the members' records, the
-  revocation lists — and the fixed bit set on every packet, its grease never announced, make the
+  revocation lists, the introduction protocol's messages — and the fixed bit set on every packet, its grease never announced, make the
   stable profile `cygnus-stable-v1`. Every later release accepts it, cygnus's own client included; a
   change comes as a new version beside it — a new version in the ALPN, a new kind of message, a new
   type of signed object, a new profile —, never in its place. cygnus publishes the profile's bytes as
@@ -601,8 +607,8 @@ protocols and ports; with no rule, nothing connects, and nothing passes.
 - **Keys are named whole.** A rule names a key by all its bits, never by a prefix that grinding keys
   could match; a rule that allows any root or anyone says so in words, and the tooling warns of it.
 - **Directions say who opens.** A rule says who may open a tunnel to a node, to whom the node may open
-  one, who may hold the connections that carry the network's records, and which announced relays the
-  node accepts; once a tunnel is open, its packets flow both ways.
+  one, who may hold the connections that carry the network's records, who may ask it for an
+  introduction or make one to it, and which announced relays the node accepts; once a tunnel is open, its packets flow both ways.
 - **`cygnus-core`'s rules stop at layer 3.** They speak of identities — keys — and of the underlay's
   IP networks, never of protocols or ports: whom a node lets open a tunnel is the transport's
   question, and what passes inside one is the application's.
@@ -872,4 +878,4 @@ violation passes only when justified in *Complexity Tracking* and accepted by th
 day-to-day working rules — commands, code conventions, the PR process — are in
 [`AGENTS.md`](../../AGENTS.md), which is subordinate to this document.
 
-**Version**: 13.5.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2027-01-01
+**Version**: 13.6.0 | **Ratified**: 2026-11-30 | **Last Amended**: 2027-01-01

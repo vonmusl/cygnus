@@ -193,6 +193,18 @@ and a peer of no group refused.
   - **Standard**: [RFC-9052] §4.2 · [RFC-8949] §4.2.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/access/revocation.rs`, `crates/cygnus-core/vectors/stable-v1/revocations.hex`
   - **Test**: `crates/cygnus-core/src/access/tests.rs`
+- **FR-018** `[pending]` — The system MUST judge a connection of the introduction protocol (`specs/013-relays`, FR-020) by the rules of the direction `introduce`, on either side, as it judges one of the members' protocol by `control`; with no such rule, refuse every one.
+  - **Standard**: [NIST-800-53] AC-3 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-019** `[pending]` — The system MUST judge, on the dialing end, a peer of another network the dial names (`specs/004-transport`, FR-052) as a candidate of that network: admitted only when the network is a root the policy declares and a rule of its direction allows the peer; refuse a peer that presents a network other than the one the dial named; and, on the accepting end, judge a candidate only as asking for the node's own network, as before.
+  - **Standard**: [NIST-800-53] AC-3 (clause not verified)
+  - **Code**: —
+  - **Test**: —
+- **FR-020** `[pending]` — The system MUST tell the policy, of a candidate a member admits while an introduction of that key holds (`specs/013-relays`, FR-023), the key of the introducer that introduced it.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
 
 ### Directions
 
@@ -202,6 +214,7 @@ and a peer of no group refused.
 | `in` | The peer may open a tunnel to the node | The application's connection, on the accepting side |
 | `out` | The node may open a tunnel to the peer | The application's connection, on the dialing side |
 | `relay` | The node accepts to go through a relay the network announces | No connection: the relay client's choice (`specs/013-relays`) |
+| `introduce` | The peer may ask the node for an introduction, or introduce peers to it: an introducer's askers and the members it introduces them to, a member's introducers, an asker's introducers | A connection of the introduction protocol (`specs/013-relays`), on either side |
 
 Once a tunnel is open, its packets flow both ways; what passes inside it is the application's to
 filter — in `cygnus-vpn`, a firewall that lets a peer open nothing of its own inside a tunnel the node
@@ -218,7 +231,7 @@ opened unless one of its rules allows it (`specs/014-vpn`).
 | `any-root` | Its chain validates to any root a network of the node declares, the network's own included, and its leaf holds the direction's role |
 | `anyone` | Any proven key, with a chain or without one |
 
-The direction's role is `member` for `control`, `in` and `out`, and `relay` for `relay`. A root's or an
+The direction's role is `member` for `control`, `in`, `out` and `introduce`, and `relay` for `relay`. A root's or an
 authority's own key holds no link, so no role: only `key:` and `anyone` match it.
 
 ### Qualifiers
