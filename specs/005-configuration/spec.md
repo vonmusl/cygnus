@@ -100,7 +100,7 @@ in code.
   - **Standard**: [NIST-800-53] SI-11 (clause not verified)
   - **Code**: `crates/cygnus-core/src/config/mod.rs`, `crates/cygnus-core/src/config/toml.rs`
   - **Test**: `crates/cygnus-core/src/config/tests.rs`
-- **FR-007** `[pending]` — The system MUST declare, in the endpoint's options, whether it speaks the introduction protocol (`specs/013-relays`, FR-020) and, for a member that takes introductions, the relays it may go to for them — at most 4 —, how long an introduction waits for its answer and its dial — 30 seconds by default, from 1 second to 5 minutes —, and how many it holds at once — 16 by default, from 1 to 64 —; refuse, before anything binds, relays for introductions on an endpoint that declares home relays of its own or only measures; and read them from TOML as the rest (FR-004), all off by default.
+- **FR-007** `[pending]` — The system MUST declare, in the endpoint's options, whether it speaks the introduction protocol (`specs/013-relays`, FR-020) and its name — `cygnus-introduce` by default, 1 to 255 bytes, apart from the application protocol's and the members' —, for a member that takes introductions, the relays it may go to for them — at most 4 —, how long an introduction waits for its answer and its dial — 30 seconds by default, from 1 second to 5 minutes —, and how many it holds at once — 16 by default, from 1 to 64 —; refuse, before anything binds, relays for introductions on an endpoint that declares home relays of its own or only measures; and read them from TOML as the rest (FR-004), all off by default.
   - **Standard**: [NIST-800-53] SI-10 (clause not verified)
   - **Code**: —
   - **Test**: —

@@ -226,6 +226,8 @@ refused through the relay, and the member at no relay once the connection ends.
    **Then** the member refuses it and the asker is told why
 6. **Given** an asker no rule `introduce` allows, **When** it dials the introducer on the introduction
    protocol, **Then** it is refused, and no member hears of it
+7. **Given** an introduced connection open, **When** the member's policy revokes its introducer,
+   **Then** the connection closes with the code *not introduced*, and the member leaves the relay
 
 ### Edge Cases
 
@@ -236,7 +238,13 @@ refused through the relay, and the member at no relay once the connection ends.
 - The introduced key dials again while its introduction holds: each connection is admitted, and the
   introduction holds until the last one ends.
 - A revocation of the asker at the member closes its connection at once, as any revocation does; the
-  introduction ends with it.
+  introduction ends with it. A revocation of the introducer ends every introduction it made.
+- The transport keeps the relay as its backup path for as long as an introduction holds, even once the
+  connection has gone direct: a direct path lost falls back to it, and only introduced keys come in
+  through it.
+- What comes through a relay, or from outside the network, is refused on a member that takes
+  introductions even when it holds none, so a relay left but still open for a while (AD-01) lets no one
+  in.
 - The introducer answers and the member is at the relay, but no dial comes: the member leaves the relay
   when the wait runs out.
 - A member of its own network still reaches a member that is at a relay for an introduction directly,
@@ -328,7 +336,7 @@ refused through the relay, and the member at no relay once the connection ends.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/toml.rs`
   - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
-- **FR-020** `[pending]` — The system MUST speak, on an endpoint whose configuration turns introductions on (`specs/005-configuration`, FR-007), the introduction protocol — its ALPN `cygnus-introduce/1` beside the application's, each request a stream of its own that the asking end opens, one message each way, framed as a stream's messages are (`specs/004-transport`, FR-050), in the bytes of the table *The introduction protocol* —; refuse a message that is none of them or passes its bound; and answer a request the endpoint does not serve with a refusal that says so.
+- **FR-020** `[pending]` — The system MUST speak, on an endpoint whose configuration turns introductions on (`specs/005-configuration`, FR-007), the introduction protocol — under the ALPN its configured name followed by `/1`, `cygnus-introduce/1` by default, beside the application's, each request a stream of its own that the asking end opens, one message each way, framed as a stream's messages are (`specs/004-transport`, FR-050), in the bytes of the table *The introduction protocol* —; refuse a message that is none of them or passes its bound; and answer a request the endpoint does not serve with a refusal that says so.
   - **Standard**: [RFC-7301] §3.1
   - **Code**: —
   - **Test**: —
@@ -336,11 +344,11 @@ refused through the relay, and the member at no relay once the connection ends.
   - **Standard**: —
   - **Code**: —
   - **Test**: —
-- **FR-022** `[pending]` — The system MUST let a member take an introduction only from a peer admitted on the introduction protocol, only at a relay its configuration lists for introductions, and only while it holds fewer than its ceiling: go home at that relay — the only one it is at, its record naming it (`specs/007-lookup`, FR-011) —, answer its introducer once it is home there, and hold the introduction until every connection of the introduced key it admitted under it has ended, or until no such connection came within the wait; then, holding none, leave the relay as a relay no longer declared is left (AD-01); and refuse an introduction at another relay than the one its held introductions are at.
+- **FR-022** `[pending]` — The system MUST let a member take an introduction only from a peer admitted on the introduction protocol, only at a relay its configuration lists for introductions, and only while it holds fewer than its ceiling: go home at that relay — the only one it is at, its record naming it (`specs/007-lookup`, FR-011) —, answer its introducer once it is home there, and hold the introduction until every connection of the introduced key it admitted under it has ended, until no such connection came within the wait, or until its policy revokes the introducer — which ends every introduction that introducer made and closes every connection they let in, with the code *not introduced*; then, holding none, leave the relay as a relay no longer declared is left (AD-01); and refuse an introduction at another relay than the one its held introductions are at, one at a relay another endpoint of its key holds (FR-012), and one at a relay it does not reach within the wait.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: —
   - **Test**: —
-- **FR-023** `[pending]` — The system MUST, while a member is at a relay for introductions, admit a connection that comes through a relay, or from a peer whose chain does not end at its network's root, only when the peer's key is one introduced to it and that introduction holds; refuse any other before its policy reads it, closing the connection with the code *not introduced* (`specs/004-transport`, FR-050); and tell its policy which introducer introduced each peer it admits so (`specs/003-membership`, FR-020).
+- **FR-023** `[pending]` — The system MUST, on a member that takes introductions, admit a connection that comes through a relay, or from a peer whose chain does not end at its network's root, only when the peer's key is one introduced to it and that introduction holds; refuse any other before its policy reads it, closing the connection with the code *not introduced* (`specs/004-transport`, FR-050); and tell its policy which introducer introduced each peer it admits so (`specs/003-membership`, FR-020).
   - **Standard**: [NIST-800-53] AC-3 (clause not verified)
   - **Code**: —
   - **Test**: —
@@ -370,10 +378,10 @@ refused through the relay, and the member at no relay once the connection ends.
 
 ### The introduction protocol
 
-ALPN `cygnus-introduce/1`. Each request is a bidirectional stream the asking end opens: its tag byte
-`0`, then one message, framed as a stream's messages are — its length in four bytes, big-endian, then
-its bytes (`specs/004-transport`, FR-050) —; the answer is one message back, and each end then finishes
-its half.
+ALPN `cygnus-introduce/1` by default: the protocol's configured name, then `/1`. Each request is a
+bidirectional stream the asking end opens: its tag byte `0`, then one message, framed as a stream's
+messages are — its length in four bytes, big-endian, then its bytes (`specs/004-transport`, FR-050) —;
+the answer is one message back, and each end then finishes its half.
 
 | Message | From | Bytes |
 |---|---|---|
@@ -383,7 +391,7 @@ its half.
 | Introduced | introducer → asker | `04` ‖ the member's network's root key, 32 bytes |
 | Expect | introducer → member | `05` ‖ the asker's key, 32 bytes ‖ the relay's URL, as in Introduce |
 | There | member → introducer | `06` |
-| Refused | any end that answers | `07` ‖ why, one byte: `1` not served here, `2` no such member, `3` the member did not answer, `4` a relay not listed, `5` at the ceiling, `6` at another relay, `7` garbled |
+| Refused | any end that answers | `07` ‖ why, one byte: `1` not served here, `2` no such member, `3` the member did not answer, `4` a relay not listed, `5` at the ceiling, `6` at another relay, `7` garbled or unexpected, `8` the relay is held by another endpoint of the member's key, `9` the relay not reached within the wait |
 
 The code a member closes a connection with when it did not introduce its key (FR-023), *not
 introduced*, is cygnus's own code 8: 2^32 + 8 (`specs/004-transport`, FR-050).
