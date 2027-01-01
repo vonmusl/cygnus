@@ -342,3 +342,48 @@ fn mutated_chains_never_panic_and_never_pass() {
         }
     }
 }
+
+/// The roles `roles` names, in the order a link writes them.
+fn named_roles(roles: Roles) -> Vec<Role> {
+    roles.iter().collect()
+}
+
+/// Spec 002 FR-018, SC-006: every link and chain of the stable profile `cygnus-stable-v1` read as it
+/// was published — the issuer, the subject, the identifier, the roles, the groups, the depth, the grants
+/// and the application claim the profile gives it —, every chain validated against the root with its
+/// path's roles, groups and claims, and every one's bytes given back unchanged.
+#[test]
+fn the_stable_profile_links_and_chains_read_as_published() {
+    use crate::vectors::{file, key};
+    let ops = ["ops".to_string()];
+    let id = |first: u8| LinkId::from_bytes(core::array::from_fn(|at| first + at as u8));
+    let claim: &[u8] = b"an application's claim";
+    for (name, bytes) in file("links") {
+        if let Some(which) = name.strip_prefix("link-") {
+            let link = Link::from_bytes(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(link.to_bytes(), bytes.as_slice(), "{name} given back");
+            let (issuer, id, roles, groups, depth, granted, app): (_, _, _, &[String], _, _, _) = match which {
+                "issuer" => ("root", id(0x00), vec![Role::Issuer], &ops, Some(1), (vec![Role::Member, Role::Relay], &ops[..]), None),
+                "member" => ("issuer", id(0x10), vec![Role::Member, Role::Relay], &ops, None, (Vec::new(), &[][..]), Some(claim)),
+                "lists" => ("root", id(0x20), vec![Role::Lists], &[], None, (Vec::new(), &[][..]), None),
+                _ => panic!("a link of the profile no test knows: {name}"),
+            };
+            assert_eq!((link.issuer(), link.subject(), link.id()), (key(issuer), key(which), id), "{name}: who signed whom, and its identifier");
+            assert_eq!((named_roles(link.roles()), link.groups(), link.depth(), link.app_claim()), (roles, groups, depth, app), "{name}: what it states");
+            assert_eq!((named_roles(link.grants().roles()), link.grants().groups()), granted, "{name}: what it grants");
+        } else if let Some(which) = name.strip_prefix("chain-") {
+            let chain = Chain::from_bytes(&bytes).unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert_eq!(chain.to_bytes(), bytes, "{name} given back");
+            let path = chain.validate(&key(which), &key("root"), MAX_CHAIN as u8).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let (roles, groups, claims): (_, &[String], Vec<Option<&[u8]>>) = match which {
+                "issuer" => (vec![Role::Issuer], &ops, vec![None]),
+                "member" => (vec![Role::Member, Role::Relay], &ops, vec![Some(claim), None]),
+                "lists" => (vec![Role::Lists], &[], vec![None]),
+                _ => panic!("a chain of the profile no test knows: {name}"),
+            };
+            assert_eq!((named_roles(path.roles()), path.groups(), path.app_claims().collect::<Vec<_>>()), (roles, groups, claims), "{name}: its path");
+        } else {
+            panic!("a vector of links.hex no test knows: {name}");
+        }
+    }
+}
