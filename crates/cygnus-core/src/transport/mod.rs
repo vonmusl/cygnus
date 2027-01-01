@@ -11,7 +11,9 @@
 //! messages and of bytes read as they come, and unreliable datagrams, several at once and never copied
 //! ([`Packet`], [`Packets`]) — each kind of data on what QUIC gives for it (RFC 9308) —, until silence,
 //! a close or a revocation ends it — and the application learns which ([`Ended`]). A peer is dialed by its key, at
-//! the IP addresses and ports given — always both —; with none, the dial fails at once. The endpoint
+//! the IP addresses and ports given — always both —; with none, the dial fails at once. A dial may
+//! start from the round trip the application measured before over the same network ([`Dial`],
+//! FR-048); a report that a datagram could not be delivered ends nothing (FR-049). The endpoint
 //! contacts nothing its configuration does not name, publishes its addresses in no public table, and
 //! announces nothing on the local network.
 //!
@@ -233,6 +235,41 @@ impl Events {
     /// The subscription as a stream of events.
     pub fn into_stream(self) -> impl futures_util::Stream<Item = Event> + Send {
         futures_util::stream::unfold(self, |mut events| async move { events.next().await.map(|event| (event, events)) })
+    }
+}
+
+/// How a dial starts (FR-048): by default as the transport starts any, its loss recovery from a round
+/// trip of 333 ms until it measures one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Dial {
+    /// The round trip the application measured on a previous connection to the peer over the same
+    /// network — [`Connection::rtt`] —, for the dial's loss recovery to start from, on each path the
+    /// connection opens, until it measures one: taken as [`Dial::SHORTEST`] when shorter and as
+    /// [`Dial::LONGEST`] when longer. A round trip measured over another network — a local network's for
+    /// a dial that ends at a relay — makes the opening send again sooner than it needs to; it fails
+    /// nothing. `None`: the transport's own, 333 ms.
+    pub rtt: Option<Duration>,
+}
+
+impl Dial {
+    /// The shortest round trip a dial starts from: the timer granularity RFC 9002 recommends (§6.1.2),
+    /// under which no timer of loss recovery goes.
+    pub const SHORTEST: Duration = Duration::from_millis(1);
+
+    /// The longest round trip a dial starts from: the one RFC 9002 gives a dial that knows none
+    /// (§6.2.2), so that a longer one cannot slow the opening down.
+    pub const LONGEST: Duration = Duration::from_millis(333);
+
+    /// A dial that starts from `rtt` (see [`Dial::rtt`]).
+    pub fn with_rtt(rtt: Duration) -> Dial {
+        Dial { rtt: Some(rtt) }
+    }
+
+    /// The round trip the dial starts from, within [`Dial::SHORTEST`] and [`Dial::LONGEST`]; `None` when
+    /// it starts from the transport's own.
+    pub fn initial_rtt(&self) -> Option<Duration> {
+        self.rtt.map(|rtt| rtt.clamp(Self::SHORTEST, Self::LONGEST))
     }
 }
 
@@ -662,7 +699,9 @@ impl Connection {
         selected(&self.live.link.quic)
     }
 
-    /// The smoothed round-trip time of the path in use now.
+    /// The smoothed round trip of the path in use now — the one it starts from, until it measures one
+    /// —, to hand to a later dial to the peer over the same network ([`Dial`], FR-048); the path is
+    /// [`Connection::route`]'s.
     pub fn rtt(&self) -> Option<Duration> {
         self.live.link.quic.paths().iter().find(|path| path.is_selected()).map(|path| path.rtt())
     }

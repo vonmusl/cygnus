@@ -37,7 +37,7 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
-use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, NetReportConfig, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
+use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, NetReportConfig, QuicTransportConfig, QuicTransportConfigBuilder, ServerConfig, ValidationTokenConfig, VarInt};
 use iroh::tls::CaTlsConfig;
 use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey, Watcher};
 use tokio::sync::{broadcast, mpsc, watch, Mutex as AsyncMutex};
@@ -46,7 +46,7 @@ use tokio::time::timeout;
 
 use super::admit::{self, Admission};
 use super::relays::{self, Announcing, Relaying};
-use super::{At, Connection, Error, Event, Events, Places, Reports, Side, EVENTS};
+use super::{At, Connection, Dial, Error, Event, Events, Places, Reports, Side, EVENTS};
 use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
@@ -82,6 +82,8 @@ struct Shared<S: Store> {
     web_pki: bool,
     /// The transport's reports, as the application is shown them.
     reports: watch::Receiver<Option<crate::relay::Report>>,
+    /// The QUIC transport of the options, for a dial that starts from a round trip of its own (FR-048).
+    tuned: QuicTransportConfigBuilder,
 }
 
 /// Where a dial goes: the locators, the relays to go through, and the relays the peer's record names.
@@ -224,8 +226,9 @@ async fn accept_all<S: Store>(iroh: iroh::Endpoint, shared: Arc<Shared<S>>, queu
 /// The QUIC transport every connection of `options` takes: the caps on streams — both ways, the
 /// application's and one for admission, and one way (FR-010) —, the idle time, the windows, and what is
 /// held of datagrams, received and to be sent (FR-012); keep-alive is the transport's own heartbeat
-/// (FR-015).
-fn transport(options: &Options) -> Result<QuicTransportConfig, Error> {
+/// (FR-015). A dial that starts from a round trip builds it again with that round trip (FR-048): the
+/// transport takes a dial's configuration whole, in place of the endpoint's.
+fn transport(options: &Options) -> Result<QuicTransportConfigBuilder, Error> {
     let idle = IdleTimeout::try_from(options.idle).map_err(|_| Error::Bind { address: options.listen, reason: format!("an idle time of {:?} is too long", options.idle) })?;
     Ok(QuicTransportConfig::builder()
         .max_concurrent_bidi_streams(VarInt::from_u32(u32::from(options.streams) + 1))
@@ -234,8 +237,7 @@ fn transport(options: &Options) -> Result<QuicTransportConfig, Error> {
         .stream_receive_window(VarInt::from_u32(options.window.stream))
         .receive_window(VarInt::from_u32(options.window.connection))
         .datagram_receive_buffer_size(Some(options.datagrams))
-        .datagram_send_buffer_size(options.datagrams_out)
-        .build())
+        .datagram_send_buffer_size(options.datagrams_out))
 }
 
 /// The addresses the endpoint binds for `listen`: an unspecified IPv6 address means every IPv6 and IPv4
@@ -319,7 +321,7 @@ fn builder<B: Backend>(options: &Options, credentials: &Credentials, backend: &'
         .alpns(alpns(options))
         .relay_mode(RelayMode::Custom(relays::map_of(&relaying.home())))
         .net_report_config(net_report())
-        .transport_config(transport(options)?)
+        .transport_config(transport(options)?.build())
         .max_tls_tickets(0)
         .clear_ip_transports();
     for bind in binds(address) {
@@ -348,8 +350,9 @@ pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: b
 /// sends anything, and publishes nothing, since no peer was reached (FR-025); and when the peer's
 /// record names relays none of which this node may dial through, a dial that fails so — at once, or
 /// when no locator answered within the opening time — names the relays on both sides (spec 013, edge
-/// case 1). A refusal is published.
-async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, reach: &Reach, admission: &Admission, message: usize) -> Result<Connection, Error> {
+/// case 1). A refusal is published. The dial's loss recovery starts from the round trip `dial` hands,
+/// within its bounds, or from the transport's own (FR-048).
+async fn dialed<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, reach: &Reach, admission: &Admission, dial: Dial) -> Result<Connection, Error> {
     let locators = &reach.locators;
     if locators.is_empty() && reach.relays.is_empty() {
         if !reach.named.is_empty() {
@@ -363,7 +366,11 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
     let address = locators.iter().fold(EndpointAddr::new(id), |address, locator| address.with_ip_addr(*locator));
     let address = reach.relays.iter().filter_map(relays::theirs).fold(address, EndpointAddr::with_relay_url);
     let alpns: Vec<Vec<u8>> = admission.versions.iter().map(|version| admit::alpn(&admission.alpn, *version)).collect();
-    let options = ConnectOptions::new().with_additional_alpns(alpns[1..].to_vec());
+    let options = match dial.initial_rtt() {
+        Some(rtt) => ConnectOptions::new().with_transport_config(shared.tuned.clone().initial_rtt(rtt).build()),
+        None => ConnectOptions::new(),
+    };
+    let options = options.with_additional_alpns(alpns[1..].to_vec());
     let opening = async {
         let connecting = iroh.connect_with_opts(address, &alpns[0], options).await.map_err(|error| match error {
             ConnectWithOptsError::EndpointClosed { .. } => Error::Closed,
@@ -377,7 +384,7 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
         Err(_) => Err(Error::Timeout { at, limit: shared.options.opening }),
     };
     match result {
-        Ok((opened, at)) => Ok(Connection::new(opened, at, message, shared.options.opening, place, Arc::clone(&shared.relaying))),
+        Ok((opened, at)) => Ok(Connection::new(opened, at, shared.options.message, shared.options.opening, place, Arc::clone(&shared.relaying))),
         Err(error) => {
             shared.refused(&error, at);
             match error {
@@ -517,13 +524,13 @@ impl<S: Store> Endpoint<S> {
         let address = options.listen;
         let (credentials, policy) = (members.credentials().clone(), members.policy());
         let network = members.network();
-        let transport = transport(&options)?;
+        let tuned = transport(&options)?;
         let (events, _) = broadcast::channel(EVENTS);
         let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone(), events.clone())?);
         let iroh = builder(&options, &credentials, backend, &relaying)?.bind().await.map_err(|error| Error::Bind { address, reason: error.to_string() })?;
         let mut tokens = ValidationTokenConfig::default();
         tokens.sent(0);
-        let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(transport).set_validation_token_config(tokens).build());
+        let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(tuned.clone().build()).set_validation_token_config(tokens).build());
         let own: Arc<[u8]> = admit::message(&network, credentials.chain()).into();
         let served = options.members.then(|| Admission {
             policy: Arc::clone(&policy),
@@ -538,7 +545,7 @@ impl<S: Store> Endpoint<S> {
         let serves = options.serves.clone();
         let (published, reports) = watch::channel(None);
         let web_pki = !backend.web_pki().is_empty();
-        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying), web_pki, reports });
+        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying), web_pki, reports, tuned });
         let (application, waiting) = mpsc::channel(WAITING);
         let (linked, linking) = mpsc::channel(WAITING);
         let accepting = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), Queues { application, members: linked }));
@@ -619,9 +626,15 @@ impl<S: Store> Endpoint<S> {
     /// handshake ends with no connection when the node there proves another key; admission follows;
     /// all within the opening time.
     pub async fn dial(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
+        self.dial_with(key, locators, Dial::default()).await
+    }
+
+    /// Dials the node whose key is `key` as [`Endpoint::dial`] does, starting as `dial` says: from the
+    /// round trip the application measured before over the same network, within its bounds (FR-048).
+    pub async fn dial_with(&self, key: PublicKey, locators: &[SocketAddr], dial: Dial) -> Result<Connection, Error> {
         let shared = &self.shared;
         let found = if locators.is_empty() { shared.found(&key) } else { Reach { locators: locators.to_vec(), ..Reach::default() } };
-        let connection = dial_with(&self.iroh, shared, key, &found, &shared.admission, shared.options.message).await?;
+        let connection = dialed(&self.iroh, shared, key, &found, &shared.admission, dial).await?;
         shared.opened(&connection);
         Ok(connection)
     }
@@ -630,10 +643,16 @@ impl<S: Store> Endpoint<S> {
     /// [`Endpoint::dial`] finds them, for the replication the application plugs in; fails at once when
     /// the endpoint does not serve the protocol.
     pub async fn dial_members(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
+        self.dial_members_with(key, locators, Dial::default()).await
+    }
+
+    /// Dials the node whose key is `key` on the members' protocol as [`Endpoint::dial_members`] does,
+    /// starting as `dial` says (FR-048).
+    pub async fn dial_members_with(&self, key: PublicKey, locators: &[SocketAddr], dial: Dial) -> Result<Connection, Error> {
         let shared = &self.shared;
         let served = shared.served.as_ref().ok_or(Error::Unserved)?;
         let found = if locators.is_empty() { shared.found(&key) } else { Reach { locators: locators.to_vec(), ..Reach::default() } };
-        let connection = dial_with(&self.iroh, shared, key, &found, served, shared.options.message).await?;
+        let connection = dialed(&self.iroh, shared, key, &found, served, dial).await?;
         shared.linked(&connection);
         Ok(connection)
     }
