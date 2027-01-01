@@ -255,8 +255,34 @@ see no connection open; offer it suites the backend does not list, and see none 
    application's generator, which its backend draws from too, **When** two of its endpoints dial, admit
    and exchange messages, **Then** every byte that library drew came from that generator
 
+---
+
+### User Story 8 - Two endpoints of one key, side by side (Priority: P2)
+
+A node in two networks at once runs one endpoint in each, under one key, in one process — each with
+its own options, rules, relays and table. One of them starts and stops while the other runs on,
+untouched.
+
+**Why this priority**: a node that stands for its group in a wider network joins it and leaves it as
+the group chooses, and its connections within the group must not notice.
+
+**Independent Test**: bind two endpoints of one key — one with no relay, one with a relay —; hold four
+connections on the first; close the second and bind it again, twice; see the first's connections stay
+open and its events say nothing of the second.
+
+**Acceptance Scenarios**:
+
+1. **Given** two endpoints of one key in one process, **When** one closes, **Then** every connection of
+   the other stays open
+2. **Given** one of them closed, **When** an endpoint of the same key binds again, **Then** it binds at
+   once
+3. **Given** two endpoints of one key, **When** either dials or accepts, **Then** it uses its own
+   relays, locators and table, never the other's, and its events tell nothing of the other
+
 ### Edge Cases
 
+- An endpoint closed and bound again under one key, beside another endpoint of that key, changes
+  nothing in the other.
 - A chain message larger than its bound, or one that does not arrive within the opening deadline,
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
@@ -422,6 +448,10 @@ see no connection open; offer it suites the backend does not list, and see none 
   - **Standard**: [LIT-GETRANDOM] (clause not verified)
   - **Code**: `crates/cygnus-rustcrypto/README.md`, `crates/cygnus-core/src/random/mod.rs`, `tests/native.sh`
   - **Test**: `crates/cygnus-rustcrypto/tests/generator.rs`
+- **FR-047** `[pending]` — The system MUST keep two endpoints of one key in one process apart: each with its own options, admission policy, backend, relays, members' table and events, nothing one holds — its paths, the addresses it found, its relays, its records — reaching the other's dials or events; closing one leaving every connection of the other open; and another endpoint of the same key bound as soon as one has closed.
+  - **Standard**: —
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -480,6 +510,9 @@ see no connection open; offer it suites the backend does not list, and see none 
 - **SC-009**: A program whose transport's random-number library has no source but the application's
   generator, set through its hook, completes a handshake, an admission and an exchange of messages on a
   stream, on every run of the tests.
+- **SC-010**: Two endpoints of one key in one process: the one with a relay closed and bound again
+  twice while the other holds four connections, which stay open, its events telling nothing of the
+  other, in 100% of the tests.
 
 ## Accepted Deviations
 
