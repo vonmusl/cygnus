@@ -15,6 +15,7 @@
 | [`tls`](https://github.com/vonmusl/cygnus/blob/master/docs/tls.md), [`transport`](https://github.com/vonmusl/cygnus/blob/master/docs/transport.md) | iroh's QUIC with mutual TLS 1.3 over raw public keys, on your backend, in its order |
 | `record`, [`members`](https://github.com/vonmusl/cygnus/blob/master/docs/lookup.md), [`order`](https://github.com/vonmusl/cygnus/blob/master/docs/order.md) | Every member's signed record in a table, held in memory or in a store you plug in, judged before it is kept: a dial by key alone reads it |
 | [`relay`](https://github.com/vonmusl/cygnus/blob/master/docs/relays.md) | A peer's side of relays: the ones you declare, each checked by its key or under the Web PKI, and the ones your network announces. iroh's relay protocol is unchanged, so a stock iroh relay serves too |
+| [`introduce`](https://github.com/vonmusl/cygnus/blob/master/docs/introductions.md) | Introductions: a member no relay serves, reached from another network on demand — an introducer that belongs to both tells it whom to expect and at which relay, and carries nothing of the connection |
 | [`config`](https://github.com/vonmusl/cygnus/blob/master/docs/config.md), [`random`](https://github.com/vonmusl/cygnus/blob/master/docs/random.md) | The configuration, as structures or as TOML, and the interface of the generator every random byte comes from — your backend's |
 
 ## 🔐 Your cryptography

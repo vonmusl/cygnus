@@ -19,7 +19,7 @@ judges, by rules over the chains its clients present, who may stay connected at 
 carries; and it carries only the two ends' cipher, untouched.
 
 The domain spans two crates (constitution, Principle I). What a peer does — FR-001 to FR-003, FR-011 to
-FR-013, FR-017 to FR-019 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
+FR-013, FR-017 to FR-025 — is `cygnus-core`'s, with what a peer and a relay share: keys, chains and their roles, the
 rules and the revocations, the TLS toward a relay. The relay server — FR-006 to FR-010 and FR-016 — is
 `cygnus-relay`'s alone: the relay daemon a network's owner runs, an application of its own over
 `cygnus-core`, egregora and merkv, speaking of keys alone, never of addresses, and configured by its
@@ -33,16 +33,28 @@ relay underneath, with an application layer above it: `cygnus-core`'s access con
 spreading, merkv's stores — the members' table among them. What it adds, it adds above the relay
 protocol, never in it.
 
+**Introductions.** A member of a network no relay serves — a local network's — is reached from outside
+through an **introducer**: a member of two networks, the outer one and the member's. An asker admitted
+at the introducer asks it for the keys of the members of its other network, then for an introduction
+to one of them at a relay: the introducer tells that member whom to expect and at which relay; the
+member goes to that relay, if its own configuration lists it; the introducer tells the asker the
+member's network, and the asker dials it there. The connection is theirs, end to end: it starts through
+the relay, the transport opens a direct path when it can (FR-003), and the introducer carries nothing
+of it. The member stays at the relay only while the introduction holds, and admits through a relay,
+and from outside its network, only the keys introduced to it. It is always the asker that starts, on
+demand.
+
 **In scope**: a peer's use of relays, in `cygnus-core` — the relays it may use, its home and dial
 relays, the first packets of a connection, the declared relays replaced while the endpoint runs, the report of how the
-node reaches each home candidate, an endpoint that only measures them; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
+node reaches each home candidate, an endpoint that only measures them, the introductions —; the relay server, in `cygnus-relay` — the chains its clients present, its rules, its limits
 per key, judging again when they change, its own configuration; stock relays, which check no chain;
 what a relay learns.
 
 **Out of scope**: the TLS spoken to a relay (`specs/004-transport`, FR-034); the record that carries a
 member's home relay and the relay it serves (`specs/007-lookup`); the selectors and the revocations
 relay rules use (`specs/003-membership`); the files an application names its relays in (`specs/014-vpn`, for
-the VPN); carrying traffic through more than one relay, which cygnus does not do.
+the VPN); carrying traffic through more than one relay, which cygnus does not do; a member carrying
+others' traffic — an introducer introduces, and carries nothing (constitution, Principle I).
 
 ## Normative References
 
@@ -181,8 +193,62 @@ other is unreached; see its record name no relay.
 3. **Given** a node bound to only measure, **When** it reports, **Then** its record names no relay
    (AD-02)
 
+---
+
+### User Story 7 - A member outside reaches one inside, through an introduction (Priority: P1)
+
+An operator outside must reach one machine of a local network that no relay serves. A member of both
+networks, the introducer, knows its network's members. The operator's node asks it which members it
+can introduce, picks one and is introduced: that member goes to the relay the operator named — one its
+own configuration lists — for this connection only; the operator dials it there, the two open their
+connection end to end and, when they can, directly; when it ends, the member leaves the relay.
+
+**Why this priority**: it is the only way in from outside with no member carrying another's traffic,
+and the member is exposed only while, and only to whom, its introducer introduced.
+
+**Independent Test**: a relay; an asker on network A; an introducer on A and B; a member of B that lists
+the relay. The asker lists the introducer's members, asks for an introduction, dials; see the
+connection open, the member at the relay and its record naming it meanwhile, a key not introduced
+refused through the relay, and the member at no relay once the connection ends.
+
+**Acceptance Scenarios**:
+
+1. **Given** an asker a rule `introduce` allows at an introducer, **When** it asks for the members,
+   **Then** it gets the keys of the members of the introducer's other network, and nothing else
+2. **Given** a member whose configuration lists the relay the asker names, **When** the asker asks for
+   an introduction to it, **Then** the member goes to that relay, the introducer answers with the
+   member's network, and the asker's dial there opens a connection end to end
+3. **Given** a member at a relay for an introduction, **When** a key not introduced to it dials it
+   through the relay, **Then** it is refused, the connection closed with the code *not introduced*
+4. **Given** an introduction, **When** its connection ends, or no dial comes within the wait, **Then**
+   the member leaves the relay and its record names none
+5. **Given** a relay the member's configuration does not list, **When** an introduction names it,
+   **Then** the member refuses it and the asker is told why
+6. **Given** an asker no rule `introduce` allows, **When** it dials the introducer on the introduction
+   protocol, **Then** it is refused, and no member hears of it
+7. **Given** an introduced connection open, **When** the member's policy revokes its introducer,
+   **Then** the connection closes with the code *not introduced*, and the member leaves the relay
+
 ### Edge Cases
 
+- An introducer lists and introduces only the members of its other network, never those of the
+  network the asker reached it on.
+- Two introductions to one member that name two relays: the second is refused while the first holds;
+  a member is at one relay at a time.
+- The introduced key dials again while its introduction holds: each connection is admitted, and the
+  introduction holds until the last one ends.
+- A revocation of the asker at the member closes its connection at once, as any revocation does; the
+  introduction ends with it. A revocation of the introducer ends every introduction it made.
+- The transport keeps the relay as its backup path for as long as an introduction holds, even once the
+  connection has gone direct: a direct path lost falls back to it, and only introduced keys come in
+  through it.
+- What comes through a relay, or from outside the network, is refused on a member that takes
+  introductions even when it holds none, so a relay left but still open for a while (AD-01) lets no one
+  in.
+- The introducer answers and the member is at the relay, but no dial comes: the member leaves the relay
+  when the wait runs out.
+- A member of its own network still reaches a member that is at a relay for an introduction directly,
+  as before; only what comes through a relay, or from outside its network, must be introduced.
 - A list of relays refused when it is given leaves the relays in use untouched.
 - A relay no longer declared is dialed through no more, and refused at its next handshake; a connection
   that goes through it moves to another path or ends, as AD-01 says.
@@ -270,6 +336,30 @@ other is unreached; see its record name no relay.
   - **Standard**: [LIT-IROH] (clause not verified)
   - **Code**: `crates/cygnus-core/src/relay/mod.rs`, `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/config/toml.rs`
   - **Test**: `crates/cygnus-core/src/transport/relayed.rs`, `crates/cygnus-core/src/relay/tests.rs`, `crates/cygnus-core/src/config/tests.rs`
+- **FR-020** `[implemented]` — The system MUST speak, on an endpoint whose configuration turns introductions on (`specs/005-configuration`, FR-007), the introduction protocol — under the ALPN its configured name followed by `/1`, `cygnus-introduce/1` by default, beside the application's, each request a stream of its own that the asking end opens, one message each way, framed as a stream's messages are (`specs/004-transport`, FR-050), in the bytes of the table *The introduction protocol* —; refuse a message that is none of them or passes its bound; and answer a request the endpoint does not serve with a refusal that says so.
+  - **Standard**: [RFC-7301] §3.1
+  - **Code**: `crates/cygnus-core/src/introduce/mod.rs`, `crates/cygnus-core/src/transport/introductions.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/admit.rs`
+  - **Test**: `crates/cygnus-core/src/introduce/tests.rs`, `crates/cygnus-core/src/transport/introduced.rs`
+- **FR-021** `[implemented]` — The system MUST let the application make a node an introducer between two of its endpoints — the outer and the inner — and then answer, on the outer, an asker admitted there on the introduction protocol (`specs/003-membership`, FR-018): asked for the members, with the keys of the inner endpoint's members' table, its own left out, and nothing more; asked for an introduction to one of them at a relay, by dialing that member on the inner endpoint over the introduction protocol, telling it the asker's key and the relay, and, once the member answers that it is there, telling the asker the inner network's root; refusing, with the refusal's reason, a key its inner table does not hold, a member that refuses — passing on its reason — or does not answer within the wait, and an introduction past its ceiling; and carrying nothing of what the asker and the member then say to each other.
+  - **Standard**: —
+  - **Code**: `crates/cygnus-core/src/transport/introductions.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/members/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/introduced.rs`
+- **FR-022** `[implemented]` — The system MUST let a member take an introduction only from a peer admitted on the introduction protocol, only at a relay its configuration lists for introductions, and only while it holds fewer than its ceiling: go home at that relay — the only one it is at, its record naming it (`specs/007-lookup`, FR-011) —, answer its introducer once it is home there, and hold the introduction until every connection of the introduced key it admitted under it has ended, until no such connection came within the wait, or until its policy revokes the introducer — which ends every introduction that introducer made and closes every connection they let in, with the code *not introduced*; then, holding none, leave the relay as a relay no longer declared is left (AD-01); and refuse an introduction at another relay than the one its held introductions are at, one at a relay another endpoint of its key holds (FR-012), and one at a relay it does not reach within the wait.
+  - **Standard**: [LIT-IROH] (clause not verified)
+  - **Code**: `crates/cygnus-core/src/transport/introductions.rs`, `crates/cygnus-core/src/transport/relays.rs`, `crates/cygnus-core/src/relay/known.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/introduced.rs`, `crates/cygnus-core/src/relay/tests.rs`
+- **FR-023** `[implemented]` — The system MUST, on a member that takes introductions, admit a connection that comes through a relay, or from a peer whose chain does not end at its network's root, only when the peer's key is one introduced to it and that introduction holds; refuse any other before its policy reads it, closing the connection with the code *not introduced* (`specs/004-transport`, FR-050); and tell its policy which introducer introduced each peer it admits so (`specs/003-membership`, FR-020).
+  - **Standard**: [NIST-800-53] AC-3 (clause not verified)
+  - **Code**: `crates/cygnus-core/src/transport/introductions.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/admission/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/introduced.rs`, `crates/cygnus-core/src/transport/tests.rs`
+- **FR-024** `[implemented]` — The system MUST let the application, on an endpoint that speaks the introduction protocol, ask an introducer for its members, and for an introduction to one of them at a relay the node declares, and then dial that member at that relay as a member of the network the introducer named (`specs/004-transport`, FR-052): the connection starts through the relay, and the transport opens a direct path when it can (FR-003); an introduction at a relay the node does not declare is refused before anything is asked.
+  - **Standard**: [LIT-IROH] (clause not verified)
+  - **Code**: `crates/cygnus-core/src/transport/introductions.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/mod.rs`
+  - **Test**: `crates/cygnus-core/src/transport/introduced.rs`
+- **FR-025** `[implemented]` — The system MUST take, in every later release, the introduction protocol's bytes — its ALPN, the messages of the table *The introduction protocol*, the close code *not introduced* — as part of the stable profile `cygnus-stable-v1` (constitution, Principle IX), with vectors in `cygnus-core`'s package that every release reads and writes back unchanged.
+  - **Standard**: —
+  - **Code**: `crates/cygnus-core/src/introduce/mod.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/vectors.rs`, `crates/cygnus-core/vectors/stable-v1/introduce.hex`
+  - **Test**: `crates/cygnus-core/src/introduce/tests.rs`, `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/vectors.rs`
 
 ### Limits
 
@@ -280,6 +370,31 @@ other is unreached; see its record name no relay.
 | A relay's URL | 256 bytes |
 | Clients a relay server holds at once | 4 096 |
 | Pairs a relay server carries at once | 16 384 |
+| Introductions an introducer makes at once | 16 |
+| Introductions a member holds at once, all at one relay | 16 by default, 1 to 64 |
+| Relays a member lists for introductions | 4 |
+| The wait for an introduction's answer, and for its dial | 30 seconds by default, 1 second to 5 minutes |
+| Keys in a list of members | 4 096 |
+
+### The introduction protocol
+
+ALPN `cygnus-introduce/1` by default: the protocol's configured name, then `/1`. Each request is a
+bidirectional stream the asking end opens: its tag byte `0`, then one message, framed as a stream's
+messages are — its length in four bytes, big-endian, then its bytes (`specs/004-transport`, FR-050) —;
+the answer is one message back, and each end then finishes its half.
+
+| Message | From | Bytes |
+|---|---|---|
+| Members? | asker → introducer | `01` |
+| Members | introducer → asker | `02` ‖ the count, two bytes, big-endian ‖ each key, 32 bytes, in ascending order |
+| Introduce | asker → introducer | `03` ‖ the member's key, 32 bytes ‖ the relay's URL: its length, two bytes, big-endian, at most 256, then its UTF-8 |
+| Introduced | introducer → asker | `04` ‖ the member's network's root key, 32 bytes |
+| Expect | introducer → member | `05` ‖ the asker's key, 32 bytes ‖ the relay's URL, as in Introduce |
+| There | member → introducer | `06` |
+| Refused | any end that answers | `07` ‖ why, one byte: `1` not served here, `2` no such member, `3` the member did not answer, `4` a relay not listed, `5` at the ceiling, `6` at another relay, `7` garbled or unexpected, `8` the relay is held by another endpoint of the member's key, `9` the relay not reached within the wait |
+
+The code a member closes a connection with when it did not introduce its key (FR-023), *not
+introduced*, is cygnus's own code 8: 2^32 + 8 (`specs/004-transport`, FR-050).
 
 ### The relay server's configuration
 
@@ -307,6 +422,10 @@ sets are those of `specs/003-membership`.
 - **Relay report**: how a node reaches each of its home candidates — the round trip over UDP on IPv4,
   over UDP on IPv6 and over HTTPS, or none.
 - **Pair**: two clients a relay server carries packets between, judged as one.
+- **Introducer**: a member of two networks that lists the members of one to an asker of the other, and
+  introduces it to one of them; it carries nothing of their connection.
+- **Introduction**: an introducer's word to a member that a key will dial it at a relay; the member is
+  at that relay, and admits that key through it, while the introduction holds.
 
 ## Success Criteria *(mandatory)*
 
@@ -328,6 +447,11 @@ sets are those of `specs/003-membership`.
 - **SC-007**: A node at home at one relay, given a list that names only another, is at home at the
   other and its record names it within 10 seconds, every connection to a peer still open, in 100% of
   the tests.
+- **SC-008**: An asker of one network reaches a member of an introducer's other network through an
+  introduction — listed, introduced, dialed at a relay — in under 5 seconds on loopback; a key not
+  introduced is refused through the relay; and the member's home is no relay, and its record names
+  none, within 10 seconds after the connection ends, or after the wait with no dial; in 100% of the
+  tests.
 
 ## Accepted Deviations
 
@@ -360,6 +484,8 @@ sets are those of `specs/003-membership`.
 - Where a relay stands decides the latency of what it carries: the owner runs at least one near the
   network's members.
 - A node behind NAT with no relay reaches only the peers it can reach directly.
+- A member that takes introductions reaches, from its own network, the relays its configuration lists
+  for them: going to one is how a peer outside reaches it.
 
 ## Related Documentation
 

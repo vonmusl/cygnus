@@ -56,7 +56,7 @@ pub const REVOKED: u16 = 2;
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// A direction other than the four.
-    #[error("reading a rule's direction failed: {text:?} is not control, in, out or relay")]
+    #[error("reading a rule's direction failed: {text:?} is not control, in, out, relay or introduce")]
     Direction {
         /// The text.
         text: String,
@@ -243,12 +243,15 @@ struct State {
 
 impl State {
     /// The group the candidate of `key` and `chain`, asking for `network` in `direction` on `path`, is
-    /// admitted into, or why not: revocations, network, rules, in that order (FR-014).
+    /// admitted into, or why not: revocations, network, rules, in that order (FR-014). A peer the node
+    /// dials may be of another network, one of the roots the policy declares, as a dial that names it
+    /// asks (FR-019); every other candidate asks for the policy's own.
     fn judge(&self, key: &PublicKey, chain: &Chain, network: &PublicKey, direction: Direction, path: &Path) -> Result<Option<GroupName>, Refused> {
         if let Some(what) = revoked_in(&self.revoked, key, chain) {
             return Err(Refused::Revoked { what });
         }
-        if *network != self.network {
+        let declared = direction == Direction::Out && self.roots.contains(network);
+        if *network != self.network && !declared {
             return Err(Refused::Network { asked: *network, ours: self.network });
         }
         let mut facts = Facts::new(key, chain);

@@ -180,6 +180,28 @@ fn relays_declared_anew_keep_the_announced() {
     assert!(known.measuring());
 }
 
+/// FR-022: while the node is at the relay of its introductions, that relay is its one home candidate,
+/// checked as its list says and named in its record by that check; it stays known through relays
+/// declared anew; once it leaves, it is known no more.
+#[test]
+fn the_relay_of_the_introductions_is_the_only_home() {
+    let mut known = Known::new(Relays::default());
+    assert!(known.announce(key(3), url("https://member.example")));
+    assert_eq!(known.home(), [url("https://member.example")]);
+    let at = relay("https://meet.example", Check::Key(key(7)));
+    assert_eq!(known.introduce(Some(at.clone())), None);
+    assert_eq!(known.home(), [url("https://meet.example")], "the relay of the introductions alone");
+    assert!(known.all().contains(&url("https://meet.example")));
+    assert_eq!(known.pinned(&Host::Name("meet.example".to_string())), Pinned { keys: vec![key(7)], web_pki: false });
+    assert_eq!(known.reference(&url("https://meet.example")), Some(RelayRef::Key(key(7))));
+    let mut known = known.redeclared(Relays { home: Vec::new(), dial: Some(vec![relay("https://dial.example", Check::WebPki)]), measure: false });
+    assert_eq!(known.home(), [url("https://meet.example")], "kept through relays declared anew");
+    assert_eq!(known.introduce(None), Some(at));
+    assert_eq!(known.home(), [url("https://member.example")]);
+    assert_eq!(known.reference(&url("https://meet.example")), None, "left, it is known no more");
+    assert_eq!(known.pinned(&Host::Name("meet.example".to_string())), Pinned::default());
+}
+
 /// FR-018: a candidate is reached when any probe got an answer, over UDP when one of the two families
 /// did, and its latency is the least of its round trips; a report lists the reached among its candidates.
 #[test]

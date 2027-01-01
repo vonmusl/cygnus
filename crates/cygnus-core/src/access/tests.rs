@@ -19,7 +19,7 @@ use crate::order::Order;
 const NAMES: [&str; 5] = ["node-a", "direct", "relay", "member-relay", "stranger"];
 
 /// The directions a connection is judged in.
-const DIRECTIONS: [Direction; 4] = [Direction::Control, Direction::In, Direction::Out, Direction::Relay];
+const DIRECTIONS: [Direction; 5] = [Direction::Control, Direction::In, Direction::Out, Direction::Relay, Direction::Introduce];
 
 /// The path on which candidates come, unless a test moves it.
 fn direct(address: &str) -> Path {
@@ -33,6 +33,7 @@ fn candidate(name: &str, direction: Direction, path: Path) -> Candidate {
         Direction::In => (Purpose::Application { version: 1 }, Side::Accepting),
         Direction::Out => (Purpose::Application { version: 1 }, Side::Dialing),
         Direction::Relay => panic!("a relay is judged by judge_relay, never admitted"),
+        Direction::Introduce => (Purpose::Introduce, Side::Accepting),
     };
     Candidate::new(key(name), chain(name), key("root"), purpose, side, path)
 }
@@ -236,6 +237,42 @@ fn revocations_come_before_the_rules() {
     let refused = access.admit(&elsewhere("node-b"), Box::new(|_| {})).map(|_| ()).unwrap_err();
     assert_eq!(refused.code(), NO_RULE);
     assert!(refused.reason().contains("network"), "{}", refused.reason());
+}
+
+/// FR-019, spec 004 FR-052: a peer the node dials may be of a network the dial names, when the policy
+/// declares its root and a rule of `out` allows it; the same peer is refused in any other direction, and
+/// a network the policy does not declare is refused on every side.
+#[test]
+fn a_dial_may_name_a_declared_network() {
+    let access = policy(vec![rule(Direction::Out, &[format!("key:{}", key("stranger"))]), rule(Direction::In, &[format!("key:{}", key("stranger"))])]);
+    let asked = |network: &str, direction: Direction| {
+        let (purpose, side) = if direction == Direction::Out { (Purpose::Application { version: 1 }, Side::Dialing) } else { (Purpose::Application { version: 1 }, Side::Accepting) };
+        let candidate = Candidate::new(key("stranger"), chain("stranger"), key(network), purpose, side, direct("192.0.2.1:1"));
+        access.admit(&candidate, Box::new(|_| {})).map(|(group, _)| group)
+    };
+    assert_eq!(asked("other-root", Direction::Out).map_err(|refused| refused.code()), Ok(None), "a declared root, dialled");
+    let refused = asked("other-root", Direction::In).unwrap_err();
+    assert!(refused.code() == NO_RULE && refused.reason().contains("network"), "the same network, accepted: {}", refused.reason());
+    let refused = asked("admin-root", Direction::Out).unwrap_err();
+    assert!(refused.code() == NO_RULE && refused.reason().contains("network"), "a root not declared: {}", refused.reason());
+    let unruled = policy(Vec::new());
+    let candidate = Candidate::new(key("stranger"), chain("stranger"), key("other-root"), Purpose::Application { version: 1 }, Side::Dialing, direct("192.0.2.1:1"));
+    assert_eq!(unruled.admit(&candidate, Box::new(|_| {})).map(|_| ()).unwrap_err().code(), NO_RULE, "no rule of out");
+}
+
+/// FR-018: the introduction protocol's connections are judged by `introduce`, on either side, and
+/// refused with no rule; a candidate carries its introducer for the policy to read (FR-020).
+#[test]
+fn introductions_are_judged_by_their_own_direction() {
+    let access = policy(vec![rule(Direction::Introduce, &[format!("key:{}", key("node-a"))])]);
+    for side in [Side::Accepting, Side::Dialing] {
+        let judged = |name: &str| access.admit(&Candidate::new(key(name), chain(name), key("root"), Purpose::Introduce, side, direct("192.0.2.1:1")), Box::new(|_| {})).map(|_| ()).map_err(|refused| refused.code());
+        assert_eq!(judged("node-a"), Ok(()), "{side:?}");
+        assert_eq!(judged("node-b"), Err(NO_RULE), "{side:?}");
+    }
+    let candidate = Candidate::new(key("node-b"), chain("node-b"), key("root"), Purpose::Application { version: 1 }, Side::Accepting, direct("192.0.2.1:1"));
+    assert_eq!(candidate.introduced(), None);
+    assert_eq!(candidate.introduced_by(Some(key("node-a"))).introduced(), Some(key("node-a")));
 }
 
 /// The bytes of the test set's revocation list `name` (its `.revocations`, in hexadecimal).

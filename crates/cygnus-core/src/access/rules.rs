@@ -5,8 +5,8 @@
 //! qualifiers when it has any — the path the connection takes ([`Via`]) and the networks its peer's
 //! outer address may lie in ([`Prefix`]). Rules only allow: a candidate is allowed when any rule of its
 //! direction does, whatever order the rules are in. A chain selector matches only a leaf whose link
-//! grants the role its direction calls for — `member` for `control`, `in` and `out`, `relay` for
-//! `relay` —, whatever other roles it holds; `key:` and `anyone` name keys outright. Rules speak of
+//! grants the role its direction calls for — `member` for `control`, `in`, `out` and `introduce`,
+//! `relay` for `relay` —, whatever other roles it holds; `key:` and `anyone` name keys outright. Rules speak of
 //! identities and IP addresses only, never of a port or a protocol.
 //!
 //! Pure: the judgement reads the rules, the candidate's chain and its path, and nothing else — no lock,
@@ -40,16 +40,20 @@ pub enum Direction {
     Out,
     /// No connection: which announced relays the node accepts to go through.
     Relay,
+    /// A connection of the introduction protocol, on either side (spec 013, FR-020): who may ask the
+    /// node for an introduction, or make one to it.
+    Introduce,
 }
 
 impl Direction {
-    /// The direction's name in a rule: `control`, `in`, `out` or `relay`.
+    /// The direction's name in a rule: `control`, `in`, `out`, `relay` or `introduce`.
     pub fn name(self) -> &'static str {
         match self {
             Direction::Control => "control",
             Direction::In => "in",
             Direction::Out => "out",
             Direction::Relay => "relay",
+            Direction::Introduce => "introduce",
         }
     }
 
@@ -58,6 +62,7 @@ impl Direction {
         match (purpose, side) {
             (Purpose::Members, _) => Direction::Control,
             (Purpose::Relay, _) => Direction::Relay,
+            (Purpose::Introduce, _) => Direction::Introduce,
             (Purpose::Application { .. }, Side::Accepting) => Direction::In,
             (Purpose::Application { .. }, Side::Dialing) => Direction::Out,
         }
@@ -67,7 +72,7 @@ impl Direction {
     fn role(self) -> Role {
         match self {
             Direction::Relay => Role::Relay,
-            Direction::Control | Direction::In | Direction::Out => Role::Member,
+            Direction::Control | Direction::In | Direction::Out | Direction::Introduce => Role::Member,
         }
     }
 }
@@ -84,7 +89,7 @@ impl FromStr for Direction {
 
     /// The direction named `text`.
     fn from_str(text: &str) -> Result<Direction, Error> {
-        [Direction::Control, Direction::In, Direction::Out, Direction::Relay]
+        [Direction::Control, Direction::In, Direction::Out, Direction::Relay, Direction::Introduce]
             .into_iter()
             .find(|direction| direction.name() == text)
             .ok_or_else(|| Error::Direction { text: text.to_string() })

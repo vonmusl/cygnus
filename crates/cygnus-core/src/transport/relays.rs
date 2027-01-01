@@ -27,7 +27,7 @@ use crate::identity::PublicKey;
 use crate::members::{Change, Dropped, InUse, Member, Store};
 use crate::relay::known::{Known, Pinned};
 use crate::relay::registry::Registration;
-use crate::relay::{Host, Reached, RelayInfo, RelayRef, RelayUrl, Relays, Report};
+use crate::relay::{Host, Reached, Relay, RelayInfo, RelayRef, RelayUrl, Relays, Report};
 use crate::tls::relay::Pins;
 
 /// The relay URL of iroh's `url`, which iroh writes with a final `/`.
@@ -111,6 +111,29 @@ impl Relaying {
             registration.release(url);
         }
         *known = next;
+        Some(Ok(()))
+    }
+
+    /// The node at `relay` for its introductions, or at none when `None` (FR-022): the relay held in the
+    /// registry when the node did not know it yet — refused, with nothing changed, when another endpoint
+    /// of this key holds it (FR-012) —, and the one it was at given back when the node no longer knows
+    /// it. `None` once the endpoint is closed.
+    pub(super) fn introduce(&self, relay: Option<Relay>) -> Option<Result<(), crate::relay::Error>> {
+        let mut known = self.known.write().unwrap_or_else(PoisonError::into_inner);
+        let mut registration = self.registration.lock().unwrap_or_else(PoisonError::into_inner);
+        let registration = registration.as_mut()?;
+        let before = known.all();
+        if let Some(relay) = &relay
+            && !before.contains(&relay.url)
+            && let Err(refused) = registration.hold(&relay.url)
+        {
+            return Some(Err(refused));
+        }
+        known.introduce(relay);
+        let after = known.all();
+        for url in before.iter().filter(|url| !after.contains(url)) {
+            registration.release(url);
+        }
         Some(Ok(()))
     }
 

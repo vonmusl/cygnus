@@ -865,6 +865,13 @@ impl<S: Store> Members<S> {
         self.0.followed(&state, key).map(|record| (record.locators().to_vec(), record.relays().to_vec())).unwrap_or_default()
     }
 
+    /// The keys of every member the table holds a record of, the node's own left out, in ascending
+    /// order: what an introducer lists (spec 013, FR-021).
+    pub(crate) fn keys(&self) -> Vec<PublicKey> {
+        let state = self.0.state();
+        state.kept.keys().filter(|key| self.0.followed(&state, key).is_some()).copied().collect()
+    }
+
     /// The chain of the record the table holds for `key`, when it holds one: what a relay the member
     /// announces is judged by (spec 013, FR-001).
     pub(crate) fn chain_of(&self, key: &PublicKey) -> Option<Chain> {
