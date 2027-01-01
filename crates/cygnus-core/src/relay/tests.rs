@@ -1,5 +1,5 @@
 //! Tests of the relays' URLs, declarations and what a node knows of them (spec 013, FR-001, FR-002,
-//! FR-011, FR-012, FR-014).
+//! FR-011, FR-012, FR-014, FR-017 to FR-019).
 
 use alloc::string::ToString;
 use alloc::vec;
@@ -82,17 +82,17 @@ fn a_url_is_read_strictly() {
 fn declared_relays_are_bounded_and_whole() {
     let five: Vec<Relay> = (1..=5).map(|n| relay(&alloc::format!("https://r{n}.example"), Check::WebPki)).collect();
     let refused = |relays: Relays| relays.validate().expect_err("refused");
-    let home = |relays: &[Relay]| Relays { home: relays.to_vec(), dial: None };
+    let home = |relays: &[Relay]| Relays { home: relays.to_vec(), dial: None, measure: false };
     assert!(home(&five[..4]).validate().is_ok());
     assert_eq!(home(&five).dial().len(), 5);
     assert!(matches!(refused(home(&five)), Error::Declare { list: "relays.home", url, .. } if url == "https://r5.example"));
     let seventeen: Vec<Relay> = (1..=17).map(|n| relay(&alloc::format!("https://d{n}.example"), Check::WebPki)).collect();
-    assert!(matches!(refused(Relays { home: Vec::new(), dial: Some(seventeen) }), Error::Declare { list: "relays.dial", .. }));
+    assert!(matches!(refused(Relays { home: Vec::new(), dial: Some(seventeen), measure: false }), Error::Declare { list: "relays.dial", .. }));
     let twice = vec![five[0].clone(), relay("https://R1.example./", Check::WebPki)];
     assert!(matches!(refused(home(&twice)), Error::Declare { list: "relays.home", why: "it is in the list twice", .. }));
-    let two_checks = Relays { home: vec![five[0].clone()], dial: Some(vec![relay("https://r1.example", Check::Key(key(1)))]) };
+    let two_checks = Relays { home: vec![five[0].clone()], dial: Some(vec![relay("https://r1.example", Check::Key(key(1)))]), measure: false };
     assert!(matches!(refused(two_checks), Error::Declare { list: "relays", why: "it is declared with two checks", .. }));
-    let both = Relays { home: vec![five[0].clone()], dial: Some(vec![five[0].clone(), five[1].clone()]) };
+    let both = Relays { home: vec![five[0].clone()], dial: Some(vec![five[0].clone(), five[1].clone()]), measure: false };
     assert!(both.validate().is_ok());
     assert_eq!(both.dial().len(), 2);
     assert!(Relays::default().validate().is_ok() && Relays::default().dial().is_empty());
@@ -107,6 +107,7 @@ fn a_node_knows_its_relays() {
     let declared = Relays {
         home: vec![relay("https://home.example", Check::Key(key(9))), relay("https://stock.example", Check::WebPki)],
         dial: Some(vec![relay("https://dial.example:8443", Check::Key(key(8)))]),
+        measure: false,
     };
     let mut known = Known::new(declared);
     assert_eq!(known.home(), [url("https://home.example"), url("https://stock.example")]);
@@ -160,4 +161,37 @@ fn relay_errors_say_what_failed() {
     assert!(unreachable.starts_with("choosing a relay to reach node 0505") && unreachable.contains("the relay of node 0606") && unreachable.contains("(none)") && unreachable.ends_with("no locator of it answered"), "{unreachable}");
     let shared = Error::Shared { url: url("https://r.example"), key: key(5) }.to_string();
     assert!(shared.starts_with("registering node 0505") && shared.contains("https://r.example"), "{shared}");
+}
+
+/// FR-017, FR-019: relays declared anew replace the declared ones — home and dial together — and keep
+/// the announced; whether the node only measures comes with them.
+#[test]
+fn relays_declared_anew_keep_the_announced() {
+    let declared = Relays { home: vec![relay("https://a.example", Check::Key(key(1)))], dial: None, measure: false };
+    let mut known = Known::new(declared);
+    assert!(known.announce(key(3), url("https://member.example")));
+    assert!(!known.measuring());
+    let anew = Relays { home: vec![relay("https://b.example", Check::Key(key(2)))], dial: Some(vec![relay("https://dial.example", Check::WebPki)]), measure: true };
+    let known = known.redeclared(anew);
+    assert_eq!(known.home(), [url("https://b.example"), url("https://member.example")]);
+    assert_eq!(known.dial(), [url("https://dial.example"), url("https://member.example")]);
+    assert_eq!(known.reference(&url("https://a.example")), None, "a relay no longer declared is not known");
+    assert_eq!(known.pinned(&Host::Name("a.example".to_string())), Pinned::default(), "nor checked");
+    assert!(known.measuring());
+}
+
+/// FR-018: a candidate is reached when any probe got an answer, over UDP when one of the two families
+/// did, and its latency is the least of its round trips; a report lists the reached among its candidates.
+#[test]
+fn a_report_says_how_each_relay_was_reached() {
+    let info = |text: &str| RelayInfo { url: url(text), key: None, rules: false };
+    let ms = core::time::Duration::from_millis;
+    let both = Reached { relay: info("https://a.example"), ipv4: Some(ms(9)), ipv6: Some(ms(4)), https: Some(ms(12)) };
+    let https = Reached { relay: info("https://b.example"), ipv4: None, ipv6: None, https: Some(ms(30)) };
+    let none = Reached { relay: info("https://c.example"), ipv4: None, ipv6: None, https: None };
+    assert_eq!((both.reached(), both.udp(), both.latency()), (true, true, Some(ms(4))));
+    assert_eq!((https.reached(), https.udp(), https.latency()), (true, false, Some(ms(30))), "reached over HTTPS alone");
+    assert_eq!((none.reached(), none.udp(), none.latency()), (false, false, None), "unreached");
+    let report = Report { relays: vec![both.clone(), none, https.clone()] };
+    assert_eq!(report.reached().cloned().collect::<Vec<_>>(), [both, https]);
 }

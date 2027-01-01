@@ -1,8 +1,11 @@
 //! # The endpoint — bind, dial, accept, close (spec 004, FR-001, FR-007, FR-013, FR-021, FR-025, FR-027,
-//! FR-035, FR-036, FR-037, FR-040; spec 007, FR-001, FR-002, FR-010, FR-011).
+//! FR-035, FR-036, FR-037, FR-040, FR-047; spec 007, FR-001, FR-002, FR-010, FR-011, FR-022; spec 013,
+//! FR-017 to FR-019).
 //!
-//! One endpoint per node, on one UDP port, speaking iroh's protocol: it dials peers by their key and
-//! accepts them there. Its TLS runs on the application's backend ([`crate::tls`]), refused before
+//! One endpoint for each network the node belongs to, on one UDP port, speaking iroh's protocol: it
+//! dials peers by their key and accepts them there. Two endpoints of one key in one process share none
+//! of their state — their transport, options, policy, relays, table and events are each their own —, so
+//! one closes, and another binds, with the other untouched (FR-047). Its TLS runs on the application's backend ([`crate::tls`]), refused before
 //! anything is built when it lacks a piece, under the identity's key, with no session ever resumed and
 //! no relay; its ALPNs are the application protocol's name with each
 //! version spoken (`name/version`), and — when the configuration turns it on — the members' protocol's
@@ -13,14 +16,17 @@
 //! announces nothing on the local network; and it asks the local router to map its port only when the
 //! `portmapper` feature and the option are both on.
 //!
-//! The endpoint keeps its network's members' table, and signs the node's own record in it at bind and
-//! again each time its place changes: the transport's addresses, or the home relay it is at.
+//! The endpoint keeps its network's members' table — built with it, or before it by the application
+//! ([`Members::new`], spec 007 FR-022), and used by no other endpoint while it is open —, and signs the
+//! node's own record in it at bind and again each time its place changes: the transport's addresses,
+//! the home relay it is at, or the relays it declares.
 //!
 //! Relays (spec 013): the transport's relay map holds the home candidates, and iroh keeps the node at
 //! the nearest; every relay's certificate is checked by what the node knows of relays
 //! ([`crate::tls::relay`]); a dial by key alone goes through the relays its record names that this node
 //! may dial through, at once beside its locators; the relays the network announces are taken and left
-//! on a task of their own ([`super::relays`]).
+//! on a task of their own ([`super::relays`]); the application may declare others while it runs
+//! ([`Endpoint::set_relays`]); and the transport's reports are kept for it ([`Endpoint::reports`]).
 //!
 //! The endpoint accepts on a task of its own: each connection that arrives takes a place of the ceiling
 //! — or is refused before its handshake — and opens on a task of its own, within the opening time, so a
@@ -34,17 +40,17 @@ use std::sync::Arc;
 use iroh::endpoint::{presets, ConnectOptions, ConnectWithOptsError, IdleTimeout, IncomingAddr, NetReportConfig, QuicTransportConfig, ServerConfig, ValidationTokenConfig, VarInt};
 use iroh::tls::CaTlsConfig;
 use iroh::{EndpointAddr, EndpointId, RelayMode, SecretKey, Watcher};
-use tokio::sync::{broadcast, mpsc, Mutex as AsyncMutex};
+use tokio::sync::{broadcast, mpsc, watch, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::admit::{self, Admission};
 use super::relays::{self, Announcing, Relaying};
-use super::{At, Connection, Error, Event, Events, Places, Side, EVENTS};
+use super::{At, Connection, Error, Event, Events, Places, Reports, Side, EVENTS};
 use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
-use crate::members::{MemoryStore, Members, Place, Store, MAX_MEMBERS, MEMBERS_VERSION};
+use crate::members::{InUse, MemoryStore, Members, Place, Store, MEMBERS_VERSION};
 use crate::relay::{Listed, RelayInfo, RelayRef, RelayUrl};
 use crate::order::Ordering;
 use crate::backend::{self, Backend};
@@ -60,8 +66,8 @@ struct Shared<S: Store> {
     admission: Admission,
     /// The admission of the members' protocol's peers, when the endpoint serves it.
     served: Option<Admission>,
-    /// The network's members' table.
-    members: Members<S>,
+    /// The network's members' table, as the endpoint uses it.
+    members: InUse<S>,
     /// The options.
     options: Options,
     /// The places of the ceiling.
@@ -72,6 +78,10 @@ struct Shared<S: Store> {
     events: broadcast::Sender<Event>,
     /// The relays.
     relaying: Arc<Relaying>,
+    /// Whether the backend checks a relay under the Web PKI.
+    web_pki: bool,
+    /// The transport's reports, as the application is shown them.
+    reports: watch::Receiver<Option<crate::relay::Report>>,
 }
 
 /// Where a dial goes: the locators, the relays to go through, and the relays the peer's record names.
@@ -268,7 +278,13 @@ fn servers<B: Backend>(relaying: &Arc<Relaying>, backend: &'static B) -> CaTlsCo
 /// when a relay is declared under the Web PKI (spec 004, FR-037, FR-040). Nothing is built before.
 fn usable<B: Backend>(backend: &B, relays: &Relays) -> Result<(), Error> {
     backend::check(backend)?;
-    if backend.web_pki().is_empty() {
+    verifiable(!backend.web_pki().is_empty(), relays)
+}
+
+/// Whether every relay of `relays` can be checked, by a backend that checks the Web PKI when `web_pki`
+/// says so: refused, naming the first relay declared under the Web PKI, when it does not (FR-040).
+fn verifiable(web_pki: bool, relays: &Relays) -> Result<(), Error> {
+    if !web_pki {
         let declared = relays.home.iter().chain(relays.dial.iter().flatten());
         if let Some(relay) = declared.into_iter().find(|relay| matches!(relay.check, Check::WebPki)) {
             return Err(Error::Unverifiable { url: relay.url.clone() });
@@ -373,17 +389,18 @@ async fn dial_with<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key
 }
 
 /// The node's place at the transport's address `address`: its IP addresses and ports, the home relay
-/// it is at as its record names it, and the relay server it runs, `serves`.
+/// it is at as its record names it — none while it only measures (spec 013, FR-019) —, and the relay
+/// server it runs, `serves`.
 pub(super) fn place_of(address: &EndpointAddr, relaying: &Relaying, serves: &Option<RelayUrl>) -> Place {
     let locators = address.ip_addrs().copied().collect();
-    let relays = address.relay_urls().filter_map(|url| relaying.reference(url)).collect();
+    let relays = if relaying.measuring() { Vec::new() } else { address.relay_urls().filter_map(|url| relaying.reference(url)).collect() };
     Place { locators, relays, serves: serves.clone() }
 }
 
 /// What the task that follows the node's place needs.
 struct Locating<S: Store> {
-    /// The members' table the record is signed in.
-    members: Members<S>,
+    /// The members' table the record is signed in, as the endpoint uses it.
+    members: InUse<S>,
     /// The relays.
     relaying: Arc<Relaying>,
     /// The relay server the node runs.
@@ -428,6 +445,8 @@ pub struct Endpoint<S: Store = MemoryStore> {
     locating: JoinHandle<()>,
     /// The task that takes and leaves the relays the network announces.
     announcing: JoinHandle<()>,
+    /// The task that keeps the transport's reports.
+    reporting: JoinHandle<()>,
 }
 
 impl<S: Store> std::fmt::Debug for Endpoint<S> {
@@ -455,20 +474,49 @@ impl<S: Store> Endpoint<S> {
     /// An endpoint as [`Endpoint::bind`] binds one, its members' table kept in `store` (spec 007,
     /// FR-021): every record `store` holds is judged again first — a signature or three each, on a
     /// blocking thread, off the runtime's —, and each one refused is taken out of it
-    /// ([`Members::refused_at_start`]).
+    /// ([`Members::refused_at_start`]). It is [`Members::new`] followed by [`Endpoint::bind_members`].
     pub async fn bind_with<B: Backend>(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, backend: &'static B, ordering: Box<dyn Ordering>, store: S) -> Result<Endpoint<S>, Error> {
         options.validate()?;
         usable(backend, &options.relays)?;
         let address = options.listen;
         let network = crate::config::Config::network(&options, &credentials);
         let members = if store.is_empty() {
-            Members::new(network, credentials.clone(), Arc::clone(&policy), ordering, MAX_MEMBERS, store)
+            Members::new(network, credentials, policy, ordering, store)
         } else {
-            let (credentials, policy) = (credentials.clone(), Arc::clone(&policy));
-            tokio::task::spawn_blocking(move || Members::new(network, credentials, policy, ordering, MAX_MEMBERS, store))
+            tokio::task::spawn_blocking(move || Members::new(network, credentials, policy, ordering, store))
                 .await
                 .map_err(|error| Error::Bind { address, reason: format!("judging the records its store held failed: {error}") })?
         };
+        Endpoint::bind_members(options, backend, members).await
+    }
+
+    /// An endpoint as [`Endpoint::bind`] binds one, with the members' table `members` the application
+    /// built ([`Members::new`]; spec 007, FR-022): the table's credentials — the node's key and chain —
+    /// and its policy are the endpoint's, and every record it holds is kept with no second judgement. The
+    /// table must be of the network the endpoint asks to be admitted to, and no other open endpoint may
+    /// use it; the endpoint uses it until it closes or is dropped, and the table, then as the endpoint
+    /// left it, may be bound again.
+    pub async fn bind_members<B: Backend>(options: Options, backend: &'static B, members: Members<S>) -> Result<Endpoint<S>, Error> {
+        options.validate()?;
+        usable(backend, &options.relays)?;
+        let network = crate::config::Config::network(&options, members.credentials());
+        if network != members.network() {
+            return Err(Error::OtherNetwork { table: members.network(), asked: network });
+        }
+        let used = members.used().ok_or(Error::TableInUse { network })?;
+        let bound = Endpoint::bound(options, backend, used.clone()).await;
+        if bound.is_err() {
+            used.release();
+        }
+        bound
+    }
+
+    /// The endpoint for `options`, on `backend`, with the members' table `members` in use: the
+    /// transport bound, its tasks started, and the node's record signed at its first place.
+    async fn bound<B: Backend>(options: Options, backend: &'static B, members: InUse<S>) -> Result<Endpoint<S>, Error> {
+        let address = options.listen;
+        let (credentials, policy) = (members.credentials().clone(), members.policy());
+        let network = members.network();
         let transport = transport(&options)?;
         let (events, _) = broadcast::channel(EVENTS);
         let relaying = Arc::new(Relaying::new(credentials.public_key(), options.relays.clone(), events.clone())?);
@@ -488,17 +536,20 @@ impl<S: Store> Endpoint<S> {
         let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, members: false };
         let places = Arc::new(Places::new(options.connections));
         let serves = options.serves.clone();
-        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying) });
+        let (published, reports) = watch::channel(None);
+        let web_pki = !backend.web_pki().is_empty();
+        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying), web_pki, reports });
         let (application, waiting) = mpsc::channel(WAITING);
         let (linked, linking) = mpsc::channel(WAITING);
         let accepting = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), Queues { application, members: linked }));
+        let reporting = tokio::spawn(relays::report(iroh.net_report(), Arc::clone(&relaying), published));
         let first = iroh.addr();
         members.place(&place_of(&first, &relaying, &serves));
         let home = first.relay_urls().next().and_then(|url| relaying.info(url));
         let announced = Announcing { iroh: iroh.clone(), relaying: Arc::clone(&relaying), members: members.clone(), policy: judge, network, serves: serves.clone(), events: events.clone() };
         let announcing = tokio::spawn(relays::announce(announced));
         let locating = tokio::spawn(locate(iroh.watch_addr(), Locating { members, relaying, serves, events }, home));
-        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating, announcing })
+        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating, announcing, reporting })
     }
 
     /// The key of the node the endpoint proves.
@@ -526,6 +577,29 @@ impl<S: Store> Endpoint<S> {
     /// announced —, each marked with whether it applies the network's rules (spec 013, FR-011).
     pub fn relays(&self) -> Vec<RelayInfo> {
         self.shared.relaying.all()
+    }
+
+    /// Replaces the relays the node declares — its home relays, its dial relays and whether it only
+    /// measures — with `relays`, while the endpoint runs (spec 013, FR-017): taken whole, when they are
+    /// valid as a configuration's are, the backend can check each of them, and no other endpoint of the
+    /// node's key holds one (FR-012); refused whole otherwise, naming the relay and why, and nothing
+    /// changed. A relay no longer known is left as a relay the network stops announcing is (AD-01): the
+    /// transport gives it up as its home at once, and takes its home among the candidates it measures
+    /// anew; the node's record is signed anew where its place changes; no connection to a peer closes.
+    pub async fn set_relays(&self, relays: Relays) -> Result<(), Error> {
+        relays.validate()?;
+        verifiable(self.shared.web_pki, &relays)?;
+        self.shared.relaying.declare(relays).ok_or(Error::Closed)??;
+        relays::remap(&self.iroh, &self.shared.relaying, &self.shared.members, &self.shared.options.serves).await;
+        Ok(())
+    }
+
+    /// A subscription to the transport's reports of how the node reaches each home relay — the round
+    /// trip over UDP on IPv4, on IPv6 and over HTTPS, or none — (spec 013, FR-018): the latest report
+    /// first, then each new one; the first is made as the endpoint binds, and a new one each time the
+    /// transport measures again, every 20 to 26 seconds and when the relays change.
+    pub fn reports(&self) -> Reports {
+        Reports::new(self.shared.reports.clone())
     }
 
     /// A subscription to the endpoint's events, from now on.
@@ -578,14 +652,22 @@ impl<S: Store> Endpoint<S> {
         self.linking.lock().await.recv().await
     }
 
-    /// Closes the endpoint: every connection ends, nothing more is dialed or accepted, and its relays
-    /// are given back to the process (spec 013, FR-012).
+    /// Closes the endpoint: every connection ends, nothing more is dialed or accepted, its relays are
+    /// given back to the process (spec 013, FR-012), its members' table may be bound again (spec 007,
+    /// FR-022), and every subscription to its reports ends.
     pub async fn close(&self) {
+        self.stop();
+        self.iroh.close().await;
+    }
+
+    /// The tasks stopped, the relays and the table given back.
+    fn stop(&self) {
         self.accepting.abort();
         self.locating.abort();
         self.announcing.abort();
+        self.reporting.abort();
         self.shared.relaying.close();
-        self.iroh.close().await;
+        self.shared.members.release();
     }
 
     /// The places in use — for the tests alone.
@@ -596,13 +678,10 @@ impl<S: Store> Endpoint<S> {
 }
 
 impl<S: Store> Drop for Endpoint<S> {
-    /// The endpoint gone, its tasks stop, its relays are given back, and the transport closes, on the
-    /// runtime when one is there to run it.
+    /// The endpoint gone, its tasks stop, its relays and its table are given back, and the transport
+    /// closes, on the runtime when one is there to run it.
     fn drop(&mut self) {
-        self.accepting.abort();
-        self.locating.abort();
-        self.announcing.abort();
-        self.shared.relaying.close();
+        self.stop();
         if !self.iroh.is_closed()
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {

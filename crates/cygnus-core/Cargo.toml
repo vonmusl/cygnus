@@ -27,8 +27,10 @@ portmapper = ["iroh/portmapper"]
 [dependencies]
 # The transport (004 AD-03), as released on crates.io (004 AD-05), with none of its cryptographic
 # features: its TLS runs on the provider cygnus makes of the application's backend (004 FR-037), never
-# on one of its own, and it never reaches its operator's servers.
-iroh = { version = "1.7.0", default-features = false }
+# on one of its own, and it never reaches its operator's servers. Its report of the network
+# (`unstable-net-report`), which tells how the node reaches each home relay (013 FR-018), is outside
+# the transport's semantic versioning, so the release is held to the one it was read in (Q52).
+iroh = { version = ">=1.7.0, <1.8.0", default-features = false, features = ["unstable-net-report"] }
 # TLS 1.3, with no provider of its own: the application's backend, made the TLS library's (tls/).
 rustls = { version = "0.23.46", default-features = false, features = ["std"] }
 # The identity's Ed25519, the one cryptography cygnus-core implements (001 FR-015); the major version

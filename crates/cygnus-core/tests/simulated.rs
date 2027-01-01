@@ -110,7 +110,7 @@ mod lab {
     /// `idle`.
     fn options(relay: Option<&RelayUrl>, idle: Duration) -> Options {
         let home = relay.map(|url| vec![Relay { url: url.clone(), check: Check::Key(key("relay")) }]).unwrap_or_default();
-        Options { listen: SocketAddr::new([0, 0, 0, 0].into(), PORT), relays: Relays { home, dial: None }, idle, ..Options::default() }
+        Options { listen: SocketAddr::new([0, 0, 0, 0].into(), PORT), relays: Relays { home, dial: None, measure: false }, idle, ..Options::default() }
     }
 
     /// The endpoint of the throwaway member `name`, with `options`, admitting by `rules`.

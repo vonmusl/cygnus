@@ -198,6 +198,22 @@ pub enum Error {
     /// The members' protocol was asked for, and the endpoint does not serve it (spec 007, FR-001).
     #[error("the members' protocol is not served: the configuration leaves it off")]
     Unserved,
+    /// The members' table handed to the bind is of another network than the one the endpoint asks to
+    /// be admitted to (spec 007, FR-022).
+    #[error("binding the endpoint with the members' table of network {table} failed: the endpoint asks to be admitted to network {asked}")]
+    OtherNetwork {
+        /// The table's network.
+        table: PublicKey,
+        /// The network the endpoint asks for.
+        asked: PublicKey,
+    },
+    /// The members' table handed to the bind is used by another endpoint, which has not closed (spec
+    /// 007, FR-022).
+    #[error("binding the endpoint with the members' table of network {network} failed: another endpoint uses it")]
+    TableInUse {
+        /// The table's network.
+        network: PublicKey,
+    },
     /// The dial could not start: the transport refused it.
     #[error("dialing {at} failed: {reason}")]
     Dial {

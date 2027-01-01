@@ -1,4 +1,4 @@
-//! Tests of the members' table (spec 007, FR-009, FR-011 to FR-018, FR-020, FR-021; spec 003, FR-011),
+//! Tests of the members' table (spec 007, FR-009, FR-011 to FR-018, FR-020 to FR-022; spec 003, FR-011),
 //! over the throwaway keys and chains `scripts/chain.sh testset` makes: records signed with
 //! ed25519-dalek, judged by the default policy, taken in every order, revoked, bounded, looked up by key,
 //! kept in another store, judged again at the start and timed.
@@ -68,22 +68,23 @@ impl Store for Bytes {
 }
 
 /// The table of the node `name` in the network of `root`, judging by `access`, of at most `bound`
-/// records kept in `store`, its own record signed at [`HOME`].
-fn table_over<S: Store>(name: &str, root: &str, access: &Access, bound: usize, store: S) -> Members<S> {
+/// records kept in `store`, in use as an endpoint would use it, its own record signed at [`HOME`].
+fn table_over<S: Store>(name: &str, root: &str, access: &Access, bound: usize, store: S) -> InUse<S> {
     let credentials = crate::tls::tests::credentials(name);
-    let members = Members::new(key(root), credentials, Arc::new(access.clone()), Box::new(Timeless::new(0)), bound, store);
-    members.place(&Place { locators: [at(HOME)].to_vec(), ..Place::default() });
-    members
+    let members = Members::bounded(key(root), credentials, Arc::new(access.clone()), Box::new(Timeless::new(0)), bound, store);
+    let used = members.used().expect("no other use");
+    used.place(&Place { locators: [at(HOME)].to_vec(), ..Place::default() });
+    used
 }
 
 /// The table of the node `name` in the network of `root`, judging by `access`, of at most `bound`
 /// records, in memory, its own record signed at [`HOME`].
-fn table_in(name: &str, root: &str, access: &Access, bound: usize) -> Members {
+fn table_in(name: &str, root: &str, access: &Access, bound: usize) -> InUse<MemoryStore> {
     table_over(name, root, access, bound, MemoryStore::new())
 }
 
 /// The table of the node `name` in the test set's root's network, judging by `access`.
-fn table(name: &str, access: &Access) -> Members {
+fn table(name: &str, access: &Access) -> InUse<MemoryStore> {
     table_in(name, "root", access, MAX_MEMBERS)
 }
 
@@ -267,6 +268,9 @@ fn four_thousand_and_ninety_six_and_one() {
         told: BTreeSet::new(),
         links: BTreeMap::new(),
         refused: Vec::new(),
+        used: None,
+        uses: 0,
+        owed: false,
     };
     for n in 9000..9100 {
         state.store.keep(sign(n, 1));
@@ -405,6 +409,37 @@ async fn the_own_record_is_signed_past_one_brought_back() {
     assert_eq!(members.take(&forged), Err(Error::Signature { op: Operation::Take, key: key("node-a") }));
 }
 
+/// FR-022: a table no endpoint uses takes a member's record and refuses a forged one, and signs nothing
+/// of its own; one use at a time; a use given back signs nothing, and the table outlives it; a record
+/// of the node's key newer than its own, taken while no endpoint uses the table, is passed and signed
+/// past by the next use, even at the place the last record names.
+#[tokio::test]
+async fn a_table_before_its_endpoint() {
+    let access = policy(vec![control()], Blacklist::default());
+    let members = Members::new(key("root"), crate::tls::tests::credentials("node-a"), Arc::new(access), Box::new(Timeless::new(0)), MemoryStore::new());
+    assert_eq!(members.network(), key("root"));
+    assert_eq!(members.take(&record("node-b", (1, 0), &["192.0.2.7:7523"])), Ok(Taken::Kept));
+    let mut forged = record("node-c", (1, 0), &[]);
+    let last = forged.len() - 1;
+    forged[last] ^= 1;
+    assert_eq!(members.take(&forged), Err(Error::Signature { op: Operation::Take, key: key("node-c") }));
+    assert_eq!(members.own().now(), None, "nothing signed with no endpoint");
+    let first = members.used().expect("no other use");
+    assert!(members.used().is_none(), "one use at a time");
+    first.place(&Place { locators: vec![at(HOME)], ..Place::default() });
+    let signed = members.own().now().expect("signed once in use");
+    first.release();
+    assert!(members.get(&key("node-b")).is_ok(), "the table outlives its use");
+    first.place(&Place { locators: vec![at("192.0.2.2:7523")], ..Place::default() });
+    assert_eq!(members.own().now(), Some(signed.clone()), "a use given back signs nothing");
+    assert_eq!(members.take(&record("node-a", (5, 3), &["192.0.2.99:7523"])), Ok(Taken::Passed));
+    assert_eq!(members.own().now(), Some(signed), "passed, and not signed, with no endpoint");
+    let second = members.used().expect("given back");
+    second.place(&Place { locators: vec![at(HOME)], ..Place::default() });
+    let held = members.get(&key("node-a")).unwrap();
+    assert_eq!((held.order(), held.locators()), (Order::new(5, 4), &[at(HOME)][..]), "signed past at the same place");
+}
+
 /// FR-013: the subscription gives the whole table first, then each change; one that falls behind is
 /// given the whole table again, never a gap; it shows no record's bytes.
 #[tokio::test]
@@ -483,7 +518,7 @@ fn timed(times: u32, mut run: impl FnMut(u32)) -> (Duration, Duration) {
 #[ignore = "timed: tests/native.sh runs it alone, after the rest"]
 async fn taking_and_looking_up_are_timed() {
     let access = policy(vec![control()], Blacklist::default());
-    let tables: Vec<Members> = (0..1000).map(|_| table("direct", &access)).collect();
+    let tables: Vec<InUse<MemoryStore>> = (0..1000).map(|_| table("direct", &access)).collect();
     let first = record("node-a", (1, 0), &["192.0.2.7:7523"]);
     let seen = timed(1000, |n| assert_eq!(tables[n as usize].take(&first), Ok(Taken::Kept)));
     let members = &tables[0];
@@ -497,12 +532,12 @@ async fn taking_and_looking_up_are_timed() {
     }
     let (root, credentials, policy) = (key("root"), crate::tls::tests::credentials("direct"), Arc::new(access.clone()));
     let starting = timed(250, |_| {
-        let members = Members::new(root, credentials.clone(), policy.clone(), Box::new(Timeless::new(0)), MAX_MEMBERS, Bytes(started.0.clone()));
+        let members = Members::new(root, credentials.clone(), policy.clone(), Box::new(Timeless::new(0)), Bytes(started.0.clone()));
         assert!(members.refused_at_start().is_empty());
     });
     let anyone = Rule::new(Direction::Control, vec!["anyone".parse().unwrap()], None, Vec::new()).unwrap();
     let long_access = Access::new(key("long-root"), Vec::new(), vec![anyone], Blacklist::default());
-    let long: Vec<Members> = (0..1000).map(|_| table_in("direct", "long-root", &long_access, MAX_MEMBERS)).collect();
+    let long: Vec<InUse<MemoryStore>> = (0..1000).map(|_| table_in("direct", "long-root", &long_access, MAX_MEMBERS)).collect();
     let four = signed("long-leaf", &fields("long-leaf", "long-root", Order::new(1, 0), &[]));
     let longest = timed(1000, |n| assert_eq!(long[n as usize].take(&four), Ok(Taken::Kept)));
     let signer = crate::record::tests::identity("node-a");

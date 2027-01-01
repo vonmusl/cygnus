@@ -8,7 +8,8 @@
 //! - how a host's certificate is checked;
 //! - how its record names a relay, and how it shows one to the application.
 //!
-//! The announced relays change only on events: a record taken or dropped, a verdict of the policy.
+//! The announced relays change only on events: a record taken or dropped, a verdict of the policy. The
+//! declared ones change when the application declares others (FR-017).
 //!
 //! Pure: no lock, no I/O and no clock, on `core` and `alloc` (constitution, Principle XV).
 
@@ -43,6 +44,17 @@ impl Known {
     /// What a node knows from `declared` alone, already validated.
     pub(crate) fn new(declared: Relays) -> Known {
         Known { declared, announced: BTreeMap::new() }
+    }
+
+    /// What the node knows with `declared` — already validated — in place of the relays it declared, and
+    /// the same announced relays (FR-017).
+    pub(crate) fn redeclared(&self, declared: Relays) -> Known {
+        Known { declared, announced: self.announced.clone() }
+    }
+
+    /// Whether the node only measures its home candidates, naming none in its record (FR-019).
+    pub(crate) fn measuring(&self) -> bool {
+        self.declared.measure
     }
 
     /// The relay of member `key`, serving at `url`, announced and allowed: whether that changes what the

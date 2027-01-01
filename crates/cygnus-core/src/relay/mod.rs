@@ -11,6 +11,10 @@
 //! - its **dial relays**: those it may go through to reach others. When it declares none, its home
 //!   relays.
 //!
+//! The application may replace the declared relays while the endpoint runs (FR-017), and see how the
+//! node reaches each home candidate, in the transport's reports ([`Report`], FR-018). A node that only
+//! measures ([`Relays::measure`]) names no relay in its record (FR-019).
+//!
 //! A relay is declared by its URL and how it is checked ([`Check`]):
 //! - by the Ed25519 key it proves: its certificate's key must be that key and must sign the handshake,
 //!   and nothing else the certificate says is read;
@@ -33,6 +37,7 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt;
 use core::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use core::time::Duration;
 
 use crate::identity::PublicKey;
 
@@ -242,6 +247,10 @@ pub struct Relays {
     pub home: Vec<Relay>,
     /// Its dial relays, at most [`MAX_DIAL`]; `None` takes the home relays.
     pub dial: Option<Vec<Relay>>,
+    /// Whether the node only measures its home candidates (FR-019): its record names none of them, so
+    /// that no member looks for it at a relay. The transport as released still keeps it connected at
+    /// the nearest (spec 013, AD-02).
+    pub measure: bool,
 }
 
 impl Relays {
@@ -308,6 +317,54 @@ pub struct RelayInfo {
     pub key: Option<PublicKey>,
     /// Whether it applies the network's rules.
     pub rules: bool,
+}
+
+/// How the node reaches one of its home candidates, in one report of the transport (FR-018): the
+/// round trip of each probe that got an answer — over UDP on IPv4, over UDP on IPv6, over HTTPS —, none
+/// for a probe that got none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Reached {
+    /// The relay.
+    pub relay: RelayInfo,
+    /// The round trip over UDP on IPv4.
+    pub ipv4: Option<Duration>,
+    /// The round trip over UDP on IPv6.
+    pub ipv6: Option<Duration>,
+    /// The round trip over HTTPS.
+    pub https: Option<Duration>,
+}
+
+impl Reached {
+    /// Whether any probe reached the relay.
+    pub fn reached(&self) -> bool {
+        self.latency().is_some()
+    }
+
+    /// Whether a probe reached it over UDP, on either family: `false` for a relay reached over HTTPS
+    /// alone, through a network that refuses UDP.
+    pub fn udp(&self) -> bool {
+        self.ipv4.is_some() || self.ipv6.is_some()
+    }
+
+    /// The least round trip of its probes, when one reached it.
+    pub fn latency(&self) -> Option<Duration> {
+        [self.ipv4, self.ipv6, self.https].into_iter().flatten().min()
+    }
+}
+
+/// One report of the transport (FR-018): each home candidate, in the node's order, and how the node
+/// reached it. A candidate the transport had not yet probed is reported unreached.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// The home candidates.
+    pub relays: Vec<Reached>,
+}
+
+impl Report {
+    /// The candidates reached.
+    pub fn reached(&self) -> impl Iterator<Item = &Reached> {
+        self.relays.iter().filter(|relay| relay.reached())
+    }
 }
 
 /// Why a relay was refused or could not be used (FR-014): the operation, the relay, the cause.

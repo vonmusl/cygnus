@@ -50,6 +50,11 @@ impl Served {
         self.came.lock().unwrap().contains(&key(name))
     }
 
+    /// How many times the node of `name` came.
+    fn times(&self, name: &str) -> usize {
+        self.came.lock().unwrap().iter().filter(|came| **came == key(name)).count()
+    }
+
     /// Whether a connection of the node of `name` ended.
     fn lost(&self, name: &str) -> bool {
         self.left.lock().unwrap().contains(&key(name))
@@ -88,7 +93,7 @@ fn pinned(stock: &Stock, name: &str) -> Relay {
 
 /// The options of a node on `listen` with `home` as its home relays.
 fn homed(listen: &str, home: Vec<Relay>) -> Options {
-    Options { listen: listen.parse().expect("an address"), relays: Relays { home, dial: None }, ..Options::default() }
+    Options { listen: listen.parse().expect("an address"), relays: Relays { home, dial: None, measure: false }, ..Options::default() }
 }
 
 /// Waits, for at most `limit`, until `done` holds, saying `what` when it never does.
@@ -278,6 +283,129 @@ async fn one_key_holds_a_relay_once() {
     first.close().await;
     drop(first);
     bind().await.expect("the relay given back");
+}
+
+/// Every event `events` holds now, and those that come within a fifth of a second.
+async fn drained(events: &mut Events) -> Vec<Event> {
+    let mut held = Vec::new();
+    while let Ok(Some(event)) = tokio::time::timeout(Duration::from_millis(200), events.next()).await {
+        held.push(event);
+    }
+    held
+}
+
+/// FR-017, US5 scenario 1, SC-007: a member at home at one relay, with a connection open to a peer,
+/// given a list that names only another relay, is at home at the other and its record names it within
+/// 10 seconds; the relay left is listed no more; the connection carries messages after, and ended no
+/// connection.
+#[tokio::test(flavor = "multi_thread")]
+async fn declared_relays_are_replaced_while_the_node_runs() {
+    let (first, second) = (stock("relay", "127.0.0.20").await, stock("relay-b", "127.0.0.21").await);
+    let b = endpoint_with("node-b", homed("127.0.0.1:0", vec![pinned(&first, "relay")]), Arc::new(lists())).await;
+    let a = endpoint_with("node-a", homed("127.0.0.1:0", Vec::new()), Arc::new(lists())).await;
+    home_at(&b, &first.url, Duration::from_secs(10)).await;
+    let locators = b.local();
+    let (dialed, accepted) = tokio::join!(a.dial(key("node-b"), &locators), b.accept());
+    let (dialed, accepted) = (dialed.expect("dialed"), accepted.expect("accepted"));
+    let mut events = b.events();
+    let started = std::time::Instant::now();
+    b.set_relays(Relays { home: vec![pinned(&second, "relay-b")], dial: None, measure: false }).await.expect("the new relays taken");
+    home_at(&b, &second.url, Duration::from_secs(10)).await;
+    until(Duration::from_secs(10), "the record names the new relay", || b.members().get(&key("node-b")).is_ok_and(|member| member.relays() == [RelayRef::Key(key("relay-b"))])).await;
+    let took = started.elapsed();
+    println!("relays replaced: at home at the new relay, and named by the record, {took:?} after");
+    assert!(took < Duration::from_secs(10), "SC-007: {took:?}");
+    assert_eq!(b.relays(), vec![RelayInfo { url: second.url.clone(), key: Some(key("relay-b")), rules: false }]);
+    until(Duration::from_secs(10), "served by the new relay", || second.served.saw("node-b")).await;
+    send_all(&accepted, &[b"after".to_vec()]).await;
+    assert_eq!(receive_all(&dialed).await, vec![b"after".to_vec()]);
+    let ended: Vec<Event> = drained(&mut events).await.into_iter().filter(|event| matches!(event, Event::Ended { .. })).collect();
+    assert!(ended.is_empty(), "no connection ended: {ended:?}");
+}
+
+/// FR-018, FR-019, US6, SC-006, AD-02: a node that only measures, with two home candidates — one that
+/// runs, one where nothing listens —, reports within 10 seconds of its bind the round trip to the one
+/// that runs and the other unreached; its record names no relay, though the transport as released
+/// takes one as its home; a second subscription gives the latest report at once; declared again to be
+/// found, with no new endpoint, its record names the relay; and its subscriptions end when it closes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_that_only_measures_reports_its_relays() {
+    let running = stock("relay", "127.0.0.22").await;
+    let down = Relay { url: RelayUrl::parse("https://127.0.0.23:1").expect("a URL"), check: Check::Key(key("relay-b")) };
+    let declared = |measure| Relays { home: vec![pinned(&running, "relay"), down.clone()], dial: None, measure };
+    let started = std::time::Instant::now();
+    let node = endpoint_with("node-c", Options { relays: declared(true), ..homed("127.0.0.1:0", Vec::new()) }, Arc::new(lists())).await;
+    let mut reports = node.reports();
+    let report = within(Duration::from_secs(10), "a report that reaches the running relay", async {
+        loop {
+            let report = reports.next().await.expect("the endpoint is open");
+            if report.relays.iter().any(|reached| reached.relay.url == running.url && reached.reached()) {
+                return report;
+            }
+        }
+    })
+    .await;
+    println!("a node that only measures: reported {:?} after its bind: {report:?}", started.elapsed());
+    let urls: Vec<&RelayUrl> = report.relays.iter().map(|reached| &reached.relay.url).collect();
+    assert_eq!(urls, [&running.url, &down.url], "every home candidate, in order");
+    let (up, unreached) = (&report.relays[0], &report.relays[1]);
+    assert_eq!(up.relay, RelayInfo { url: running.url.clone(), key: Some(key("relay")), rules: false });
+    assert!(up.https.is_some() && up.latency().is_some_and(|latency| latency < Duration::from_secs(3)), "{up:?}");
+    assert!(!unreached.reached(), "{unreached:?}");
+    assert_eq!(within(Duration::from_secs(1), "the latest report", node.reports().next()).await.as_ref(), Some(&report));
+    home_at(&node, &running.url, Duration::from_secs(10)).await;
+    assert!(node.members().get(&key("node-c")).is_ok_and(|member| member.relays().is_empty()), "its record names no relay");
+    node.set_relays(declared(false)).await.expect("declared to be found");
+    until(Duration::from_secs(10), "the record names the relay", || node.members().get(&key("node-c")).is_ok_and(|member| member.relays() == [RelayRef::Key(key("relay"))])).await;
+    node.close().await;
+    within(Duration::from_secs(5), "the subscription's end", async { while reports.next().await.is_some() {} }).await;
+}
+
+/// Spec 004 FR-047, US8, SC-010: two endpoints of one key in one process — a local one with no relay,
+/// holding connections with four peers, and a global one at a relay — are kept apart: the global one is
+/// closed and bound again twice, each time served by its relay at once, while the local one's four
+/// connections stay open and carry messages both ways after; the local one lists no relay, cannot
+/// dial by key alone a member only the global table holds, and publishes nothing of the other — no
+/// relay, no home, no connection opened, ended or refused; only the moves of its own connections'
+/// direct paths.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_endpoints_of_one_key_are_kept_apart() {
+    let relay = stock("relay", "127.0.0.24").await;
+    let local = endpoint_with("node-a", homed("127.0.0.1:0", Vec::new()), Arc::new(everyone())).await;
+    let names = ["node-b", "node-c", "direct", "member-relay"];
+    let mut peers = Vec::new();
+    for name in names {
+        peers.push(endpoint_with(name, homed("127.0.0.1:0", Vec::new()), Arc::new(everyone())).await);
+    }
+    let mut connections = Vec::new();
+    for peer in &peers {
+        let locators = local.local();
+        let (dialed, accepted) = tokio::join!(peer.dial(key("node-a"), &locators), local.accept());
+        connections.push((dialed.expect("dialed the local endpoint"), accepted.expect("accepted by the local endpoint")));
+    }
+    let mut events = local.events();
+    let only_global = peers[0].members().own().now().expect("signed");
+    for round in 0..3 {
+        let global = endpoint_with("node-a", homed("127.0.0.1:0", vec![pinned(&relay, "relay")]), Arc::new(everyone())).await;
+        home_at(&global, &relay.url, Duration::from_secs(10)).await;
+        until(Duration::from_secs(10), "the global endpoint served by its relay", || relay.served.times("node-a") > round).await;
+        assert!(matches!(global.members().take(&only_global), Ok(Taken::Kept)));
+        assert!(global.members().get(&key("node-b")).is_ok() && local.members().get(&key("node-b")).is_err(), "each its own table");
+        assert!(matches!(local.dial(key("node-b"), &[]).await, Err(Error::NoLocator { .. })), "the local endpoint finds nothing in the global table");
+        assert!(local.relays().is_empty() && local.home().is_none());
+        if round < 2 {
+            global.close().await;
+        }
+    }
+    for ((dialed, accepted), name) in connections.iter().zip(names) {
+        send_all(dialed, &[name.as_bytes().to_vec()]).await;
+        assert_eq!(receive_all(accepted).await, vec![name.as_bytes().to_vec()]);
+        send_all(accepted, &[b"back".to_vec()]).await;
+        assert_eq!(receive_all(dialed).await, vec![b"back".to_vec()]);
+    }
+    let published = drained(&mut events).await;
+    let foreign: Vec<&Event> = published.iter().filter(|event| !matches!(event, Event::Path { key: peer, route: Route::Direct(_) } if names.iter().any(|name| key(name) == *peer))).collect();
+    assert!(foreign.is_empty(), "the local endpoint published nothing of the global one: {foreign:?}");
 }
 
 /// FR-001, FR-014: an announced relay is refused, typed, when no rule of the direction `relay` allows

@@ -1,8 +1,9 @@
 //! # The transport — one endpoint, connections proven and admitted both ways, streams and datagrams
 //! (spec 004).
 //!
-//! A node has one [`Endpoint`]: one UDP port, from which it dials peers by their key and accepts them,
-//! on iroh's protocol. Every [`Connection`] is QUIC whose handshake is mutual TLS 1.3 with raw public
+//! A node has an [`Endpoint`] in each network it belongs to — two endpoints of one key in one process
+//! share nothing of their state (FR-047) —: one UDP port, from which it dials peers by their key and
+//! accepts them, on iroh's protocol. Every [`Connection`] is QUIC whose handshake is mutual TLS 1.3 with raw public
 //! keys and cygnus's profile ([`crate::tls`]); right after it, each end sends its chain and judges the
 //! other's through the admission policy the application gave (`crate::admission`), and only then is
 //! the connection handed to the application.
@@ -13,6 +14,8 @@
 //! the IP addresses and ports given — always both —; with none, the dial fails at once. The endpoint
 //! contacts nothing its configuration does not name, publishes its addresses in no public table, and
 //! announces nothing on the local network.
+//!
+//! The endpoint tells how the node reaches each of its home relays as [`Reports`] (spec 013, FR-018).
 //!
 //! The endpoint publishes what happens as [`Event`]s, and follows the policy's later verdicts on every open
 //! connection: the one no longer admitted is closed as revoked. It tells the policy, too, every move of
@@ -230,6 +233,39 @@ impl Events {
     /// The subscription as a stream of events.
     pub fn into_stream(self) -> impl futures_util::Stream<Item = Event> + Send {
         futures_util::stream::unfold(self, |mut events| async move { events.next().await.map(|event| (event, events)) })
+    }
+}
+
+/// A subscription to the transport's reports of how the node reaches each home relay (spec 013,
+/// FR-018): the latest report first — or, before the first is made, that one —, then each new one.
+#[derive(Debug)]
+pub struct Reports {
+    /// The reports, as the endpoint keeps them.
+    reports: watch::Receiver<Option<crate::relay::Report>>,
+    /// Whether the report kept now is still to be given.
+    first: bool,
+}
+
+impl Reports {
+    /// The subscription to `reports`.
+    fn new(reports: watch::Receiver<Option<crate::relay::Report>>) -> Reports {
+        Reports { reports, first: true }
+    }
+
+    /// The next report: at first the latest, or the first the transport makes; then each new one as it
+    /// comes. `None` once the endpoint is closed and the reports given.
+    pub async fn next(&mut self) -> Option<crate::relay::Report> {
+        if core::mem::take(&mut self.first)
+            && let Some(report) = self.reports.borrow_and_update().clone()
+        {
+            return Some(report);
+        }
+        loop {
+            self.reports.changed().await.ok()?;
+            if let Some(report) = self.reports.borrow_and_update().clone() {
+                return Some(report);
+            }
+        }
     }
 }
 

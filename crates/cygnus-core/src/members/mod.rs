@@ -1,4 +1,4 @@
-//! # The members' table, kept (spec 007, FR-001, FR-009 to FR-018, FR-020, FR-021).
+//! # The members' table, kept (spec 007, FR-001, FR-009 to FR-018, FR-020 to FR-022).
 //!
 //! Every member of a network signs a **record** about itself ([`crate::record`]); a **replication** the
 //! application plugs in carries the records between members; this module keeps the node's **table** of
@@ -24,6 +24,13 @@
 //!   server it runs —; offered through [`Members::own`]. When the replication brings back a record of
 //!   the node's own key, newer than its own and signed by its key — a node that lost its epoch —, the
 //!   node passes that order and signs anew at once.
+//! - **Before its endpoint** (FR-022): the application may build the table itself ([`Members::new`]),
+//!   with no endpoint — to carry a network's records before the node joins it —, and bind an endpoint
+//!   with it later ([`crate::transport::Endpoint::bind_members`]), which keeps what the table holds with
+//!   no second judgement. One endpoint uses the table at a time, and only it signs the node's record: a
+//!   table no endpoint uses signs nothing, and a record of the node's key newer than its own, taken the
+//!   while, is signed past when the next endpoint gives its place. A table outlives its endpoint, for
+//!   the next one.
 //! - **Bounded** (FR-012, FR-017): a record over 64 KiB is refused before it is read; at most 4 096
 //!   records, a new key refused above that and the application told once per key.
 //!
@@ -235,7 +242,8 @@ pub enum Taken {
     Kept,
     /// It is the record already held: nothing changed.
     Same,
-    /// It is a record of the node's own key, newer than its own: the node signed past it.
+    /// It is a record of the node's own key, newer than its own: the node signed past it — at once when
+    /// an endpoint uses the table, when the next one gives its place otherwise (FR-022).
     Passed,
 }
 
@@ -359,6 +367,13 @@ struct State<S> {
     links: BTreeMap<PublicKey, usize>,
     /// The records the judgement at the start refused, each taken out of the store, and why.
     refused: Vec<(PublicKey, Error)>,
+    /// The number of the endpoint's use that holds the table, when one does (FR-022).
+    used: Option<u64>,
+    /// The uses given so far.
+    uses: u64,
+    /// Whether a record of the node's key newer than its own was passed while no endpoint used the
+    /// table: the next use signs at its place, whatever the place.
+    owed: bool,
 }
 
 impl<S> State<S> {
@@ -446,16 +461,18 @@ impl<S: Store> Shared<S> {
         let member = Member::of(&record);
         state.store.keep(record);
         state.own = Signed { order: Some(order), bytes: Some(Arc::clone(&bytes)), place };
+        state.owed = false;
         self.offered.send_replace(Some(bytes));
         vec![Change::Taken(member)]
     }
 
-    /// The node's record signed anew when `place`, as a record writes it, is not the last one's — or when
-    /// there is none yet (FR-011).
-    fn place(&self, place: &Place) {
+    /// The node's record signed anew, for the endpoint's use `id` while it holds the table, when `place`,
+    /// as a record writes it, is not the last one's — or when there is none yet, or a signature is owed
+    /// (FR-011, FR-022).
+    fn place(&self, id: u64, place: &Place) {
         let written = place.written();
         self.change(|state| {
-            if state.own.bytes.is_some() && state.own.place == written {
+            if state.used != Some(id) || (state.own.bytes.is_some() && state.own.place == written && !state.owed) {
                 return ((), Vec::new(), Vec::new());
             }
             let changes = self.sign(state, written);
@@ -501,6 +518,10 @@ impl<S: Store> Shared<S> {
         }
         self.change(|state| {
             state.ordering.pass(order);
+            if state.used.is_none() {
+                state.owed = true;
+                return (Ok(Taken::Passed), Vec::new(), Vec::new());
+            }
             let place = state.own.place.clone();
             let changes = self.sign(state, place);
             (Ok(Taken::Passed), Vec::new(), changes)
@@ -712,6 +733,50 @@ impl<S: Store> Watch<S> {
     }
 }
 
+/// The table as one endpoint uses it (FR-022): the one way to sign the node's record. Given back when
+/// the endpoint closes, or when it is dropped; once given back, it signs nothing. Its clones are the
+/// same use.
+pub(crate) struct InUse<S: Store> {
+    /// The table.
+    members: Members<S>,
+    /// The use's number.
+    id: u64,
+}
+
+impl<S: Store> Clone for InUse<S> {
+    /// The same use.
+    fn clone(&self) -> InUse<S> {
+        InUse { members: self.members.clone(), id: self.id }
+    }
+}
+
+impl<S: Store> core::ops::Deref for InUse<S> {
+    type Target = Members<S>;
+
+    /// The table.
+    fn deref(&self) -> &Members<S> {
+        &self.members
+    }
+}
+
+impl<S: Store> InUse<S> {
+    /// The node's record signed anew when `place` differs from the one it names — the endpoint's way in,
+    /// on every change of its addresses or its home relay (FR-011) —, while the use holds the table.
+    pub(crate) fn place(&self, place: &Place) {
+        self.members.0.place(self.id, place);
+    }
+
+    /// The table given back, when this use still holds it: no clone of it signs any more.
+    pub(crate) fn release(&self) {
+        self.members.0.change(|state| {
+            if state.used == Some(self.id) {
+                state.used = None;
+            }
+            ((), Vec::new(), Vec::new())
+        });
+    }
+}
+
 /// The node's table of its network's members, kept in the store `S`, shared by its handles: a clone is
 /// the same table.
 pub struct Members<S: Store = MemoryStore>(Arc<Shared<S>>);
@@ -733,11 +798,19 @@ impl<S: Store> fmt::Debug for Members<S> {
 }
 
 impl<S: Store> Members<S> {
-    /// The table of the network of root `network`, holding at most `bound` records — [`MAX_MEMBERS`] on
-    /// an endpoint — in `store`, the node proving `credentials`, every record judged by `policy`, the
-    /// node's own ordered by `ordering`. Every record `store` holds is judged again before it returns, a
-    /// signature or three for each; nothing is signed until the endpoint gives its locators.
-    pub(crate) fn new(network: PublicKey, credentials: Credentials, policy: Arc<dyn Admission>, ordering: Box<dyn Ordering>, bound: usize, store: S) -> Members<S> {
+    /// The table of the network of root `network`, in `store`, for the node proving `credentials`, every
+    /// record judged by `policy`, the node's own ordered by `ordering` (FR-021, FR-022). Every record
+    /// `store` holds is judged again before it returns — a signature or three for each, up to
+    /// [`MAX_MEMBERS`] records: seconds on a small board, so an application on an asynchronous runtime
+    /// builds it on a blocking thread —, and each one refused is taken out ([`Members::refused_at_start`]).
+    /// It then takes and judges records with no endpoint; it signs nothing until an endpoint bound with
+    /// it ([`crate::transport::Endpoint::bind_members`]) gives the node's place.
+    pub fn new(network: PublicKey, credentials: Credentials, policy: Arc<dyn Admission>, ordering: Box<dyn Ordering>, store: S) -> Members<S> {
+        Members::bounded(network, credentials, policy, ordering, MAX_MEMBERS, store)
+    }
+
+    /// [`Members::new`], holding at most `bound` records.
+    pub(crate) fn bounded(network: PublicKey, credentials: Credentials, policy: Arc<dyn Admission>, ordering: Box<dyn Ordering>, bound: usize, store: S) -> Members<S> {
         let state = State {
             store,
             bound,
@@ -747,6 +820,9 @@ impl<S: Store> Members<S> {
             told: BTreeSet::new(),
             links: BTreeMap::new(),
             refused: Vec::new(),
+            used: None,
+            uses: 0,
+            owed: false,
         };
         let (changes, _) = broadcast::channel(CHANGES);
         let (offered, _) = watch::channel(None);
@@ -755,10 +831,31 @@ impl<S: Store> Members<S> {
         Members(shared)
     }
 
-    /// The node's record signed anew when `place` differs from the one it names — the endpoint's way in,
-    /// on every change of its addresses or its home relay (FR-011).
-    pub(crate) fn place(&self, place: &Place) {
-        self.0.place(place);
+    /// The root key of the table's network.
+    pub fn network(&self) -> PublicKey {
+        self.0.network
+    }
+
+    /// The credentials of the node whose table it is.
+    pub(crate) fn credentials(&self) -> &Credentials {
+        &self.0.credentials
+    }
+
+    /// The policy that judges its records.
+    pub(crate) fn policy(&self) -> Arc<dyn Admission> {
+        Arc::clone(&self.0.policy)
+    }
+
+    /// The table in use by one endpoint (FR-022), or `None` while another uses it.
+    pub(crate) fn used(&self) -> Option<InUse<S>> {
+        self.0.change(|state| {
+            if state.used.is_some() {
+                return (None, Vec::new(), Vec::new());
+            }
+            state.uses += 1;
+            state.used = Some(state.uses);
+            (Some(InUse { members: self.clone(), id: state.uses }), Vec::new(), Vec::new())
+        })
     }
 
     /// The locators and the home relays the table holds for `key`, none when it holds no record of it
