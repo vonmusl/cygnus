@@ -1097,3 +1097,139 @@ async fn relays_declared_anew_are_refused_whole() {
     held.close().await;
     assert!(matches!(held.set_relays(crate::relay::Relays::default()).await, Err(Error::Closed)));
 }
+
+/// Spec 004 FR-048, US9 scenario 3: a round trip handed to a dial is taken within 1 ms and 333 ms; a
+/// dial that hands none starts from the transport's own.
+#[test]
+fn a_dial_starts_from_a_round_trip_within_its_bounds() {
+    assert_eq!(Dial::default().initial_rtt(), None);
+    assert_eq!(Dial::with_rtt(Duration::ZERO).initial_rtt(), Some(Dial::SHORTEST));
+    assert_eq!(Dial::with_rtt(Duration::from_micros(200)).initial_rtt(), Some(Duration::from_millis(1)));
+    assert_eq!(Dial::with_rtt(Duration::from_millis(12)).initial_rtt(), Some(Duration::from_millis(12)));
+    assert_eq!(Dial::with_rtt(Duration::from_secs(5)).initial_rtt(), Some(Duration::from_millis(333)));
+    assert_eq!(Dial::with_rtt(Dial::LONGEST).initial_rtt(), Some(Dial::LONGEST));
+}
+
+/// Spec 004 FR-048, US9 scenario 1: a dial from a round trip opens on the application's protocol and on
+/// the members', each connection carrying a message; the first tells the smoothed round trip of its
+/// path, which the second dial starts from.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dial_from_a_round_trip_opens_on_either_protocol() {
+    let a = endpoint_with("node-a", serving(), Arc::new(everyone())).await;
+    let b = endpoint_with("node-b", serving(), Arc::new(everyone())).await;
+    let locators = at(&b);
+    let (dialed, accepted) = tokio::join!(a.dial_with(key("node-b"), &locators, Dial::with_rtt(Duration::from_millis(5))), b.accept());
+    let (dialed, accepted) = (dialed.expect("dialed from a round trip"), accepted.expect("accepted"));
+    send_all(&dialed, &[b"measured".to_vec()]).await;
+    assert_eq!(receive_all(&accepted).await, vec![b"measured".to_vec()]);
+    let rtt = dialed.rtt().expect("a path in use");
+    assert!(rtt < Dial::LONGEST, "measured on loopback: {rtt:?}");
+    println!("a dial from a round trip: {rtt:?} measured on loopback, handed to the next dial");
+    let (linked, taken) = tokio::join!(a.dial_members_with(key("node-b"), &locators, Dial::with_rtt(rtt)), b.accept_members());
+    let (linked, taken) = (linked.expect("a members' connection dialed from a round trip"), taken.expect("accepted"));
+    send_all(&linked, &[b"linked".to_vec()]).await;
+    assert_eq!(receive_all(&taken).await, vec![b"linked".to_vec()]);
+}
+
+/// A hop on loopback to `to`, and the task that carries through it: what the hop is sent is dropped for
+/// `quiet` after its first packet, then carried to `to`; what `to` answers goes back to the last sender.
+async fn lossy(to: SocketAddr, quiet: Duration) -> (SocketAddr, tokio::task::JoinHandle<()>) {
+    let outer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("the hop's outer socket");
+    let inner = tokio::net::UdpSocket::bind("127.0.0.1:0").await.expect("the hop's inner socket");
+    inner.connect(to).await.expect("the hop's way on");
+    let hop = outer.local_addr().expect("the hop's address");
+    let carrying = tokio::spawn(async move {
+        let (mut sender, mut first) = (None, None::<std::time::Instant>);
+        let (mut up, mut down) = (vec![0u8; 65_536], vec![0u8; 65_536]);
+        loop {
+            tokio::select! {
+                Ok((length, from)) = outer.recv_from(&mut up) => {
+                    sender = Some(from);
+                    if first.get_or_insert_with(std::time::Instant::now).elapsed() >= quiet {
+                        let _ = inner.send(&up[..length]).await;
+                    }
+                }
+                Ok(length) = inner.recv(&mut down) => {
+                    if let Some(sender) = sender {
+                        let _ = outer.send_to(&down[..length], sender).await;
+                    }
+                }
+            }
+        }
+    });
+    (hop, carrying)
+}
+
+/// Spec 004 FR-048, US9 scenario 2, SC-011: every packet the dialing end sends in the first 50 ms of a
+/// dial lost, a dial from a round trip of 10 ms sends again within about 100 ms and opens in under
+/// 500 ms; one from none sends again only after about a second. Timed: it runs alone.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "timed: it runs alone, after the parallel run"]
+async fn a_dial_from_a_round_trip_recovers_a_lost_opening_sooner() {
+    let b = endpoint_with("node-b", options(), Arc::new(everyone())).await;
+    let mut took = Vec::new();
+    for (name, dial) in [("node-a", Dial::with_rtt(Duration::from_millis(10))), ("node-c", Dial::default())] {
+        let a = endpoint_with(name, options(), Arc::new(everyone())).await;
+        let (hop, carrying) = lossy(at(&b)[0], Duration::from_millis(50)).await;
+        let start = std::time::Instant::now();
+        let through = [hop];
+        let (dialed, accepted) = tokio::join!(a.dial_with(key("node-b"), &through, dial), b.accept());
+        took.push(start.elapsed());
+        let (dialed, accepted) = (dialed.unwrap_or_else(|error| panic!("{name} dialing through the hop: {error}")), accepted.expect("accepted"));
+        send_all(&dialed, &[name.as_bytes().to_vec()]).await;
+        assert_eq!(receive_all(&accepted).await, vec![name.as_bytes().to_vec()]);
+        carrying.abort();
+    }
+    println!("the first 50 ms lost: opened {:?} after a dial from 10 ms, {:?} after one from none", took[0], took[1]);
+    assert!(took[0] < Duration::from_millis(500), "from 10 ms: {:?}", took[0]);
+    assert!(took[1] >= Duration::from_millis(900), "from none: {:?}", took[1]);
+}
+
+/// How many "destination unreachable" the kernel sent over IPv4, from its counters.
+fn unreachables_sent() -> u64 {
+    let counters = std::fs::read_to_string("/proc/net/snmp").expect("the kernel's counters");
+    let mut icmp = counters.lines().filter(|line| line.starts_with("Icmp:"));
+    let (names, values) = (icmp.next().expect("the names"), icmp.next().expect("the values"));
+    let column = names.split_whitespace().position(|name| name == "OutDestUnreachs").expect("the column");
+    values.split_whitespace().nth(column).and_then(|value| value.parse().ok()).expect("a count")
+}
+
+/// Spec 004 FR-049, US9 scenario 4, SC-012: a peer gone with no close — on a runtime of one thread, which
+/// runs nothing once its `block_on` returns, dropped, then its endpoint and connection dropped where no
+/// runtime runs, so nothing is left to send a close — has its kernel answer the
+/// connection's heartbeats with "port unreachable"; the connection ends only by its silence, no sooner
+/// than the idle time — and within a heartbeat after it, since the idle timer starts again when the
+/// first heartbeat goes out after the last packet received (RFC 9000 §10.1).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peer_gone_ends_by_silence_whatever_its_kernel_answers() {
+    let idle = Duration::from_secs(7);
+    let timed = Options { idle, ..options() };
+    let a = endpoint_with("node-a", timed.clone(), Arc::new(everyone())).await;
+    let (reached, locators) = tokio::sync::oneshot::channel();
+    let (went, gone) = tokio::sync::oneshot::channel();
+    let peer = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("the peer's runtime");
+        let held = runtime.block_on(async {
+            let b = endpoint_with("node-b", timed, Arc::new(everyone())).await;
+            reached.send(at(&b)).expect("the test waits");
+            let accepted = b.accept().await.expect("accepted");
+            assert_eq!(receive_all(&accepted).await, vec![b"before".to_vec()]);
+            (b, accepted)
+        });
+        drop(runtime);
+        drop(held);
+        went.send(std::time::Instant::now()).expect("the test waits");
+    });
+    let locators = locators.await.expect("the peer's locators");
+    let before = unreachables_sent();
+    let dialed = a.dial(key("node-b"), &locators).await.expect("dialed");
+    send_all(&dialed, &[b"before".to_vec()]).await;
+    let gone = gone.await.expect("the peer gone");
+    let ended = tokio::time::timeout(idle * 3, dialed.closed()).await.expect("ended within three times the idle time");
+    let (since, after) = (gone.elapsed(), unreachables_sent());
+    println!("a peer gone: {ended:?} {since:?} after, the idle time being {idle:?}; the kernel sent {} unreachables meanwhile", after - before);
+    assert_eq!(ended, Ended::Silent);
+    assert!(since >= idle - Duration::from_secs(1), "ended {since:?} after the peer went, the idle time being {idle:?}");
+    assert!(after > before, "the kernel answered the heartbeats with port unreachable");
+    peer.join().expect("the peer's thread");
+}
