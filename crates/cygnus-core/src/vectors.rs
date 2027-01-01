@@ -1,9 +1,9 @@
 //! # The stable profile's vectors, read for the tests (spec 004, FR-050, SC-013).
 //!
 //! The bytes of the stable profile `cygnus-stable-v1` — the ALPN's form, the admission message and its
-//! verdict, the close codes, a stream's framing, links and chains, a revocation list, a member's record
-//! — are published in `vectors/stable-v1/`, shipped in the crate's package, and `docs/wire.md` describes
-//! each. A line `= name` opens a vector; the lines after it are its bytes in hexadecimal, white space
+//! verdict, the close codes, a stream's framing, links and chains, a revocation list, a member's record,
+//! the introduction protocol's messages — are published in `vectors/stable-v1/`, shipped in the crate's
+//! package, and `docs/wire.md` describes each. A line `= name` opens a vector; the lines after it are its bytes in hexadecimal, white space
 //! ignored; a line opened by `#` is a comment (research R2 of feature 041). Every vector is checked by
 //! a test of the module whose bytes it holds, which goes over every vector of its file and refuses one
 //! it does not know; no vector is ever edited to make a test pass.
@@ -15,12 +15,13 @@ use alloc::vec::Vec;
 use crate::identity::hex_bytes;
 
 /// The profile's files, by name, as the package ships them.
-pub(crate) const FILES: [(&str, &str); 5] = [
+pub(crate) const FILES: [(&str, &str); 6] = [
     ("keys", include_str!("../vectors/stable-v1/keys.hex")),
     ("links", include_str!("../vectors/stable-v1/links.hex")),
     ("revocations", include_str!("../vectors/stable-v1/revocations.hex")),
     ("records", include_str!("../vectors/stable-v1/records.hex")),
     ("transport", include_str!("../vectors/stable-v1/transport.hex")),
+    ("introduce", include_str!("../vectors/stable-v1/introduce.hex")),
 ];
 
 /// The vectors of the profile's file `text`, in their order, each with its name; a name twice, bytes
@@ -72,7 +73,7 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.chunks(32).map(|line| line.iter().map(|byte| alloc::format!("{byte:02x}")).collect::<String>()).collect::<Vec<_>>().join("\n")
 }
 
-/// SC-013: the profile's five files read, each vector's name once across them all, none empty.
+/// SC-013: the profile's files read, each vector's name once across them all, none empty.
 #[test]
 fn every_file_reads_and_every_name_is_once() {
     let mut names = BTreeMap::new();

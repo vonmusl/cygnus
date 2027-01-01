@@ -50,7 +50,7 @@
 //!                                                                    # the network's own
 //!
 //! [[access.rules]]
-//! direction = "in"             # control, in, out or relay
+//! direction = "in"             # control, in, out, relay or introduce
 //! peers = ["root:<64 hexadecimal digits>", "group:staff"]
 //! via = "direct"               # optional: direct or relay
 //! underlay = ["192.0.2.0/24"]  # optional: the networks the peer's outer address may lie in
@@ -81,6 +81,16 @@
 //! [[relays.dial]]              # what it reaches others through: at most 16; left out, the home relays
 //! url = "https://relay.example.org"
 //! webpki = true                # a stock relay checked under the Web PKI, which applies no rule
+//!
+//! [introductions]              # spec 013, FR-020 to FR-024
+//! speaks = false               # true speaks the introduction protocol
+//! alpn = "cygnus-introduce"
+//! wait = "30s"                 # an introduction's answer, then its dial; 1s to 5m
+//! held = 16                    # introductions held at once; 1 to 64
+//!
+//! [[introductions.relays]]     # where the node may go for an introduction: at most 4, none by default
+//! url = "https://relay.example.org"
+//! webpki = true                # or: key = "<64 hexadecimal digits>"
 //! ```
 //!
 //! A node that runs a relay server names it under `[endpoint]`, as `serves = "https://…"`, and its
@@ -92,7 +102,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Config, Error, Found, Named, Options, Window};
+use super::{Config, Error, Found, Introductions, Named, Options, Window};
 use crate::relay::{self, Check, Relay, RelayUrl, Relays};
 use crate::access::{Access, Direction, Prefix as Network, Rule, Selector, Via};
 use crate::admission::GroupName;
@@ -125,6 +135,26 @@ struct File {
     /// The relays.
     #[serde(default)]
     relays: RelaysEntry,
+    /// The introductions.
+    #[serde(default)]
+    introductions: IntroductionsEntry,
+}
+
+/// `[introductions]`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct IntroductionsEntry {
+    /// Whether the endpoint speaks the introduction protocol.
+    speaks: Option<bool>,
+    /// The protocol's name.
+    alpn: Option<String>,
+    /// The wait.
+    wait: Option<String>,
+    /// How many at once.
+    held: Option<u8>,
+    /// `[[introductions.relays]]`.
+    #[serde(default)]
+    relays: Vec<RelayEntry>,
 }
 
 /// `[relays]`.
@@ -369,8 +399,22 @@ fn relays_of(entry: RelaysEntry) -> Result<Relays, Error> {
     Ok(Relays { home, dial, measure: entry.measure })
 }
 
-/// The options of `[endpoint]`, `[found]` and `[relays]`, each left out taking its default.
-fn options(endpoint: Endpoint, found: FoundEntry, relays: RelaysEntry) -> Result<Options, Error> {
+/// What `[introductions]` says, each relay read.
+fn introductions_of(entry: IntroductionsEntry) -> Result<Introductions, Error> {
+    let defaults = Introductions::default();
+    let relays = entry.relays.iter().map(|relay| relay_of("introductions.relays", relay)).collect::<Result<Vec<_>, _>>()?;
+    Ok(Introductions {
+        speaks: entry.speaks.unwrap_or(defaults.speaks),
+        alpn: entry.alpn.map_or(defaults.alpn, String::into_bytes),
+        relays,
+        wait: entry.wait.map_or(Ok(defaults.wait), |text| duration("introductions.wait", &text))?,
+        held: entry.held.unwrap_or(defaults.held),
+    })
+}
+
+/// The options of `[endpoint]`, `[found]`, `[relays]` and `[introductions]`, each left out taking its
+/// default.
+fn options(endpoint: Endpoint, found: FoundEntry, relays: RelaysEntry, introductions: IntroductionsEntry) -> Result<Options, Error> {
     let defaults = Options::default();
     let listen = match endpoint.listen {
         Some(text) => text.parse::<SocketAddr>().map_err(|_| invalid("endpoint.listen", text, "an IP address and a port, such as [::]:7523"))?,
@@ -401,6 +445,7 @@ fn options(endpoint: Endpoint, found: FoundEntry, relays: RelaysEntry) -> Result
         found: found_of(found)?,
         relays: relays_of(relays)?,
         serves: endpoint.serves.as_deref().map(url_at).transpose()?,
+        introductions: introductions_of(introductions)?,
     };
     options.validate()?;
     Ok(options)
@@ -441,7 +486,7 @@ impl Config {
             line: error.span().map_or(0, |span| line_of(text, span.start)),
             reason: error.message().to_string(),
         })?;
-        let options = options(file.endpoint, file.found, file.relays)?;
+        let options = options(file.endpoint, file.found, file.relays, file.introductions)?;
         let key_text = Zeroizing::new(file.identity.key);
         let key = IdentityKey::from_pkcs8_pem(&key_text).map_err(|_| invalid("identity.key", "(not shown)", "a PKCS #8 Ed25519 private key in PEM"))?;
         let chain = chain_of(file.identity.chain.as_deref())?;

@@ -782,6 +782,30 @@ async fn a_private_network_in_three_rules() {
     assert_eq!(a.dial(key("direct"), &at(&nobody)).await.unwrap_err().refusal(), Some(Refusal::Policy(NO_RULE)));
 }
 
+/// Spec 004 FR-052, spec 003 FR-019: a dial that names another network asks to be admitted there; a
+/// peer that presents any other network is refused by the dialing end itself, before its policy is
+/// asked, with code 1 and a reason that names the network asked for; the dial that names the peer's own
+/// network goes on to the policy (how `Access` judges it: `access::tests`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dial_naming_another_network_is_refused_before_the_policy() {
+    let b = endpoint_with("node-b", options(), Arc::new(Judge::new(|_: &crate::admission::Candidate| Ok(None)))).await;
+    let asked = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&asked);
+    let judged = Judge::new(move |_: &crate::admission::Candidate| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Ok(None)
+    });
+    let a = endpoint_with("node-a", options(), Arc::new(judged)).await;
+    let error = a.dial_with(key("node-b"), &at(&b), Dial::default().in_network(key("other-root"))).await.expect_err("node-b presents the root's network");
+    assert!(matches!(&error, Error::Barred { refused, .. } if refused.code() == NO_RULE && refused.reason().contains(&key("other-root").to_string())), "{error}");
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "the policy is never asked");
+    let locators = at(&b);
+    let (dialed, accepted) = tokio::join!(a.dial_with(key("node-b"), &locators, Dial::default().in_network(key("root"))), b.accept());
+    assert_eq!(dialed.expect("its own network, named").peer().network(), key("root"));
+    assert_eq!(accepted.expect("accepted").peer().public_key(), key("node-a"));
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "the policy judged the dial it let through");
+}
+
 /// 64 connections to `accepting`, the node `name`: 32 from each of `first` and `second`.
 async fn sixty_four(first: &Endpoint, second: &Endpoint, accepting: &Endpoint, name: &str) -> Vec<(Connection, Connection)> {
     let mut connections = Vec::with_capacity(64);
@@ -1283,6 +1307,15 @@ fn the_stable_profile_bytes_of_a_connection_are_as_published() {
         assert_eq!(made, bytes, "{name}");
     }
     assert_eq!((refusal(&vector("close-normal")), refusal(&vector("close-too-long"))), (None, None), "neither a refusal");
+}
+
+/// Spec 013 FR-023, FR-025: the code a member that takes introductions closes an uninvited key's
+/// connection with is the profile's vector `close-not-introduced`, and reads back as that refusal.
+#[test]
+fn an_uninvited_key_is_closed_with_its_own_code() {
+    let published = crate::vectors::vector("close-not-introduced");
+    assert_eq!(Refusal::NotIntroduced.code().map(u64::to_be_bytes).map(|code| code.to_vec()), Some(published.clone()));
+    assert_eq!(Refusal::of_code(u64::from_be_bytes(published.try_into().expect("a code in 8 bytes"))), Some(Refusal::NotIntroduced));
 }
 
 /// Spec 004 FR-050, US10 scenario 3: a stream opened with the tag 7, carrying the message "cygnus", the

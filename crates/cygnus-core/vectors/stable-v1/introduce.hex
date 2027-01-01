@@ -1,0 +1,90 @@
+# cygnus-stable-v1 — the introduction protocol (spec 013, FR-020, FR-025). docs/wire.md describes
+# every vector.
+#
+# The protocol's name and version, as the ALPN carries them: the name, "/", the version in decimal
+# digits; cygnus-introduce by default.
+
+= alpn-introduce-1
+6379676e75732d696e74726f647563652f31
+
+# Each request is a stream the asking end opens, tag 0, one message each way, framed as a stream's
+# messages are (transport.hex, stream). These are the messages, each whole. The keys are those of
+# keys.hex; the relay is https://relay.example.net, its URL's length in two bytes, big-endian, then
+# its UTF-8, in its canonical form.
+
+# asker -> introducer: which members does your other network hold?
+= ask-members
+01
+
+# introducer -> asker: the count (2 bytes, big-endian), then each key, in ascending order
+# (here member and lists of keys.hex)
+= members
+020002ca93ac1705187071d67b83c7ff0efe8108e8ec4530575d7726879333db
+dabe7ced4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac
+8737d1
+
+# a list with no member
+= members-none
+020000
+
+# asker -> introducer: introduce me to member, at the relay
+= introduce
+03ed4928c628d1c2c6eae90338905995612959273a5c63f93636c14614ac8737
+d1001968747470733a2f2f72656c61792e6578616d706c652e6e6574
+
+# introducer -> asker: the member is there, a member of the network of root
+= introduced
+048a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f
+5c
+
+# introducer -> member: expect issuer, the asker, at the relay
+= expect
+058139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b3
+94001968747470733a2f2f72656c61792e6578616d706c652e6e6574
+
+# member -> introducer: at the relay
+= there
+06
+
+# any end that answers: refused, and why (1 byte)
+
+# not served here
+= refused-1
+0701
+
+# no such member
+= refused-2
+0702
+
+# the member did not answer
+= refused-3
+0703
+
+# a relay not listed
+= refused-4
+0704
+
+# at the ceiling
+= refused-5
+0705
+
+# at another relay
+= refused-6
+0706
+
+# garbled or unexpected
+= refused-7
+0707
+
+# the relay held by another endpoint of the member's key
+= refused-8
+0708
+
+# the relay not reached within the wait
+= refused-9
+0709
+
+# The code a member that takes introductions closes a connection with when its key is not introduced
+# and it comes through a relay or from outside the network: 2^32 + 8, as transport.hex writes a code.
+= close-not-introduced
+0000000100000008

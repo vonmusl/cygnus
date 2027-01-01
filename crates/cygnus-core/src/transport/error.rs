@@ -96,6 +96,9 @@ pub enum Refusal {
     Protocol,
     /// The dialing end asked for another key than the one that answered.
     WrongPeer,
+    /// A member that takes introductions refused a key it was not introduced to, come through a relay
+    /// or from outside its network (spec 013, FR-023).
+    NotIntroduced,
 }
 
 /// The base of the codes the endpoint closes a connection with: above every code an application gives
@@ -114,6 +117,7 @@ impl Refusal {
             Refusal::Garbled => 5,
             Refusal::Late => 6,
             Refusal::Revoked => 7,
+            Refusal::NotIntroduced => 8,
             Refusal::Protocol | Refusal::WrongPeer => return None,
         };
         Some(OWN + number)
@@ -125,7 +129,7 @@ impl Refusal {
         if let Some(policy) = number.checked_sub(POLICY).and_then(|policy| u16::try_from(policy).ok()) {
             return Some(Refusal::Policy(policy));
         }
-        [Refusal::LeafNotProven, Refusal::Garbled, Refusal::Late, Refusal::Revoked].into_iter().find(|refusal| refusal.code() == Some(code))
+        [Refusal::LeafNotProven, Refusal::Garbled, Refusal::Late, Refusal::Revoked, Refusal::NotIntroduced].into_iter().find(|refusal| refusal.code() == Some(code))
     }
 }
 
@@ -198,6 +202,15 @@ pub enum Error {
     /// The members' protocol was asked for, and the endpoint does not serve it (spec 007, FR-001).
     #[error("the members' protocol is not served: the configuration leaves it off")]
     Unserved,
+    /// The introduction protocol was asked for, and the endpoint does not speak it (spec 013, FR-020).
+    #[error("the introduction protocol is not spoken: the configuration leaves it off")]
+    Unspoken,
+    /// An introduction was asked at a relay the endpoint does not declare (spec 013, FR-024).
+    #[error("an introduction at {url} is not asked: the endpoint declares no such relay")]
+    NotDeclared {
+        /// The relay.
+        url: crate::relay::RelayUrl,
+    },
     /// The members' table handed to the bind is of another network than the one the endpoint asks to
     /// be admitted to (spec 007, FR-022).
     #[error("binding the endpoint with the members' table of network {table} failed: the endpoint asks to be admitted to network {asked}")]
@@ -290,6 +303,22 @@ pub enum Error {
         /// Why.
         refused: Refused,
     },
+    /// A member that takes introductions refused the peer: it was not introduced to its key, and it
+    /// comes through a relay or from outside the member's network (spec 013, FR-023).
+    #[error("{at} is refused: its key is not introduced, and it comes through a relay or from outside the network")]
+    NotIntroduced {
+        /// The connection.
+        at: At,
+    },
+    /// A request of the introduction protocol was refused, by the other end or by this one, or its
+    /// answer was not one (spec 013, FR-020 to FR-024).
+    #[error("the introduction over {at} is refused: {why}")]
+    Introduction {
+        /// The connection.
+        at: At,
+        /// Why.
+        why: crate::introduce::Why,
+    },
     /// The peer refused this end, at admission or before.
     #[error("{at} was refused by the peer{}", .refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default())]
     RefusedBy {
@@ -357,6 +386,7 @@ impl Error {
             Error::LeafNotProven { .. } => Some(Refusal::LeafNotProven),
             Error::Barred { refused, .. } => Some(Refusal::Policy(refused.code())),
             Error::Timeout { .. } => Some(Refusal::Late),
+            Error::NotIntroduced { .. } => Some(Refusal::NotIntroduced),
             _ => None,
         }
     }

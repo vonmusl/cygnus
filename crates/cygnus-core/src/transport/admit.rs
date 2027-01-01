@@ -17,14 +17,23 @@
 //! connection with the refusal's code. So neither application learns of a connection until both ends
 //! have admitted each other.
 //!
+//! **Asked for, and introduced.** A dial may ask for another network than the endpoint's own, one the
+//! policy declares (spec 003 FR-019, spec 004 FR-052): its admission message names that network's root,
+//! and a peer that presents any other is refused before the policy reads it. On a member that takes
+//! introductions (spec 013, FR-023), a connection that comes through a relay, or from outside the
+//! member's network, must be introduced: it is refused before the policy reads it, closed with the code
+//! *not introduced*, when it is not, and its introducer is told to the policy when it is.
+//!
 //! **Then the data**: only now does the dial or the accept give the connection.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
 use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadError, ReadExactError, RecvStream, SendStream, VarInt, WriteError};
 
+use super::introductions::{self, Taking};
 use super::{path_of, At, Error, Garbled, Judged, Peer, Refusal, Side};
-use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose};
+use crate::access::NO_RULE;
+use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose, Refused};
 use crate::chain::{Chain, MAX_CHAIN_BYTES};
 use crate::identity::PublicKey;
 
@@ -43,6 +52,17 @@ const UNKNOWN_CA_ALERT: u8 = 48;
 const PROTOCOL_ALERT: u8 = 120;
 
 
+/// The protocol a connection is admitted for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Protocol {
+    /// The application's.
+    Application,
+    /// The members' (spec 007, FR-001).
+    Members,
+    /// The introduction protocol (spec 013, FR-020).
+    Introduce,
+}
+
 /// What one end admits a peer by, and what it presents.
 #[derive(Clone)]
 pub(crate) struct Admission {
@@ -54,9 +74,24 @@ pub(crate) struct Admission {
     pub(crate) versions: Vec<u16>,
     /// This end's admission message.
     pub(crate) own: Arc<[u8]>,
-    /// Whether it admits peers to the members' protocol rather than the application's (spec 007,
-    /// FR-001).
-    pub(crate) members: bool,
+    /// The protocol it admits peers to.
+    pub(crate) protocol: Protocol,
+    /// The network a dial asks for, when it is not the endpoint's own (spec 003, FR-019).
+    pub(crate) asked: Option<PublicKey>,
+    /// The introductions of a member that takes them (spec 013, FR-023).
+    pub(super) taking: Option<Arc<Taking>>,
+}
+
+impl Admission {
+    /// The admission of a dial that asks for the network of root `network`: its message names that
+    /// root in place of the endpoint's own, and only a peer that presents it is admitted.
+    pub(crate) fn asking(&self, network: PublicKey) -> Admission {
+        let mut own = self.own.to_vec();
+        if let Some(root) = own.get_mut(1..=NETWORK) {
+            root.copy_from_slice(&network.to_bytes());
+        }
+        Admission { own: own.into(), asked: Some(network), ..self.clone() }
+    }
 }
 
 /// A connection that has opened: the transport's connection, the peer it proved, the version agreed,
@@ -268,11 +303,20 @@ fn unsound(chain: &Chain) -> Option<usize> {
     }
 }
 
+/// The refusal of a peer that presents `network` to a dial that asks for `asked`, the connection
+/// closed with the policy's code of *no rule*, as a policy refuses a network not its own.
+fn other_network(at: &At, quic: &Quic, network: &PublicKey, asked: &PublicKey) -> Error {
+    close(quic, Refusal::Policy(NO_RULE));
+    Error::Barred { at: *at, refused: Refused::new(NO_RULE, format!("the peer presents network {network}, not network {asked}, the one the dial asks for")) }
+}
+
 /// The peer that `presented` its chain and network, on `quic` whose handshake proved `proven` and agreed
 /// `version`, admitted (FR-004): every link of its chain verified, its leaf, when it has one, the proven
-/// key, and `admission`'s policy admitting it as a candidate for what the connection is for, from this
-/// end's side, on the path the connection takes — the policy then following it, every later verdict
-/// going to `on`. A refused peer has its connection closed with the refusal's code.
+/// key, the network the dial asks for when it names one, its introduction on a member that takes them
+/// (spec 013, FR-023), and `admission`'s policy admitting it as a candidate for what the connection is
+/// for, from this end's side, on the path the connection takes, with its introducer — the policy then
+/// following it, every later verdict going to `on`. A refused peer has its connection closed with the
+/// refusal's code.
 fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, proven: PublicKey, version: u16, on: OnVerdict) -> Result<(Peer, Hold), Error> {
     let Presented { network, chain } = presented;
     if let Some(place) = unsound(&chain) {
@@ -285,12 +329,32 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, p
         close(quic, Refusal::LeafNotProven);
         return Err(Error::LeafNotProven { at: *at, leaf });
     }
-    let purpose = if admission.members { Purpose::Members } else { Purpose::Application { version } };
-    let candidate = Candidate::new(proven, chain, network, purpose, at.side, path_of(quic));
+    if let Some(asked) = &admission.asked
+        && network != *asked
+    {
+        return Err(other_network(at, quic, &network, asked));
+    }
+    let path = path_of(quic);
+    let introduced = match &admission.taking {
+        Some(taking) => introductions::introduced(at, taking, quic, &path, &chain, &proven)?,
+        None => None,
+    };
+    let purpose = match admission.protocol {
+        Protocol::Application => Purpose::Application { version },
+        Protocol::Members => Purpose::Members,
+        Protocol::Introduce => Purpose::Introduce,
+    };
+    let candidate = Candidate::new(proven, chain, network, purpose, at.side, path).introduced_by(introduced.map(|(_, introducer)| introducer));
     let (group, hold) = admission.policy.admit(&candidate, on).map_err(|refused| {
         close(quic, Refusal::Policy(refused.code()));
         Error::Barred { at: *at, refused }
     })?;
+    if let (Some(taking), Some((id, _))) = (&admission.taking, introduced)
+        && !taking.came(id, quic)
+    {
+        close(quic, Refusal::NotIntroduced);
+        return Err(Error::NotIntroduced { at: *at });
+    }
     Ok((Peer::new(proven, candidate.chain().clone(), network, group), hold))
 }
 

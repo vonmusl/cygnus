@@ -88,10 +88,10 @@ pub enum Path {
     Record,
 }
 
-/// What a connection is for: the application's protocol at a version, or the members' protocol, which
-/// carries a network's records and revocation lists (spec 007, FR-002) — so that one policy can treat
-/// each apart —; or no connection, but a relay the network announces, judged before the node uses it
-/// (spec 013, FR-001).
+/// What a connection is for: the application's protocol at a version, the members' protocol, which
+/// carries a network's records and revocation lists (spec 007, FR-002), or the introduction protocol
+/// (spec 013, FR-020) — so that one policy can treat each apart —; or no connection, but a relay the
+/// network announces, judged before the node uses it (spec 013, FR-001).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Purpose {
     /// The application's protocol, at the version agreed.
@@ -104,11 +104,15 @@ pub enum Purpose {
     /// A member that serves as a relay, judged before the node goes through it: on the path
     /// [`Path::Record`], from its record.
     Relay,
+    /// The introduction protocol, by which an asker is introduced to a member of a network it is not
+    /// in (spec 013, FR-020).
+    Introduce,
 }
 
 /// A peer to judge: the key its handshake proved, its chain — every link verified, the leaf that key, or
 /// no link when the key is an authority —, the network it asks to be admitted to, what the connection
-/// is for, which side this end is, and the path the connection takes when it is judged.
+/// is for, which side this end is, the path the connection takes when it is judged, and — for a peer
+/// a member admits under an introduction — who introduced it.
 #[derive(Clone, Debug)]
 pub struct Candidate {
     /// The proven key.
@@ -123,13 +127,20 @@ pub struct Candidate {
     side: Side,
     /// The connection's path.
     path: Path,
+    /// The introducer that introduced it, when it is admitted under an introduction.
+    introduced: Option<PublicKey>,
 }
 
 impl Candidate {
     /// The candidate of `key`, its checked `chain`, asking for `network`, for `purpose`, this end on
     /// `side`, on `path` — built by the transport alone.
     pub(crate) fn new(key: PublicKey, chain: Chain, network: PublicKey, purpose: Purpose, side: Side, path: Path) -> Candidate {
-        Candidate { key, chain, network, purpose, side, path }
+        Candidate { key, chain, network, purpose, side, path, introduced: None }
+    }
+
+    /// The candidate, introduced by `introducer` (spec 003, FR-020).
+    pub(crate) fn introduced_by(self, introducer: Option<PublicKey>) -> Candidate {
+        Candidate { introduced: introducer, ..self }
     }
 
     /// The key its handshake proved.
@@ -160,6 +171,12 @@ impl Candidate {
     /// The path the connection takes as it is judged.
     pub fn path(&self) -> Path {
         self.path
+    }
+
+    /// The key of the introducer that introduced the peer, when a member admits it under an
+    /// introduction that holds (spec 003, FR-020; spec 013, FR-023); `None` otherwise.
+    pub fn introduced(&self) -> Option<PublicKey> {
+        self.introduced
     }
 }
 

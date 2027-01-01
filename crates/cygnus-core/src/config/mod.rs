@@ -19,7 +19,7 @@ use crate::access::Access;
 use crate::identity::PublicKey;
 use crate::lists::Whitelist;
 use crate::members::MAX_LOCATORS;
-use crate::relay::{RelayUrl, Relays};
+use crate::relay::{Relay, RelayUrl, Relays, MAX_HOME};
 use crate::tls::Credentials;
 
 /// The port an endpoint listens on by default. Only a fallback: every endpoint may listen
@@ -104,6 +104,55 @@ pub struct Options {
     pub relays: Relays,
     /// The relay server the node runs, which its record announces (spec 013, FR-001); none by default.
     pub serves: Option<RelayUrl>,
+    /// Whether the endpoint speaks the introduction protocol, and what it takes of it (spec 013, FR-020
+    /// to FR-024); off by default.
+    pub introductions: Introductions,
+}
+
+/// What an endpoint does of introductions (spec 005, FR-007; spec 013, FR-020 to FR-024): whether it
+/// speaks the protocol — to ask an introducer, to be one, or to take introductions —, under which name,
+/// and, for a member that takes introductions, the relays it may go to for them, how long an
+/// introduction waits, and how many it holds at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Introductions {
+    /// Whether the endpoint speaks the introduction protocol; off by default.
+    pub speaks: bool,
+    /// The protocol's name, as both ends name it in the handshake with its version; `cygnus-introduce`
+    /// by default, never the application protocol's nor the members'.
+    pub alpn: Vec<u8>,
+    /// The relays the node may go to for an introduction, at most [`MAX_HOME`]; none by default, and
+    /// with none it takes no introduction. A node that takes introductions declares no home relay of
+    /// its own, and does not only measure.
+    pub relays: Vec<Relay>,
+    /// How long an introduction waits for its answer, and then for its dial; 30 s by default, from
+    /// [`Introductions::SHORTEST`] to [`Introductions::LONGEST`].
+    pub wait: Duration,
+    /// How many introductions the node holds at once, all at one relay; 16 by default, 1 to
+    /// [`Introductions::MOST`].
+    pub held: u8,
+}
+
+impl Introductions {
+    /// The shortest wait.
+    pub const SHORTEST: Duration = Duration::from_secs(1);
+
+    /// The longest wait.
+    pub const LONGEST: Duration = Duration::from_secs(300);
+
+    /// The most introductions a node holds at once.
+    pub const MOST: u8 = 64;
+
+    /// Whether the node takes introductions: it speaks the protocol and lists relays for them.
+    pub fn takes(&self) -> bool {
+        self.speaks && !self.relays.is_empty()
+    }
+}
+
+impl Default for Introductions {
+    /// The protocol not spoken; its name `cygnus-introduce`, no relay, a wait of 30 s, 16 at once.
+    fn default() -> Introductions {
+        Introductions { speaks: false, alpn: crate::introduce::ALPN.to_vec(), relays: Vec::new(), wait: Duration::from_secs(30), held: 16 }
+    }
 }
 
 /// How the endpoint finds a peer dialed by its key alone, with no locator given (spec 004, FR-025;
@@ -158,6 +207,7 @@ impl Default for Options {
             found: Found::default(),
             relays: Relays::default(),
             serves: None,
+            introductions: Introductions::default(),
         }
     }
 }
@@ -278,7 +328,50 @@ impl Options {
             return invalid("endpoint.members-alpn", String::from_utf8_lossy(&self.members_alpn).into_owned(), "a name apart from the application protocol's");
         }
         self.found_validate()?;
-        self.relays.validate().map_err(|source| Error::Relay { source })
+        self.relays.validate().map_err(|source| Error::Relay { source })?;
+        self.introductions_validate()
+    }
+
+    /// Whether what the endpoint does of introductions is within its bounds (spec 005, FR-007): a name
+    /// apart from the other protocols', at most [`MAX_HOME`] relays, each once and checked one way, a
+    /// wait and a ceiling within theirs, relays only on an endpoint that speaks the protocol and
+    /// declares no home relay of its own nor only measures.
+    fn introductions_validate(&self) -> Result<(), Error> {
+        let invalid = |path, value: String, reason| Err(Error::Invalid { path, value, reason });
+        let introductions = &self.introductions;
+        let name = || String::from_utf8_lossy(&introductions.alpn).into_owned();
+        if introductions.alpn.is_empty() || introductions.alpn.len() > 255 {
+            return invalid("introductions.alpn", name(), "1 to 255 bytes");
+        }
+        if introductions.alpn == self.alpn || introductions.alpn == self.members_alpn {
+            return invalid("introductions.alpn", name(), "a name apart from the application protocol's and the members'");
+        }
+        let relays = &introductions.relays;
+        if let Some(extra) = relays.get(MAX_HOME) {
+            return invalid("introductions.relays", extra.url.to_string(), "at most 4 relays for introductions");
+        }
+        for (at, relay) in relays.iter().enumerate() {
+            if relays[..at].iter().any(|other| other.url == relay.url) {
+                return invalid("introductions.relays", relay.url.to_string(), "it is in the list twice");
+            }
+            let declared = self.relays.home.iter().chain(self.relays.dial.iter().flatten());
+            if declared.into_iter().any(|other| other.url == relay.url && other.check != relay.check) {
+                return invalid("introductions.relays", relay.url.to_string(), "it is declared with two checks");
+            }
+        }
+        if !relays.is_empty() && !introductions.speaks {
+            return invalid("introductions.relays", format!("{} relays", relays.len()), "relays for introductions on an endpoint that does not speak the protocol");
+        }
+        if !relays.is_empty() && (!self.relays.home.is_empty() || self.relays.measure) {
+            return invalid("introductions.relays", format!("{} relays", relays.len()), "relays for introductions on an endpoint that declares home relays of its own or only measures");
+        }
+        if introductions.wait < Introductions::SHORTEST || introductions.wait > Introductions::LONGEST {
+            return invalid("introductions.wait", format!("{:?}", introductions.wait), "from 1 s to 5 min");
+        }
+        if introductions.held == 0 || introductions.held > Introductions::MOST {
+            return invalid("introductions.held", introductions.held.to_string(), "1 to 64 introductions at once");
+        }
+        Ok(())
     }
 }
 

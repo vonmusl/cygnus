@@ -1,15 +1,16 @@
-//! # What a node knows of relays (spec 013, FR-001, FR-002, FR-011).
+//! # What a node knows of relays (spec 013, FR-001, FR-002, FR-011, FR-022).
 //!
-//! The relays its configuration declares and those its network announces, kept together, and the
-//! questions the transport asks of them:
-//! - which are its home candidates: the declared, then the announced in the order of their keys, at most
-//!   [`MAX_HOME`];
+//! The relays its configuration declares, those its network announces, and the one its introductions
+//! are at, kept together, and the questions the transport asks of them:
+//! - which are its home candidates: the relay of its introductions alone while it holds one; otherwise
+//!   the declared, then the announced in the order of their keys, at most [`MAX_HOME`];
 //! - which it may dial through;
 //! - how a host's certificate is checked;
 //! - how its record names a relay, and how it shows one to the application.
 //!
 //! The announced relays change only on events: a record taken or dropped, a verdict of the policy. The
-//! declared ones change when the application declares others (FR-017).
+//! declared ones change when the application declares others (FR-017); the relay of the introductions
+//! when the first is taken and when the last ends (FR-022).
 //!
 //! Pure: no lock, no I/O and no clock, on `core` and `alloc` (constitution, Principle XV).
 
@@ -38,18 +39,25 @@ pub(crate) struct Known {
     /// The relays the network announces and the policy allows: each member's key, and the URL its
     /// record says it serves.
     announced: BTreeMap<PublicKey, RelayUrl>,
+    /// The relay the node's introductions are at, from its list for introductions, while it holds one.
+    introduced: Option<Relay>,
 }
 
 impl Known {
     /// What a node knows from `declared` alone, already validated.
     pub(crate) fn new(declared: Relays) -> Known {
-        Known { declared, announced: BTreeMap::new() }
+        Known { declared, announced: BTreeMap::new(), introduced: None }
     }
 
     /// What the node knows with `declared` — already validated — in place of the relays it declared, and
     /// the same announced relays (FR-017).
     pub(crate) fn redeclared(&self, declared: Relays) -> Known {
-        Known { declared, announced: self.announced.clone() }
+        Known { declared, announced: self.announced.clone(), introduced: self.introduced.clone() }
+    }
+
+    /// The node at `relay` for its introductions, or at none when `None`: the relay it was at before.
+    pub(crate) fn introduce(&mut self, relay: Option<Relay>) -> Option<Relay> {
+        core::mem::replace(&mut self.introduced, relay)
     }
 
     /// Whether the node only measures its home candidates, naming none in its record (FR-019).
@@ -74,9 +82,13 @@ impl Known {
         self.announced.iter()
     }
 
-    /// The home candidates, each once, in order: the declared, then the announced in the order of their
-    /// keys, at most [`MAX_HOME`] (FR-002).
+    /// The home candidates, each once, in order: the relay of the node's introductions alone while it
+    /// holds one (FR-022); otherwise the declared, then the announced in the order of their keys, at
+    /// most [`MAX_HOME`] (FR-002).
     pub(crate) fn home(&self) -> Vec<RelayUrl> {
+        if let Some(relay) = &self.introduced {
+            return alloc::vec![relay.url.clone()];
+        }
         let mut home: Vec<RelayUrl> = Vec::new();
         let declared = self.declared.home.iter().map(|relay| &relay.url);
         for url in declared.chain(self.announced.values()) {
@@ -113,9 +125,10 @@ impl Known {
         all
     }
 
-    /// The declared relays, every list together.
+    /// The declared relays, every list together, and the relay of the introductions, checked as the
+    /// node's list for introductions says.
     fn declared(&self) -> impl Iterator<Item = &Relay> {
-        self.declared.home.iter().chain(self.declared.dial.iter().flatten())
+        self.declared.home.iter().chain(self.declared.dial.iter().flatten()).chain(self.introduced.iter())
     }
 
     /// The checks a certificate from `host` passes: the key of every relay known at that host — declared

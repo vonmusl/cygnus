@@ -18,7 +18,10 @@
 //! in, over the members' protocol, and ordered by the ordering it picks ([`order`]). Where no direct
 //! path opens, a peer goes through its network's relays — those its configuration declares, each
 //! checked by its key or under the Web PKI, and those its network announces —, at home at one of them,
-//! on iroh's relay protocol unchanged, so a stock iroh relay serves it too ([`relay`]). An endpoint
+//! on iroh's relay protocol unchanged, so a stock iroh relay serves it too ([`relay`]). A member of a
+//! network no relay serves is reached from outside through an introducer, a member of two networks,
+//! which tells it whom to expect and at which relay, and carries nothing of the connection
+//! ([`introduce`]). An endpoint
 //! contacts nothing its configuration does not name: a peer is dialed at the locators the application
 //! gives, its network's records hold, or its configuration names, through the relays both sides know,
 //! and nothing is published or announced anywhere.
@@ -36,6 +39,7 @@ pub mod chain;
 pub mod config;
 mod cose;
 pub mod identity;
+pub mod introduce;
 pub mod lists;
 pub mod members;
 pub mod order;

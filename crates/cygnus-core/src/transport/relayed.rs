@@ -24,7 +24,7 @@ use crate::tls::tests::relay_server_config;
 /// The keys of the nodes a stock relay served, in the order they came, and of those whose connection
 /// ended, in the order they left.
 #[derive(Debug, Default)]
-struct Served {
+pub(super) struct Served {
     /// The nodes that came.
     came: Mutex<Vec<PublicKey>>,
     /// The nodes whose connection ended.
@@ -46,7 +46,7 @@ impl AccessControl for Served {
 
 impl Served {
     /// Whether the node of `name` came.
-    fn saw(&self, name: &str) -> bool {
+    pub(super) fn saw(&self, name: &str) -> bool {
         self.came.lock().unwrap().contains(&key(name))
     }
 
@@ -56,24 +56,24 @@ impl Served {
     }
 
     /// Whether a connection of the node of `name` ended.
-    fn lost(&self, name: &str) -> bool {
+    pub(super) fn lost(&self, name: &str) -> bool {
         self.left.lock().unwrap().contains(&key(name))
     }
 }
 
 /// A stock relay, as released, and what it served.
-struct Stock {
+pub(super) struct Stock {
     /// The server.
-    server: Server,
+    pub(super) server: Server,
     /// Where it serves.
-    url: RelayUrl,
+    pub(super) url: RelayUrl,
     /// The nodes it served.
-    served: Arc<Served>,
+    pub(super) served: Arc<Served>,
 }
 
 /// iroh's relay server at `ip` on a free port, proving the key of the throwaway relay `name` with its
 /// self-signed certificate.
-async fn stock(name: &str, ip: &str) -> Stock {
+pub(super) async fn stock(name: &str, ip: &str) -> Stock {
     let ip: IpAddr = ip.parse().expect("an address");
     let served = Arc::new(Served::default());
     let mut relay = RelayConfig::new(SocketAddr::new(ip, 0));
@@ -87,7 +87,7 @@ async fn stock(name: &str, ip: &str) -> Stock {
 }
 
 /// `stock`, declared by the key of the throwaway relay `name`.
-fn pinned(stock: &Stock, name: &str) -> Relay {
+pub(super) fn pinned(stock: &Stock, name: &str) -> Relay {
     Relay { url: stock.url.clone(), check: Check::Key(key(name)) }
 }
 
@@ -97,7 +97,7 @@ fn homed(listen: &str, home: Vec<Relay>) -> Options {
 }
 
 /// Waits, for at most `limit`, until `done` holds, saying `what` when it never does.
-async fn until(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
+pub(super) async fn until(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
     let start = std::time::Instant::now();
     while !done() {
         assert!(start.elapsed() < limit, "{what}, after {limit:?}");
@@ -106,7 +106,7 @@ async fn until(limit: Duration, what: &str, mut done: impl FnMut() -> bool) {
 }
 
 /// The first event of `events` that `wanted` takes, within `limit`.
-async fn event<T>(events: &mut Events, limit: Duration, what: &str, mut wanted: impl FnMut(Event) -> Option<T>) -> T {
+pub(super) async fn event<T>(events: &mut Events, limit: Duration, what: &str, mut wanted: impl FnMut(Event) -> Option<T>) -> T {
     let found = async {
         loop {
             if let Some(found) = wanted(events.next().await.expect("the endpoint is open")) {
@@ -118,19 +118,19 @@ async fn event<T>(events: &mut Events, limit: Duration, what: &str, mut wanted: 
 }
 
 /// What `f` gives within `limit`.
-async fn within<T>(limit: Duration, what: &str, f: impl Future<Output = T>) -> T {
+pub(super) async fn within<T>(limit: Duration, what: &str, f: impl Future<Output = T>) -> T {
     tokio::time::timeout(limit, f).await.unwrap_or_else(|_| panic!("{what}, after {limit:?}"))
 }
 
 /// The home relay of `endpoint`, once it is at `url`. iroh names its home relay as soon as it starts
 /// connecting to it, so the relay may not have served the node yet.
-async fn home_at(endpoint: &Endpoint, url: &RelayUrl, limit: Duration) {
+pub(super) async fn home_at(endpoint: &Endpoint, url: &RelayUrl, limit: Duration) {
     until(limit, &format!("at home at {url}"), || endpoint.home().is_some_and(|home| home.url == *url)).await;
 }
 
 /// Hands the newest record of `from`, the node `name`, to `to`'s table, once that record names the relay
 /// `relay` (FR-002, spec 007 FR-011).
-async fn hand_over(from: &Endpoint, name: &str, to: &Endpoint, relay: &RelayRef) {
+pub(super) async fn hand_over(from: &Endpoint, name: &str, to: &Endpoint, relay: &RelayRef) {
     until(Duration::from_secs(10), &format!("{name}'s record names {relay}"), || from.members().get(&key(name)).is_ok_and(|member| member.relays() == std::slice::from_ref(relay))).await;
     let record = from.members().own().now().expect("signed");
     assert!(matches!(to.members().take(&record), Ok(Taken::Kept)), "{name}'s record taken");

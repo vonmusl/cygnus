@@ -38,6 +38,9 @@ fn the_defaults_are_the_recommended_ones() {
     assert_eq!(options.members_alpn, b"cygnus-members");
     assert_eq!(options.found, Found { records: true, peers: Vec::new() });
     assert_eq!((options.relays.clone(), options.serves.clone()), (Relays::default(), None), "no relay unless named (spec 013, FR-001)");
+    let introductions = &options.introductions;
+    assert!(!introductions.speaks && introductions.relays.is_empty() && !introductions.takes(), "introductions off unless turned on (FR-007)");
+    assert_eq!((introductions.alpn.as_slice(), introductions.wait, introductions.held), (&b"cygnus-introduce"[..], Duration::from_secs(30), 16));
     assert!(options.validate().is_ok());
 }
 
@@ -67,7 +70,8 @@ fn the_toml_form_gives_the_same_configuration() {
     let endpoint = "[endpoint]\nlisten = \"127.0.0.1:4000\"\nalpn = \"mine\"\nversions = [2, 1]\nport-mapping = true\nmembers = true\nmembers-alpn = \"mine-members\"\nserves = \"https://Serve.example:443/\"\n\n[endpoint.limits]\nmessage = 1024\nconnections = 8\nstreams = 4\none-way = 0\ndatagrams = 4096\ndatagrams-out = 65536\n\n[endpoint.windows]\nconnection = 65536\nstream = 8192\n\n[endpoint.timing]\nopening = \"5s\"\nidle = \"20s\"\n";
     let found = format!("\n[found]\nrecords = false\n\n[[found.peers]]\nkey = \"{}\"\nlocators = [\"192.0.2.7:7523\", \"[2001:db8::7]:7523\"]\n", key("node-c"));
     let relays = format!("\n[relays]\nmeasure = true\n\n[[relays.home]]\nurl = \"https://home.example\"\nkey = \"{}\"\n\n[[relays.home]]\nurl = \"https://stock.example:8443\"\nwebpki = true\n\n[[relays.dial]]\nurl = \"https://[2001:db8::9]\"\nwebpki = true\n", key("node-b"));
-    let found = format!("{found}{relays}");
+    let introductions = "\n[introductions]\nspeaks = true\nalpn = \"mine-introduce\"\nwait = \"45s\"\nheld = 8\n";
+    let found = format!("{found}{relays}{introductions}");
     let config = Config::from_toml(&toml_with(endpoint, &format!("\n[blacklist]\nkeys = [\"{}\"]\n{found}", key("node-b")))).unwrap();
     let expected = Options {
         listen: "127.0.0.1:4000".parse().unwrap(),
@@ -93,6 +97,7 @@ fn the_toml_form_gives_the_same_configuration() {
             measure: true,
         },
         serves: Some(url("https://serve.example")),
+        introductions: Introductions { speaks: true, alpn: b"mine-introduce".to_vec(), relays: Vec::new(), wait: Duration::from_secs(45), held: 8 },
     };
     assert_eq!(config.options, expected);
     assert_eq!(config.credentials.public_key(), crate::tls::tests::credentials("node-a").public_key());
@@ -132,6 +137,54 @@ fn relays_out_of_bounds_are_refused() {
     }
     #[cfg(feature = "toml")]
     assert!(matches!(Config::from_toml(&toml_with("[endpoint]\nserves = \"https://a.example/path\"\n", "")), Err(Error::Relay { .. })));
+}
+
+/// FR-007 (spec 013, FR-020, FR-022): introductions out of their bounds — a name empty, too long or
+/// another protocol's, more than 4 relays, one twice or declared with another check, relays on an
+/// endpoint that does not speak the protocol, declares home relays of its own or only measures, a wait
+/// or a ceiling out of range — are refused, naming their path; in TOML, the relays listed are read.
+#[test]
+fn introductions_out_of_bounds_are_refused() {
+    let relay = |text: &str| Relay { url: url(text), check: Check::WebPki };
+    let taking = |relays: Vec<Relay>| Introductions { speaks: true, relays, ..Introductions::default() };
+    let five = (1..=5).map(|n| relay(&format!("https://r{n}.example"))).collect();
+    let home = Relays { home: vec![relay("https://home.example")], dial: None, measure: false };
+    let pinned = Relays { home: Vec::new(), dial: Some(vec![Relay { url: url("https://a.example"), check: Check::Key(key("relay")) }]), measure: false };
+    let cases: Vec<(Options, &str)> = vec![
+        (Options { introductions: Introductions { alpn: Vec::new(), ..Introductions::default() }, ..Options::default() }, "1 to 255 bytes"),
+        (Options { introductions: Introductions { alpn: vec![b'a'; 256], ..Introductions::default() }, ..Options::default() }, "1 to 255 bytes"),
+        (Options { introductions: Introductions { alpn: b"cygnus".to_vec(), ..Introductions::default() }, ..Options::default() }, "apart from"),
+        (Options { introductions: Introductions { alpn: b"cygnus-members".to_vec(), ..Introductions::default() }, ..Options::default() }, "apart from"),
+        (Options { introductions: taking(five), ..Options::default() }, "at most 4"),
+        (Options { introductions: taking(vec![relay("https://a.example"), relay("https://A.example")]), ..Options::default() }, "twice"),
+        (Options { introductions: taking(vec![relay("https://a.example")]), relays: pinned, ..Options::default() }, "two checks"),
+        (Options { introductions: Introductions { speaks: false, ..taking(vec![relay("https://a.example")]) }, ..Options::default() }, "does not speak"),
+        (Options { introductions: taking(vec![relay("https://a.example")]), relays: home, ..Options::default() }, "home relays of its own"),
+        (Options { introductions: taking(vec![relay("https://a.example")]), relays: Relays { measure: true, ..Relays::default() }, ..Options::default() }, "only measures"),
+        (Options { introductions: Introductions { wait: Duration::from_millis(999), ..Introductions::default() }, ..Options::default() }, "from 1 s to 5 min"),
+        (Options { introductions: Introductions { wait: Duration::from_secs(301), ..Introductions::default() }, ..Options::default() }, "from 1 s to 5 min"),
+        (Options { introductions: Introductions { held: 0, ..Introductions::default() }, ..Options::default() }, "1 to 64"),
+        (Options { introductions: Introductions { held: 65, ..Introductions::default() }, ..Options::default() }, "1 to 64"),
+    ];
+    for (options, said) in cases {
+        match options.validate() {
+            Err(Error::Invalid { path, reason, .. }) => {
+                assert!(path.starts_with("introductions."), "{said}: {path}");
+                assert!(reason.contains(said), "{said}: {reason}");
+            }
+            other => panic!("{said}: {other:?}"),
+        }
+    }
+    let listed = taking(vec![relay("https://a.example"), Relay { url: url("https://b.example"), check: Check::Key(key("relay")) }]);
+    assert!(listed.takes());
+    assert!((Options { introductions: listed.clone(), ..Options::default() }).validate().is_ok());
+    #[cfg(feature = "toml")]
+    {
+        let text = format!("[introductions]\nspeaks = true\n\n[[introductions.relays]]\nurl = \"https://a.example\"\nwebpki = true\n\n[[introductions.relays]]\nurl = \"https://b.example\"\nkey = \"{}\"\n", key("relay"));
+        assert_eq!(Config::from_toml(&toml_with("", &text)).expect("read").options.introductions, listed);
+        let bad = Config::from_toml(&toml_with("", "[[introductions.relays]]\nurl = \"https://a.example\"\n")).expect_err("a relay with no check");
+        assert!(bad.to_string().contains("a relay names exactly one of key and webpki = true"), "{bad}");
+    }
 }
 
 /// FR-003, FR-004: a TOML text with only what has no default takes every recommended default.

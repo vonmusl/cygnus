@@ -1,6 +1,6 @@
 //! # The endpoint — bind, dial, accept, close (spec 004, FR-001, FR-007, FR-013, FR-021, FR-025, FR-027,
-//! FR-035, FR-036, FR-037, FR-040, FR-047; spec 007, FR-001, FR-002, FR-010, FR-011, FR-022; spec 013,
-//! FR-017 to FR-019).
+//! FR-035, FR-036, FR-037, FR-040, FR-047, FR-052; spec 007, FR-001, FR-002, FR-010, FR-011, FR-022;
+//! spec 013, FR-017 to FR-024).
 //!
 //! One endpoint for each network the node belongs to, on one UDP port, speaking iroh's protocol: it
 //! dials peers by their key and accepts them there. Two endpoints of one key in one process share none
@@ -28,6 +28,13 @@
 //! on a task of their own ([`super::relays`]); the application may declare others while it runs
 //! ([`Endpoint::set_relays`]); and the transport's reports are kept for it ([`Endpoint::reports`]).
 //!
+//! Introductions (spec 013, FR-020 to FR-024; [`super::introductions`]): an endpoint whose
+//! configuration turns them on speaks the introduction protocol beside the others, serves its requests
+//! on tasks of their own, and, when it lists relays for them, takes introductions — moved to and from
+//! their relay by a task of its own. The application makes an introducer of two of its endpoints
+//! ([`Endpoint::introduce`]), asks an introducer for an introduction ([`Endpoint::dial_introducer`]),
+//! and dials the member introduced ([`Endpoint::dial_introduced`]).
+//!
 //! The endpoint accepts on a task of its own: each connection that arrives takes a place of the ceiling
 //! — or is refused before its handshake — and opens on a task of its own, within the opening time, so a
 //! slow peer holds up no other. Only admitted connections are handed on, each to the queue of its
@@ -44,17 +51,19 @@ use tokio::sync::{broadcast, mpsc, watch, Mutex as AsyncMutex};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
-use super::admit::{self, Admission};
+use super::admit::{self, Admission, Protocol};
+use super::introductions::{self, Inner, Introducer, Introducing, Introduction, Serving, Taking};
 use super::relays::{self, Announcing, Relaying};
 use super::{At, Connection, Dial, Error, Event, Events, Places, Reports, Side, EVENTS};
 use crate::admission::Admission as Policy;
 use crate::config::Options;
 use crate::identity::PublicKey;
+use crate::introduce::{self, Message, Why};
 use crate::members::{InUse, MemoryStore, Members, Place, Store, MEMBERS_VERSION};
 use crate::relay::{Listed, RelayInfo, RelayRef, RelayUrl};
 use crate::order::Ordering;
 use crate::backend::{self, Backend};
-use crate::relay::{Check, Relays};
+use crate::relay::{Check, Relay, Relays};
 use crate::tls::{self, Credentials};
 
 /// The connections opened and not yet taken by the application, before the endpoint waits.
@@ -66,6 +75,10 @@ struct Shared<S: Store> {
     admission: Admission,
     /// The admission of the members' protocol's peers, when the endpoint serves it.
     served: Option<Admission>,
+    /// The admission of the introduction protocol's peers, when the endpoint speaks it.
+    introducing: Option<Admission>,
+    /// What the endpoint serves on the introduction protocol.
+    serving: Arc<Serving>,
     /// The network's members' table, as the endpoint uses it.
     members: InUse<S>,
     /// The options.
@@ -171,30 +184,47 @@ struct Queues {
     members: mpsc::Sender<Connection>,
 }
 
+/// The most bytes a message of a connection admitted by `admission` may be, under `options`: the
+/// introduction protocol's own bound, whatever the application's (research R5 of feature 042).
+fn message_of(admission: &Admission, options: &Options) -> usize {
+    match admission.protocol {
+        Protocol::Introduce => introduce::MAX_MESSAGE,
+        Protocol::Application | Protocol::Members => options.message,
+    }
+}
+
 /// Opens one connection that arrived, on its place, within the opening time — admitted for the protocol
-/// its handshake agreed —, and hands it to that protocol's queue in `queues` once admitted.
+/// its handshake agreed —, and hands it to that protocol's queue in `queues` once admitted; a
+/// connection of the introduction protocol is served on a task of its own.
 async fn open_accepted<S: Store>(shared: Arc<Shared<S>>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, queues: Queues) {
     let options = &shared.options;
     let opening = async {
         let accepting = incoming.accept_with(Arc::clone(&shared.server)).map_err(|error| Error::Handshake { at, refusal: None, by_peer: false, reason: error.to_string() })?;
         let quic = accepting.await.map_err(|error| admit::handshake_failed(&at, error, &options.versions))?;
-        let served = shared.served.as_ref().filter(|served| admit::speaks(served, quic.alpn()));
-        let (opened, at) = open(served.unwrap_or(&shared.admission), at, quic).await?;
-        Ok((opened, at, served.is_some()))
+        let others = shared.served.iter().chain(shared.introducing.iter());
+        let admission = others.into_iter().find(|other| admit::speaks(other, quic.alpn())).unwrap_or(&shared.admission);
+        let (opened, at) = open(admission, at, quic).await?;
+        Ok((opened, at, admission))
     };
     let result = match timeout(options.opening, opening).await {
         Ok(result) => result,
         Err(_) => Err(Error::Timeout { at, limit: options.opening }),
     };
     match result {
-        Ok((opened, at, members)) => {
-            let connection = Connection::new(opened, at, options.message, options.opening, place, Arc::clone(&shared.relaying));
-            if members {
-                shared.linked(&connection);
-                let _ = queues.members.send(connection).await;
-            } else {
-                shared.opened(&connection);
-                let _ = queues.application.send(connection).await;
+        Ok((opened, at, admission)) => {
+            let connection = Connection::new(opened, at, message_of(admission, options), options.opening, place, Arc::clone(&shared.relaying));
+            match admission.protocol {
+                Protocol::Members => {
+                    shared.linked(&connection);
+                    let _ = queues.members.send(connection).await;
+                }
+                Protocol::Introduce => {
+                    tokio::spawn(introductions::serve(connection, Arc::clone(&shared.serving)));
+                }
+                Protocol::Application => {
+                    shared.opened(&connection);
+                    let _ = queues.application.send(connection).await;
+                }
             }
         }
         Err(error) => shared.refused(&error, at),
@@ -250,11 +280,14 @@ fn binds(listen: SocketAddr) -> Vec<SocketAddr> {
 }
 
 /// The ALPNs the endpoint speaks: the application protocol's of every version, newest first, then the
-/// members' protocol's when the endpoint serves it.
+/// members' protocol's when the endpoint serves it, then the introduction protocol's when it speaks it.
 fn alpns(options: &Options) -> Vec<Vec<u8>> {
     let mut alpns: Vec<Vec<u8>> = options.versions.iter().map(|version| admit::alpn(&options.alpn, *version)).collect();
     if options.members {
         alpns.push(admit::alpn(&options.members_alpn, MEMBERS_VERSION));
+    }
+    if options.introductions.speaks {
+        alpns.push(admit::alpn(&options.introductions.alpn, introduce::VERSION));
     }
     alpns
 }
@@ -276,23 +309,25 @@ fn servers<B: Backend>(relaying: &Arc<Relaying>, backend: &'static B) -> CaTlsCo
     }))
 }
 
-/// Whether `backend` can serve an endpoint of `relays`: every piece it must give, and a Web PKI check
-/// when a relay is declared under the Web PKI (spec 004, FR-037, FR-040). Nothing is built before.
-fn usable<B: Backend>(backend: &B, relays: &Relays) -> Result<(), Error> {
-    backend::check(backend)?;
-    verifiable(!backend.web_pki().is_empty(), relays)
-}
-
-/// Whether every relay of `relays` can be checked, by a backend that checks the Web PKI when `web_pki`
-/// says so: refused, naming the first relay declared under the Web PKI, when it does not (FR-040).
-fn verifiable(web_pki: bool, relays: &Relays) -> Result<(), Error> {
+/// Whether every relay of `relays`, and every relay `listed` for introductions, can be checked, by a
+/// backend that checks the Web PKI when `web_pki` says so: refused, naming the first relay declared
+/// under the Web PKI, when it does not (FR-040).
+fn verifiable(web_pki: bool, relays: &Relays, listed: &[Relay]) -> Result<(), Error> {
     if !web_pki {
-        let declared = relays.home.iter().chain(relays.dial.iter().flatten());
+        let declared = relays.home.iter().chain(relays.dial.iter().flatten()).chain(listed);
         if let Some(relay) = declared.into_iter().find(|relay| matches!(relay.check, Check::WebPki)) {
             return Err(Error::Unverifiable { url: relay.url.clone() });
         }
     }
     Ok(())
+}
+
+/// Whether `backend` can serve an endpoint of `options`: every piece it must give, and a Web PKI check
+/// when a relay is declared, or listed for introductions, under the Web PKI (spec 004, FR-037, FR-040).
+/// Nothing is built before.
+fn usable<B: Backend>(backend: &B, options: &Options) -> Result<(), Error> {
+    backend::check(backend)?;
+    verifiable(!backend.web_pki().is_empty(), &options.relays, &options.introductions.relays)
 }
 
 /// What the transport probes of its relays: their latency, over HTTPS and QUIC address discovery,
@@ -351,8 +386,17 @@ pub(super) async fn raw(options: &Options, credentials: &Credentials, resumes: b
 /// record names relays none of which this node may dial through, a dial that fails so — at once, or
 /// when no locator answered within the opening time — names the relays on both sides (spec 013, edge
 /// case 1). A refusal is published. The dial's loss recovery starts from the round trip `dial` hands,
-/// within its bounds, or from the transport's own (FR-048).
+/// within its bounds, or from the transport's own (FR-048); and it asks for the network `dial` names,
+/// when it names one (FR-052).
 async fn dialed<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: PublicKey, reach: &Reach, admission: &Admission, dial: Dial) -> Result<Connection, Error> {
+    let asking;
+    let admission = match dial.network {
+        Some(network) => {
+            asking = admission.asking(network);
+            &asking
+        }
+        None => admission,
+    };
     let locators = &reach.locators;
     if locators.is_empty() && reach.relays.is_empty() {
         if !reach.named.is_empty() {
@@ -384,7 +428,7 @@ async fn dialed<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: P
         Err(_) => Err(Error::Timeout { at, limit: shared.options.opening }),
     };
     match result {
-        Ok((opened, at)) => Ok(Connection::new(opened, at, shared.options.message, shared.options.opening, place, Arc::clone(&shared.relaying))),
+        Ok((opened, at)) => Ok(Connection::new(opened, at, message_of(admission, &shared.options), shared.options.opening, place, Arc::clone(&shared.relaying))),
         Err(error) => {
             shared.refused(&error, at);
             match error {
@@ -454,6 +498,8 @@ pub struct Endpoint<S: Store = MemoryStore> {
     announcing: JoinHandle<()>,
     /// The task that keeps the transport's reports.
     reporting: JoinHandle<()>,
+    /// The task that moves the node to and from the relay of its introductions, when it takes them.
+    moving: Option<JoinHandle<()>>,
 }
 
 impl<S: Store> std::fmt::Debug for Endpoint<S> {
@@ -484,7 +530,7 @@ impl<S: Store> Endpoint<S> {
     /// ([`Members::refused_at_start`]). It is [`Members::new`] followed by [`Endpoint::bind_members`].
     pub async fn bind_with<B: Backend>(options: Options, credentials: Credentials, policy: Arc<dyn Policy>, backend: &'static B, ordering: Box<dyn Ordering>, store: S) -> Result<Endpoint<S>, Error> {
         options.validate()?;
-        usable(backend, &options.relays)?;
+        usable(backend, &options)?;
         let address = options.listen;
         let network = crate::config::Config::network(&options, &credentials);
         let members = if store.is_empty() {
@@ -505,7 +551,7 @@ impl<S: Store> Endpoint<S> {
     /// left it, may be bound again.
     pub async fn bind_members<B: Backend>(options: Options, backend: &'static B, members: Members<S>) -> Result<Endpoint<S>, Error> {
         options.validate()?;
-        usable(backend, &options.relays)?;
+        usable(backend, &options)?;
         let network = crate::config::Config::network(&options, members.credentials());
         if network != members.network() {
             return Err(Error::OtherNetwork { table: members.network(), asked: network });
@@ -532,20 +578,25 @@ impl<S: Store> Endpoint<S> {
         tokens.sent(0);
         let server = Arc::new(iroh.create_server_config_builder(alpns(&options)).set_transport_config(tuned.clone().build()).set_validation_token_config(tokens).build());
         let own: Arc<[u8]> = admit::message(&network, credentials.chain()).into();
-        let served = options.members.then(|| Admission {
-            policy: Arc::clone(&policy),
-            alpn: options.members_alpn.clone(),
-            versions: vec![MEMBERS_VERSION],
-            own: Arc::clone(&own),
-            members: true,
-        });
-        let judge = Arc::clone(&policy);
-        let admission = Admission { policy, alpn: options.alpn.clone(), versions: options.versions.clone(), own, members: false };
+        let introductions = &options.introductions;
+        let (taking, moves) = match introductions.takes() {
+            true => {
+                let (taking, moves) = Taking::new(network, introductions.relays.clone(), introductions.wait, introductions.held);
+                (Some(taking), Some(moves))
+            }
+            false => (None, None),
+        };
+        let admission = Admission { policy: Arc::clone(&policy), alpn: options.alpn.clone(), versions: options.versions.clone(), own, protocol: Protocol::Application, asked: None, taking: taking.clone() };
+        let served = options.members.then(|| Admission { alpn: options.members_alpn.clone(), versions: vec![MEMBERS_VERSION], protocol: Protocol::Members, ..admission.clone() });
+        let introducing = introductions.speaks.then(|| Admission { alpn: introductions.alpn.clone(), versions: vec![introduce::VERSION], protocol: Protocol::Introduce, ..admission.clone() });
+        let serving = Arc::new(Serving::new(taking, Arc::clone(&policy)));
+        let wait = introductions.wait;
+        let judge = policy;
         let places = Arc::new(Places::new(options.connections));
         let serves = options.serves.clone();
         let (published, reports) = watch::channel(None);
         let web_pki = !backend.web_pki().is_empty();
-        let shared = Arc::new(Shared { admission, served, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying), web_pki, reports, tuned });
+        let shared = Arc::new(Shared { admission, served, introducing, serving, members: members.clone(), options, places, server, events: events.clone(), relaying: Arc::clone(&relaying), web_pki, reports, tuned });
         let (application, waiting) = mpsc::channel(WAITING);
         let (linked, linking) = mpsc::channel(WAITING);
         let accepting = tokio::spawn(accept_all(iroh.clone(), Arc::clone(&shared), Queues { application, members: linked }));
@@ -555,8 +606,9 @@ impl<S: Store> Endpoint<S> {
         let home = first.relay_urls().next().and_then(|url| relaying.info(url));
         let announced = Announcing { iroh: iroh.clone(), relaying: Arc::clone(&relaying), members: members.clone(), policy: judge, network, serves: serves.clone(), events: events.clone() };
         let announcing = tokio::spawn(relays::announce(announced));
+        let moving = moves.map(|moves| tokio::spawn(introductions::mover(iroh.clone(), Arc::clone(&relaying), members.clone(), serves.clone(), wait, moves)));
         let locating = tokio::spawn(locate(iroh.watch_addr(), Locating { members, relaying, serves, events }, home));
-        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating, announcing, reporting })
+        Ok(Endpoint { iroh, shared, waiting: AsyncMutex::new(waiting), linking: AsyncMutex::new(linking), accepting, locating, announcing, reporting, moving })
     }
 
     /// The key of the node the endpoint proves.
@@ -593,9 +645,15 @@ impl<S: Store> Endpoint<S> {
     /// changed. A relay no longer known is left as a relay the network stops announcing is (AD-01): the
     /// transport gives it up as its home at once, and takes its home among the candidates it measures
     /// anew; the node's record is signed anew where its place changes; no connection to a peer closes.
+    /// A node that takes introductions declares no home relay of its own and does not only measure
+    /// (spec 005, FR-007).
     pub async fn set_relays(&self, relays: Relays) -> Result<(), Error> {
         relays.validate()?;
-        verifiable(self.shared.web_pki, &relays)?;
+        if self.shared.options.introductions.takes() && (!relays.home.is_empty() || relays.measure) {
+            let value = format!("{} home relays, measuring {}", relays.home.len(), relays.measure);
+            return Err(crate::config::Error::Invalid { path: "relays", value, reason: "home relays of its own, or only measuring, on an endpoint that takes introductions" }.into());
+        }
+        verifiable(self.shared.web_pki, &relays, &[])?;
         self.shared.relaying.declare(relays).ok_or(Error::Closed)??;
         relays::remap(&self.iroh, &self.shared.relaying, &self.shared.members, &self.shared.options.serves).await;
         Ok(())
@@ -657,6 +715,51 @@ impl<S: Store> Endpoint<S> {
         Ok(connection)
     }
 
+    /// Dials the node whose key is `key` on the introduction protocol, at its locators as
+    /// [`Endpoint::dial`] finds them; fails at once when the endpoint does not speak the protocol.
+    async fn dial_introductions(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Connection, Error> {
+        let shared = &self.shared;
+        let introducing = shared.introducing.as_ref().ok_or(Error::Unspoken)?;
+        let found = if locators.is_empty() { shared.found(&key) } else { Reach { locators: locators.to_vec(), ..Reach::default() } };
+        dialed(&self.iroh, shared, key, &found, introducing, Dial::default()).await
+    }
+
+    /// Dials the introducer whose key is `key` on the introduction protocol (spec 013, FR-024), at its
+    /// locators as [`Endpoint::dial`] finds them, to ask it for its members and for introductions to
+    /// them; fails at once when the endpoint does not speak the protocol.
+    pub async fn dial_introducer(&self, key: PublicKey, locators: &[SocketAddr]) -> Result<Introducing, Error> {
+        let connection = self.dial_introductions(key, locators).await?;
+        Ok(Introducing::new(connection, Arc::clone(&self.shared.relaying), self.shared.options.introductions.wait))
+    }
+
+    /// Dials the member `introduction` names at the relay it is at, as a member of the network the
+    /// introducer named (spec 013, FR-024; spec 004, FR-052), starting as `dial` says: the connection
+    /// starts through the relay, and the transport opens a direct path when it can. Refused at once
+    /// when the node does not declare the relay.
+    pub async fn dial_introduced(&self, introduction: &Introduction, dial: Dial) -> Result<Connection, Error> {
+        let shared = &self.shared;
+        let relay = introduction.relay();
+        if !shared.relaying.dial().contains(relay) {
+            return Err(Error::NotDeclared { url: relay.clone() });
+        }
+        let reach = Reach { relays: vec![relay.clone()], ..Reach::default() };
+        let connection = dialed(&self.iroh, shared, introduction.member(), &reach, &shared.admission, dial.in_network(introduction.network())).await?;
+        shared.opened(&connection);
+        Ok(connection)
+    }
+
+    /// Makes the node an introducer between this endpoint, the outer, and `inner` (spec 013, FR-021):
+    /// from now on until the [`Introducer`] is dropped, an asker the outer's policy admits on the
+    /// introduction protocol is told the keys of the inner's members' table, and introduced to them.
+    /// Both endpoints must speak the protocol. A later introducer made on this endpoint takes the place
+    /// of an earlier one.
+    pub fn introduce<T: Store + 'static>(&self, inner: Arc<Endpoint<T>>) -> Result<Introducer, Error> {
+        if self.shared.introducing.is_none() || inner.shared.introducing.is_none() {
+            return Err(Error::Unspoken);
+        }
+        Ok(Introducer::new(Arc::clone(&self.shared.serving), Arc::new(InnerOf(inner))))
+    }
+
     /// The next connection a peer opened — proven and admitted —; `None` once the endpoint is closed.
     /// What was refused on the way is published as events.
     pub async fn accept(&self) -> Option<Connection> {
@@ -685,6 +788,9 @@ impl<S: Store> Endpoint<S> {
         self.locating.abort();
         self.announcing.abort();
         self.reporting.abort();
+        if let Some(moving) = &self.moving {
+            moving.abort();
+        }
         self.shared.relaying.close();
         self.shared.members.release();
     }
@@ -693,6 +799,39 @@ impl<S: Store> Endpoint<S> {
     #[cfg(test)]
     pub(super) fn places_used(&self) -> usize {
         self.shared.places.used()
+    }
+}
+
+/// An introducer's inner endpoint.
+struct InnerOf<T: Store>(Arc<Endpoint<T>>);
+
+impl<T: Store + 'static> Inner for InnerOf<T> {
+    /// The inner endpoint's network.
+    fn network(&self) -> PublicKey {
+        self.0.shared.members.network()
+    }
+
+    /// The keys its table holds, its own left out.
+    fn members(&self) -> Vec<PublicKey> {
+        self.0.shared.members.keys()
+    }
+
+    /// `member` dialed on the inner endpoint, at its locators as its table holds them, and told to
+    /// expect `asker` at `relay`; its answer within the inner endpoint's wait.
+    fn expect(&self, member: PublicKey, asker: PublicKey, relay: RelayUrl) -> introductions::Expecting {
+        let endpoint = Arc::clone(&self.0);
+        Box::pin(async move {
+            let wait = endpoint.shared.options.introductions.wait;
+            let connection = endpoint.dial_introductions(member, &[]).await.map_err(|_| Why::NoAnswer)?;
+            let answered = introductions::ask(&connection, &Message::Expect { asker, relay }, wait).await;
+            connection.close(0);
+            match answered {
+                Ok(Message::There) => Ok(()),
+                Ok(_) => Err(Why::Garbled),
+                Err(Error::Introduction { why, .. }) => Err(why),
+                Err(_) => Err(Why::NoAnswer),
+            }
+        })
     }
 }
 

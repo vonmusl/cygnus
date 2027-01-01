@@ -27,7 +27,10 @@
 mod admit;
 mod endpoint;
 mod error;
+mod introductions;
 mod packet;
+#[cfg(test)]
+mod introduced;
 #[cfg(test)]
 mod relayed;
 mod relays;
@@ -49,6 +52,7 @@ use tokio::sync::{broadcast, watch};
 pub use crate::tls::{Credentials, Side};
 pub use endpoint::Endpoint;
 pub use error::{At, Error, Garbled, Op, Refusal};
+pub use introductions::{Introducer, Introducing, Introduction, MAKING};
 pub use packet::{Packet, Packets};
 pub use stream::{Receiver, Sender, Stream};
 
@@ -239,7 +243,8 @@ impl Events {
 }
 
 /// How a dial starts (FR-048): by default as the transport starts any, its loss recovery from a round
-/// trip of 333 ms until it measures one.
+/// trip of 333 ms until it measures one, asking for the endpoint's own network; or asking for another
+/// network the policy declares, as a dial of an introduced member does (FR-052).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Dial {
@@ -250,6 +255,10 @@ pub struct Dial {
     /// a dial that ends at a relay — makes the opening send again sooner than it needs to; it fails
     /// nothing. `None`: the transport's own, 333 ms.
     pub rtt: Option<Duration>,
+    /// The root of the network the dial asks to be admitted to, when it is not the endpoint's own: the
+    /// peer is admitted only when it presents that network, and the policy judges it as a candidate of
+    /// it (spec 003, FR-019). `None`: the endpoint's own network.
+    pub network: Option<PublicKey>,
 }
 
 impl Dial {
@@ -263,7 +272,12 @@ impl Dial {
 
     /// A dial that starts from `rtt` (see [`Dial::rtt`]).
     pub fn with_rtt(rtt: Duration) -> Dial {
-        Dial { rtt: Some(rtt) }
+        Dial { rtt: Some(rtt), network: None }
+    }
+
+    /// The dial, asking to be admitted to the network of root `network` (see [`Dial::network`]).
+    pub fn in_network(self, network: PublicKey) -> Dial {
+        Dial { network: Some(network), ..self }
     }
 
     /// The round trip the dial starts from, within [`Dial::SHORTEST`] and [`Dial::LONGEST`]; `None` when
