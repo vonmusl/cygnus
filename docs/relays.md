@@ -70,6 +70,10 @@ sh scripts/chain.sh cert relay relay.example   # relay.key.pem → relay.crt.pem
 
 > ⚠️ **What iroh as released keeps.** When the relay left was the node's home and no other candidate remains, iroh gives it up as its home at once, but keeps its connection to it open until a minute has passed with nothing sent through it: its API cannot close one relay connection. A peer that still holds the node's older record can reach it through that relay until then (research R3 of refactor 025, R10 of feature 022). The maintainer accepted it while cygnus runs on stock iroh (spec 013, AD-01); cygnus's own implementation can close that connection.
 
+## 🤝 The relay of an introduction
+
+🚪 A member that takes introductions lists relays for them, at most 4, and declares no home relay of its own. While it holds an introduction, the relay of that introduction is its one home candidate, checked as its list says, and its record names it; when it holds none, it leaves it, as a relay no longer declared is left. The registration covers it as every relay: one another endpoint of the member's key holds is refused. The whole flow is in [introductions.md](introductions.md).
+
 ## 📞 Dialing by key
 
 🎯 A dial by key alone reads the peer's record: its locators, and the relays it names. It goes through the ones that are also this node's dial relays, at once beside the locators, and iroh punches the direct path while the first packets go through the relay (spec 013, FR-003). When the record names relays and none is in common, a dial that cannot go — at once when the record names no locator, or when no locator answered within the opening time — fails with `relay::Error::Unreachable`, naming the relays on both sides.

@@ -27,6 +27,7 @@
 | `revocations.hex` | `list`: a revocation list |
 | `records.hex` | `record`: a member's record |
 | `transport.hex` | `alpn-cygnus-1`, `alpn-cygnus-65535`, `alpn-members-1`; `admission`; `verdict`; `close-normal`, `close-leaf-not-proven`, `close-garbled`, `close-late`, `close-revoked`, `close-too-long`, `close-policy-0`, `close-policy-65535`; `stream` |
+| `introduce.hex` | `alpn-introduce-1`; `ask-members`, `members`, `members-none`, `introduce`, `introduced`, `expect`, `there`, `refused-1` to `refused-9`; `close-not-introduced` |
 
 🔑 The keys are throwaway keys made from public seeds, so anyone can make every vector again. Ed25519 signs deterministically (RFC 8032 §5.1.6): the same seed and the same message give the same signature. They are never a network's keys.
 
@@ -57,6 +58,7 @@ Once it has admitted the other end, each end writes its **verdict**, the byte `0
 | 2^32 + 5 | the admission message is not one, or a link of its chain does not verify |
 | 2^32 + 6 | the admission did not come within the opening deadline |
 | 2^32 + 7 | the admission policy no longer admits the peer |
+| 2^32 + 8 | a member that takes introductions refused a key not introduced to it, come through a relay or from outside its network ([introductions.md](introductions.md)) |
 | 2^32 + 0x100 | a message over the ceiling |
 | 2^32 + 0x10000 + c | the admission policy's refusal of code c, 0 to 65 535 |
 
@@ -69,6 +71,20 @@ Once it has admitted the other end, each end writes its **verdict**, the byte `0
 📨 **A datagram** carries the application's bytes as they are, with no framing.
 
 🚩 **The fixed bit.** Every packet is sent with QUIC's fixed bit (`0x40` of its first byte) set, as QUIC v1 wants (RFC 9000 §17.2, §17.3). No endpoint ever announces the bit's grease (RFC 9287), so no peer may clear it, and a packet that arrives with it clear is dropped (spec 004, FR-051): a datagram with the bit clear is never one of cygnus's connections, which lets an application share a port with another protocol (RFC 7983). The transport as released already works this way (iroh sets `grease_quic_bit(false)`); cygnus's own client keeps it. A test proves it by carrying a connection through a hop that reads every datagram, between an end bound to IPv4 alone and one bound to IPv6 alone so that the hop is the only path, 2 MiB each way. On the Pi, 1 571 datagrams went up and 1 550 came down, with none clear. A greasing sender would have cleared about half of them.
+
+🤝 **The introduction protocol** (spec 013, FR-020, FR-025; [introductions.md](introductions.md)) speaks version 1 under its own name, `cygnus-introduce/1` by default. It runs after the same admission, and each request is a two-way stream the asking end opens with the tag `0`: one message, framed as above, then one message back. Each message is its kind, one byte, then its fields; a key is its 32 bytes, and a relay's URL is its length in 2 bytes, big-endian, at most 256, then its UTF-8 in its canonical form (`https://host[:port]`, lowercase, no port 443, no final `/`):
+
+| Message | Direction | Bytes |
+|---|---|---|
+| Members? | asker → introducer | `01` |
+| Members | introducer → asker | `02` ‖ count, 2 bytes ‖ the keys, in ascending order, each once, at most 4 096 |
+| Introduce | asker → introducer | `03` ‖ the member's key ‖ the relay's URL |
+| Introduced | introducer → asker | `04` ‖ the member's network's root |
+| Expect | introducer → member | `05` ‖ the asker's key ‖ the relay's URL |
+| There | member → introducer | `06` |
+| Refused | any end that answers | `07` ‖ the reason, 1 byte, 1 to 9 |
+
+A reader refuses a message of another kind, one cut short or with bytes after it, a list out of order or over its bound, a key cygnus refuses, and a URL that is not one or not in its canonical form. The vectors use the keys of `keys.hex` and the relay `https://relay.example.net`.
 
 ---
 
