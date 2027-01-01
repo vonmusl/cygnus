@@ -19,6 +19,7 @@
 | `crates/cygnus-core/` | The library, which names a node by its key alone: identity, chains and the COSE envelope they share with revocation lists and members' records, the admission interface, the access rules and revocations that are its default policy, the lists, the orderings of the records a node signs, the members' records, their table and the store that keeps them, the interfaces of the application's cryptographic backend and the TLS made of it, the check of a relay's certificate by its key, a peer's use of relays — the ones it declares and the ones its network announces —, the transport, the configuration |
 | `crates/cygnus-core/README.md` | The library's page on crates.io: what it holds, its features, its status |
 | `crates/cygnus-core/LICENSE` | A link to `LICENSE`, so the published library carries its terms |
+| `crates/cygnus-core/vectors/stable-v1/` | The stable profile's vectors, shipped in the package: the bytes of a connection, links and chains, a revocation list and a member's record, from keys of public seeds, which every release checks and never edits (`docs/wire.md`) |
 | `crates/cygnus-core/tests/backend/mod.rs` | The tests' cryptographic backend, AWS-LC through aws-lc-rs: the one file the unit tests take in and the integration tests declare as a module, never a dependency of a crate built on the library |
 | `crates/cygnus-aws-lc/` | A backend an application may take whole: AWS-LC with what the constitution recommends and nothing else, its one profile, the application's own lists from those, and each piece for a backend of the application's own type; the library never depends on it |
 | `crates/cygnus-aws-lc/README.md` | The crate's page on crates.io: what it offers, how to take it |
@@ -49,7 +50,7 @@
 | `crates/cygnus-core/tests/silence.rs` | The test that an endpoint with only its credentials, an empty relay map and a rule that allows relays sends nothing, a binary of its own |
 | `crates/cygnus-core/tests/simulated.rs` | The simulated networks: NAT routers, firewalls, links and iroh's relay server in Linux network namespaces, built by patchbay, and the scenarios a real network decides — a binary of its own, with no harness |
 | `tests/spec_format.rs` | The Rust twin of `tests/contracts/spec-format.sh`, run by the native suite once the workspace has a crate that holds it |
-| `docs/` | The how and the why, one document per module |
+| `docs/` | The how and the why, one document per module, and the bytes on the wire that stay (`wire.md`) |
 
 ---
 
