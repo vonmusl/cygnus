@@ -218,6 +218,12 @@ timeout and see the connection end as silent.
 3. **Given** a peer that reads nothing, **When** the application sends 64 KiB messages on four streams
    until each waits, **Then** the connection holds no more than it holds idle and three times its
    connection window, and no whole copy of the application's messages
+4. **Given** an admitted peer whose policy revokes this node, **When** it closes the connection,
+   **Then** this node is told the peer closed it, with the code of a revocation and the refusal it
+   names
+5. **Given** a peer that closes a connection with a code of cygnus's own range this release names no
+   refusal for, **When** the connection opens or once it is admitted, **Then** the application is told
+   the peer closed it, with that code whole
 
 ### User Story 7 - The application's own cryptography (Priority: P1)
 
@@ -357,6 +363,8 @@ packet, and find the fixed bit set on each.
   still pass.
 - A datagram whose fixed bit is clear is not a packet of any connection of an endpoint: it is
   discarded.
+- A close code of a later release, one this release knows no refusal for, reaches the application
+  whole, as the peer's close: a newer peer's refusal is never read as a failure of this end.
 - A chain message larger than its bound, or one that does not arrive within the opening deadline,
   closes the connection as refused.
 - A connection whose peer its admission policy revokes mid-stream ends at once, as revoked, whatever it
@@ -421,7 +429,7 @@ packet, and find the fixed bit set on each.
   - **Standard**: [NIST-800-53] SC-5 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-014** `[implemented]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
+- **FR-014** `[pending]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/tests/simulated.rs`
@@ -534,7 +542,7 @@ packet, and find the fixed bit set on each.
   - **Standard**: [RFC-8085] §5.2 · [RFC-4443] §3.1 · [RFC-792] p. 4
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-050** `[implemented]` — The system MUST write, and every later release MUST accept, cygnus's bytes on a connection as the stable profile `cygnus-stable-v1` fixes them: the application protocol's name and version in the ALPN as `name/version`, the version in decimal digits, the dialing end's versions newest first, and the members' protocol at version 1 under its own name; the admission exchange on the first stream both ways, which the dialing end opens — each end's admission message, the byte `0x01`, the network's root key in 32 bytes, the chain's length in 2 bytes, big-endian, and the chain, then its verdict, the byte `0x02`, and the end of its half —; the codes an endpoint closes a connection with, with no reason — 0 for a normal end, the application's own below 2^32, and from 2^32: + 3 for a leaf not proven, + 5 for a garbled admission, + 6 for a late one, + 7 for a peer revoked, + 0x100 for a message over the ceiling, + 0x10000 and the policy's code for the policy's refusal —; a stream's tag, the one byte the end that opens it writes first, then each message as its length in 4 bytes, big-endian, and its bytes, and bytes written as they are; and a datagram as the application's bytes, unframed. A change of any of them MUST come beside the profile, under a new version, never in its place; and the profile's bytes MUST be published as vectors in `cygnus-core`'s package, which every release checks. The transport's own protocol beneath cygnus's bytes — its paths, its frames, its relay protocol — is not in the profile while the transport is used as released (AD-14).
+- **FR-050** `[implemented]` — The system MUST write, and every later release MUST accept, cygnus's bytes on a connection as the stable profile `cygnus-stable-v1` fixes them: the application protocol's name and version in the ALPN as `name/version`, the version in decimal digits, the dialing end's versions newest first, and the members' protocol at version 1 under its own name; the admission exchange on the first stream both ways, which the dialing end opens — each end's admission message, the byte `0x01`, the network's root key in 32 bytes, the chain's length in 2 bytes, big-endian, and the chain, then its verdict, the byte `0x02`, and the end of its half —; the codes an endpoint closes a connection with, with no reason — 0 for a normal end, the application's own below 2^32, and from 2^32: + 3 for a leaf not proven, + 5 for a garbled admission, + 6 for a late one, + 7 for a peer revoked, + 8 for a key not introduced (`specs/013-relays`, FR-023), + 0x100 for a message over the ceiling, + 0x10000 and the policy's code for the policy's refusal —; a stream's tag, the one byte the end that opens it writes first, then each message as its length in 4 bytes, big-endian, and its bytes, and bytes written as they are; and a datagram as the application's bytes, unframed. A change of any of them MUST come beside the profile, under a new version, never in its place; and the profile's bytes MUST be published as vectors in `cygnus-core`'s package, which every release checks. The transport's own protocol beneath cygnus's bytes — its paths, its frames, its relay protocol — is not in the profile while the transport is used as released (AD-14).
   - **Standard**: [RFC-7301] §3.1 · [RFC-9000] §2.1 · [RFC-9000] §19.19
   - **Code**: `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/stream.rs`, `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/vectors/stable-v1/transport.hex`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/vectors.rs`
@@ -546,6 +554,10 @@ packet, and find the fixed bit set on each.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/introduced.rs`, `crates/cygnus-core/src/access/tests.rs`
+- **FR-053** `[pending]` — The system MUST, whenever the peer closes a connection with a code — while it opens, at its admission, or once admitted —, hand the application that code whole, as the peer sent it, up to 2^62 − 1, in the error or the end it reports; and beside it the refusal the code names, when it is one of cygnus's own this release knows (FR-050). A code this release does not know — one a later release adds, or another implementation's — MUST reach the application as the peer's close with that code, never as a failure of this end, and never dropped, so that a refusal a later release adds reaches an older node whole.
+  - **Standard**: [RFC-9000] §19.19, §20.2 (clause not verified)
+  - **Code**: —
+  - **Test**: —
 
 ### Key Entities
 
@@ -615,6 +627,10 @@ packet, and find the fixed bit set on each.
 - **SC-013**: Every vector of the stable profile `cygnus-stable-v1` is read, validated and written
   again byte for byte by the release at hand, in 100% of the vectors; and every packet of a connection
   carried through a hop that reads them — at least 1 000 packets each way — has its fixed bit set.
+- **SC-014**: Every code a peer closes a connection with — the application's own, each of cygnus's
+  own, and one of cygnus's range no release names — reaches the application whole, with the refusal
+  it names when there is one, in 100% of the closes tested, both while the connection opens and once
+  it is admitted.
 
 ## Accepted Deviations
 
