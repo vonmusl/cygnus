@@ -91,8 +91,10 @@ pub enum Path {
 /// What a connection is for: the application's protocol at a version, the members' protocol, which
 /// carries a network's records and revocation lists (spec 007, FR-002), or the introduction protocol
 /// (spec 013, FR-020) — so that one policy can treat each apart —; or no connection, but a relay the
-/// network announces, judged before the node uses it (spec 013, FR-001).
+/// network announces, judged before the node uses it (spec 013, FR-001). A later release may add a
+/// purpose.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
 pub enum Purpose {
     /// The application's protocol, at the version agreed.
     Application {

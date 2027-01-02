@@ -80,7 +80,9 @@ pub enum Garbled {
 
 /// Why this end refused the other, or the other refused this one: what an application counts refusals
 /// by. Each refusal of admission closes the connection with its own code (data-model of feature 008).
+/// A later release may add a kind of refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refusal {
     /// The admission policy refused the peer, with this code (spec 004, FR-028).
     Policy(u16),
@@ -161,8 +163,9 @@ impl fmt::Display for Op {
     }
 }
 
-/// What went wrong in the transport.
+/// What went wrong in the transport. A later release may add a kind of error.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The options cannot be used.
     #[error("binding the endpoint failed: {0}")]
