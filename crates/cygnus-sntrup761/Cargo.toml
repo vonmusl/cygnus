@@ -18,7 +18,7 @@ categories = ["cryptography"]
 
 [dependencies]
 # The interface it implements: the workspace's own crate, with none of its optional features.
-cygnus-core = { path = "../cygnus-core", version = "0.4.0", default-features = false }
+cygnus-core = { path = "../cygnus-core", version = "0.5.0", default-features = false }
 # The post-quantum half (004 AD-01), pinned to one reviewed version.
 sntrup761 = { version = "=0.4.0", default-features = false, features = ["kgen", "ecap", "dcap"] }
 # X25519, the classical half (004 AD-02); the major version the transport uses.
