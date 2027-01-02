@@ -1,0 +1,29 @@
+# cygnus-releases — this release against the ones published before it (spec 004, FR-050, SC-013): nodes
+# of two releases admit each other both ways, carry messages and datagrams, and tell each other's close
+# codes. It holds tests alone and is never published.
+#
+# Every direct dependency is on the closed list of tests/contracts/cargo-deps.sh (constitution,
+# Principle XI). The earlier releases are the one place a dependency takes another name: each is a
+# workspace crate as crates.io holds it, held to its exact version, with the backend published beside it.
+[package]
+name = "cygnus-releases"
+description = "The suite that runs this release of cygnus against the ones published before it"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dev-dependencies]
+# This release.
+cygnus-core = { path = "../cygnus-core", version = "0.6.0" }
+cygnus-aws-lc = { path = "../cygnus-aws-lc", version = "0.5.0" }
+# The release before it, 0.5.0, with its backend.
+cygnus-core-0-5 = { package = "cygnus-core", version = "=0.5.0" }
+cygnus-aws-lc-0-4 = { package = "cygnus-aws-lc", version = "=0.4.0" }
+# The one before that, 0.4.0, with its backend.
+cygnus-core-0-4 = { package = "cygnus-core", version = "=0.4.0" }
+cygnus-aws-lc-0-3 = { package = "cygnus-aws-lc", version = "=0.3.0" }
+# The runtime the endpoints run on.
+tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }

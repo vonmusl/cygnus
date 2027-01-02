@@ -39,7 +39,7 @@ The bytes `cygnus-core` writes are the stable profile `cygnus-stable-v1`, which 
 
 ## 🚧 Status
 
-🌱 Young, and honest about it: 0.5, Rust 1.97 or later, and the interface will still move. It is tested end to end in containers with no route out: on loopback, against iroh's own relay server as released, and in simulated networks of NAT routers and firewalls.
+🌱 Young, and honest about it: 0.6, Rust 1.97 or later, and the interface will still move. It is tested end to end in containers with no route out: on loopback, against iroh's own relay server as released, and in simulated networks of NAT routers and firewalls.
 
 ⚠️ Not every implementation `cygnus-core` uses has had a public security audit: iroh and its QUIC stack among them, and the little cryptography iroh as released brings of its own. Each is an *Accepted Deviation* in the [specification](https://github.com/vonmusl/cygnus/tree/master/specs) that uses it, with its safeguard and its way out.
 

@@ -638,10 +638,34 @@ dependencies = [
 
 [[package]]
 name = "cygnus-aws-lc"
-version = "0.4.0"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38c1558397e3a42ae66afb76539d3b1bd43898f0921d2d0221bbc5e8903b9121"
 dependencies = [
  "aws-lc-rs",
- "cygnus-core",
+ "cygnus-core 0.4.0",
+ "rustls",
+ "zeroize",
+]
+
+[[package]]
+name = "cygnus-aws-lc"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a354569913bc971b9385449e3fd8aa5602fa0ef34c836c71aa45c5591f058c3"
+dependencies = [
+ "aws-lc-rs",
+ "cygnus-core 0.5.0",
+ "rustls",
+ "zeroize",
+]
+
+[[package]]
+name = "cygnus-aws-lc"
+version = "0.5.0"
+dependencies = [
+ "aws-lc-rs",
+ "cygnus-core 0.6.0",
  "rustls",
  "tokio",
  "zeroize",
@@ -649,9 +673,9 @@ dependencies = [
 
 [[package]]
 name = "cygnus-chain"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
- "cygnus-core",
+ "cygnus-core 0.6.0",
  "ed25519-dalek",
  "thiserror 2.0.21",
  "zeroize",
@@ -659,7 +683,45 @@ dependencies = [
 
 [[package]]
 name = "cygnus-core"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "55eae1341eb82c8f10323eeb6119e72489cea8495b4d1a76f8a80cbda08825c9"
+dependencies = [
+ "bytes",
+ "ed25519-dalek",
+ "futures-util",
+ "iroh",
+ "rustls",
+ "serde",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "zeroize",
+]
+
+[[package]]
+name = "cygnus-core"
 version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6f7e5625268b39734d9b574dda105810e1a90718ac6808f20d3ed73cdd9a8b2b"
+dependencies = [
+ "bytes",
+ "ed25519-dalek",
+ "futures-util",
+ "iroh",
+ "rustls",
+ "serde",
+ "subtle",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml",
+ "zeroize",
+]
+
+[[package]]
+name = "cygnus-core"
+version = "0.6.0"
 dependencies = [
  "aws-lc-rs",
  "bytes",
@@ -678,15 +740,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cygnus-releases"
+version = "0.0.0"
+dependencies = [
+ "cygnus-aws-lc 0.3.0",
+ "cygnus-aws-lc 0.4.0",
+ "cygnus-aws-lc 0.5.0",
+ "cygnus-core 0.4.0",
+ "cygnus-core 0.5.0",
+ "cygnus-core 0.6.0",
+ "tokio",
+]
+
+[[package]]
 name = "cygnus-rustcrypto"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aes-gcm",
  "chacha20",
  "chacha20poly1305",
  "curve25519-dalek",
- "cygnus-aws-lc",
- "cygnus-core",
+ "cygnus-aws-lc 0.5.0",
+ "cygnus-core 0.6.0",
  "getrandom 0.4.3",
  "hkdf",
  "hmac",
@@ -698,11 +773,11 @@ dependencies = [
 
 [[package]]
 name = "cygnus-sntrup761"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aws-lc-rs",
  "curve25519-dalek",
- "cygnus-core",
+ "cygnus-core 0.6.0",
  "rustls",
  "sntrup761",
  "tokio",
@@ -711,9 +786,9 @@ dependencies = [
 
 [[package]]
 name = "cygnus-vpn"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
- "cygnus-core",
+ "cygnus-core 0.6.0",
  "thiserror 2.0.21",
 ]
 
