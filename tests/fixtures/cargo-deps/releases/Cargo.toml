@@ -1,0 +1,14 @@
+# A fixture of tests/contracts/cargo-deps.sh: an earlier release of a workspace crate under a name of
+# its own, at its exact version, passes; every other name taken is refused.
+[package]
+name = "releases"
+version = "0.0.0"
+publish = false
+
+[dev-dependencies]
+cygnus-core = { path = "../../../../crates/cygnus-core", version = "0.6.0" }
+cygnus-core-0-1 = { package = "cygnus-core", version = "=0.1.0" }
+cygnus-core-0-2 = { package = "cygnus-core", version = "0.2" }
+cygnus-core-0-3 = { package = "cygnus-core", path = "../cygnus-core", version = "=0.3.0" }
+other-0-1 = { package = "other", version = "=0.1.0" }
+serde-0-1 = { package = "cygnus-core", version = "=0.1.0" }

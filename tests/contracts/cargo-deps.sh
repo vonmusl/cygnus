@@ -9,7 +9,9 @@
 # here after its dependency went fails it too. A dependency comes from
 # crates.io with a version: never from git, another registry or a path — but the
 # workspace's own crates, named by path and by version both, so that the manifest
-# still says what crates.io gives —, never under another name, and no manifest
+# still says what crates.io gives —, never under another name — but the
+# earlier releases of the workspace's own crates that the suite across releases
+# runs against, each held to its exact version —, and no manifest
 # patches or replaces a package: cygnus-core is built on from crates.io, which
 # carries no workspace's patches. A crate held
 # to the exact version that was checked keeps that pin. No random-number crate
@@ -29,7 +31,8 @@
 # Before it reads the repository it proves itself on tests/fixtures/cargo-deps/:
 # good/ passes, bad/ is refused on exactly the lines and rules bad.expect lists,
 # each offence as <manifest>:<line>:<rule>, backend/ on exactly those
-# backend.expect lists, and aws-lc/ on exactly those aws-lc.expect lists.
+# backend.expect lists, aws-lc/ on exactly those aws-lc.expect lists, and releases/
+# on exactly those releases.expect lists.
 #
 #   sh tests/contracts/cargo-deps.sh
 #
@@ -71,6 +74,12 @@ rustcrypto_dev="tokio cygnus-aws-lc getrandom"
 chain_dependencies="cygnus-core ed25519-dalek zeroize thiserror"
 chain_build=""
 chain_dev=""
+# The closed lists of crates/cygnus-releases/Cargo.toml: this release and the ones before it, each
+# earlier one under a name of its own (spec 004, FR-050).
+releases_dependencies=""
+releases_build=""
+releases_dev="cygnus-core cygnus-aws-lc cygnus-core-0-5 cygnus-aws-lc-0-4 cygnus-core-0-4 cygnus-aws-lc-0-3 tokio"
+releases_renamed="cygnus-core-0-5 cygnus-aws-lc-0-4 cygnus-core-0-4 cygnus-aws-lc-0-3"
 # The closed lists of crates/cygnus-vpn/Cargo.toml.
 vpn_dependencies="cygnus-core thiserror"
 vpn_build=""
@@ -89,7 +98,10 @@ pins="sntrup761@=0.4.0"
 # Random-number crates, refused wherever they appear.
 random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 
-# The locked packages: today's count is the ceiling, raised only on purpose. 449 since feature 037,
+# The locked packages: today's count is the ceiling, raised only on purpose. 454 since chore 047,
+# whose five more are the workspace's own cygnus-releases and the earlier releases it runs against —
+# cygnus-core 0.5.0 and 0.4.0, cygnus-aws-lc 0.4.0 and 0.3.0 —, built of what the workspace already
+# locks; cygnus-core's own build keeps 233. 449 since feature 037,
 # whose five more are the workspace's own cygnus-rustcrypto and four RustCrypto crates it takes beside
 # those the transport already locks (chacha20poly1305 and poly1305 under it, hmac, hkdf); cygnus-core's
 # own build keeps 233. 444 since feature 032,
@@ -112,7 +124,7 @@ random="rand rand_core rand_chacha rand_xorshift fastrand oorandom"
 # serde_bencode, crc, crc-catalog, dyn-clone); AWS-LC, the backend the maintainer chose (aws-lc-rs,
 # aws-lc-sys), and the five crates that build its C sources (cmake, dunce, fs_extra, jobserver,
 # pkg-config) came with feature 011.
-ceiling=449
+ceiling=454
 
 # What only the tests may use, refused in every manifest's own dependencies: iroh's relay server, the
 # simulated networks' lab and the tests' cryptographic backend, crates of their own, and the features
@@ -140,9 +152,11 @@ check() {
 }
 
 # Every offence of the manifest $1/$2 against the closed lists $3 (dependencies),
-# $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>.
+# $4 (build-dependencies) and $5 (dev-dependencies), as <manifest>:<line>:<rule>; the
+# names of $6 may take another name, each an earlier release of the workspace's own
+# crates, from crates.io, at its exact version.
 offences() {
-	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v pins="$pins" -v random="$random" -v own="$own" '
+	awk -v file="$2" -v deps="$3" -v build="$4" -v dev="$5" -v renamed="${6:-}" -v pins="$pins" -v random="$random" -v own="$own" '
 		function listed(name, list) { return index(" " list " ", " " name " ") > 0 }
 		function report(rule) { print file ":" NR ":" rule }
 		BEGIN {
@@ -179,7 +193,12 @@ offences() {
 			seen[name] = 1
 			if (value ~ /(^|[{,[:space:]])(git|branch|rev|tag|registry)[[:space:]]*=/) report("source")
 			if (value ~ /(^|[{,[:space:]])path[[:space:]]*=/ && !(listed(name, own) && value ~ /(^|[{,[:space:]])version[[:space:]]*=/)) report("path")
-			if (value ~ /(^|[{,[:space:]])package[[:space:]]*=/) report("rename")
+			if (value ~ /(^|[{,[:space:]])package[[:space:]]*=/) {
+				package = value; sub(/.*package[[:space:]]*=[[:space:]]*"/, "", package); sub(/".*/, "", package)
+				release = value; sub(/.*version[[:space:]]*=[[:space:]]*"/, "", release); sub(/".*/, "", release)
+				earlier = listed(name, renamed) && listed(package, own) && release ~ /^=[0-9]+\.[0-9]+\.[0-9]+$/ && value !~ /(^|[{,[:space:]])path[[:space:]]*=/
+				if (!earlier) report("rename")
+			}
 			if (name in pin) {
 				version = value
 				if (version ~ /version[[:space:]]*=/) { sub(/.*version[[:space:]]*=[[:space:]]*"/, "", version) } else { sub(/^"/, "", version) }
@@ -257,6 +276,14 @@ else
 	check "the fixture backend/ is refused on the lines and rules backend.expect lists" "refused on: $found; expected: $expected"
 fi
 
+found="$(offences "$fixtures/releases" Cargo.toml "" "" "cygnus-core cygnus-core-0-1 cygnus-core-0-2 cygnus-core-0-3 other-0-1 serde-0-1" "cygnus-core-0-1 cygnus-core-0-2 cygnus-core-0-3 other-0-1" | tr '\n' ' ')"
+expected="$(tr '\n' ' ' <"$fixtures/releases.expect")"
+if [ "$found" = "$expected" ]; then
+	check "the fixture releases/ is refused on the lines and rules releases.expect lists" ok
+else
+	check "the fixture releases/ is refused on the lines and rules releases.expect lists" "refused on: $found; expected: $expected"
+fi
+
 found="$(test_only_offences tests/fixtures/cargo-deps/aws-lc/Cargo.toml "$aws_lc_test_crates" "$aws_lc_test_only" | tr '\n' ' ')"
 expected="$(tr '\n' ' ' <"$fixtures/aws-lc.expect")"
 if [ "$found" = "$expected" ]; then
@@ -269,6 +296,10 @@ fi
 manifest="crates/cygnus-core/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$core_dependencies" "$core_build" "$core_dev"; stale "$repo" "$manifest" "$core_dependencies $core_build $core_dev"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" ok; else check "every dependency of cygnus-core is on its closed list, from crates.io, pinned where it must be" "$found"; fi
+
+manifest="crates/cygnus-releases/Cargo.toml"
+found="$( { offences "$repo" "$manifest" "$releases_dependencies" "$releases_build" "$releases_dev" "$releases_renamed"; stale "$repo" "$manifest" "$releases_dependencies $releases_build $releases_dev"; } | tr '\n' ' ')"
+if [ -z "$found" ]; then check "every dependency of cygnus-releases is on its closed list, the earlier releases at their exact versions under names of their own" ok; else check "every dependency of cygnus-releases is on its closed list, the earlier releases at their exact versions under names of their own" "$found"; fi
 
 manifest="crates/cygnus-vpn/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$vpn_dependencies" "$vpn_build" "$vpn_dev"; stale "$repo" "$manifest" "$vpn_dependencies $vpn_build $vpn_dev"; } | tr '\n' ' ')"
@@ -290,7 +321,7 @@ manifest="crates/cygnus-aws-lc/Cargo.toml"
 found="$( { offences "$repo" "$manifest" "$aws_lc_dependencies" "$aws_lc_build" "$aws_lc_dev"; stale "$repo" "$manifest" "$aws_lc_dependencies $aws_lc_build $aws_lc_dev"; test_only_offences "$manifest" "$aws_lc_test_crates" "$aws_lc_test_only"; } | tr '\n' ' ')"
 if [ -z "$found" ]; then check "every dependency of cygnus-aws-lc is on its closed list, from crates.io or the workspace's own by path and version, AWS-LC its one backend" ok; else check "every dependency of cygnus-aws-lc is on its closed list, from crates.io or the workspace's own by path and version, AWS-LC its one backend" "$found"; fi
 
-found="$(for manifest in crates/cygnus-core/Cargo.toml crates/cygnus-chain/Cargo.toml crates/cygnus-rustcrypto/Cargo.toml crates/cygnus-sntrup761/Cargo.toml crates/cygnus-vpn/Cargo.toml; do test_only_offences "$manifest" "$test_crates" "$test_only"; done | tr '\n' ' ')"
+found="$(for manifest in crates/cygnus-core/Cargo.toml crates/cygnus-chain/Cargo.toml crates/cygnus-releases/Cargo.toml crates/cygnus-rustcrypto/Cargo.toml crates/cygnus-sntrup761/Cargo.toml crates/cygnus-vpn/Cargo.toml; do test_only_offences "$manifest" "$test_crates" "$test_only"; done | tr '\n' ' ')"
 if [ -z "$found" ]; then check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" ok; else check "iroh's relay server, the simulated networks' lab and every cryptographic backend are the tests' alone, in no manifest's own dependencies" "$found"; fi
 
 found="$(offences "$repo" Cargo.toml "$workspace_dependencies" "" "" | tr '\n' ' ')"
