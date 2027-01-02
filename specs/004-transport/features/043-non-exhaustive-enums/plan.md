@@ -1,6 +1,6 @@
 # Implementation Plan: Room for kinds to come
 
-**Branch**: `refactor/043-non-exhaustive-enums` | **Specification**: [004-transport](spec.md), with [003-membership](../003-membership/spec.md)
+**Branch**: `refactor/043-non-exhaustive-enums` | **Specification**: [004-transport](../../spec.md), with [003-membership](../../../003-membership/spec.md)
 
 **Input**: the maintainer's decision (2027-01-01) that the breaking release `cygnus-core` 0.5.0
 marks the four public enums a later feature is likely to grow as non-exhaustive, so that the next
