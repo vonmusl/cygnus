@@ -98,7 +98,10 @@ impl FromStr for Direction {
 }
 
 /// What a rule matches in a candidate (the table *Selectors*): keys always named by all their bytes.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Selector {
     /// `root:K`: a chain that validates to `K`.
     Root(PublicKey),
@@ -167,7 +170,10 @@ impl FromStr for Selector {
 }
 
 /// The path a rule's qualifier asks a connection to take now (the table *Qualifiers*).
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Via {
     /// Straight to the peer.
     Direct,

@@ -53,7 +53,10 @@ pub const NO_RULE: u16 = 1;
 pub const REVOKED: u16 = 2;
 
 /// What went wrong reading a rule or taking a revocation list (FR-005).
+///
+/// A later release may add a kind.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// A direction other than the four.
     #[error("reading a rule's direction failed: {text:?} is not control, in, out, relay or introduce")]
@@ -191,7 +194,10 @@ pub enum Error {
 }
 
 /// Why the policy does not admit a peer.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Refused {
     /// A key or link of its chain is revoked (code 2).
     #[error("{what}, on its path, is revoked")]

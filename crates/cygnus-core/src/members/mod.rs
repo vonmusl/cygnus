@@ -68,7 +68,10 @@ const CHANGES: usize = 256;
 
 /// What a record was handed to the table for, as an error names it; a lookup's and an offer's errors
 /// name theirs in their own words.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Operation {
     /// Taking a record the replication brought.
     Take,
@@ -91,7 +94,10 @@ impl fmt::Display for Operation {
 
 /// Every failure of the table (FR-014): the operation — take, judge, start, look up, offer —, the key,
 /// the cause, the bound.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// Bytes that are not a record.
     #[error("{op}: the record is refused as it is read: {why}")]
@@ -236,7 +242,10 @@ impl Member {
 }
 
 /// What taking a record did.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Taken {
     /// It is in the table now.
     Kept,
@@ -248,14 +257,20 @@ pub enum Taken {
 }
 
 /// Why a record left the table.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Dropped {
     /// The policy no longer admits its key: a revocation, a link revoked, a rule taken away.
     Revoked(admission::Refused),
 }
 
 /// What changed in the table, as the subscription tells it (FR-013, FR-017, FR-018).
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Change {
     /// The whole table: every member, and the peers of the open connections of the members' protocol.
     Whole {

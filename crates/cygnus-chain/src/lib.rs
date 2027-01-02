@@ -66,6 +66,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(clippy::exhaustive_enums)]
 
 extern crate alloc;
 #[cfg(test)]

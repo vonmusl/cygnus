@@ -66,7 +66,10 @@ const V4: usize = 4 + 2;
 const V6: usize = 16 + 2;
 
 /// Why bytes are not a record.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Malformed {
     /// More bytes than a record may be.
     #[error("it is {size} bytes, over the {limit} a record may be")]

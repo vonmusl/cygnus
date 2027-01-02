@@ -22,6 +22,8 @@
 //! fails the handshake. A peer's X25519 key that gives the secret of all zeros — a point of small
 //! order — is refused, as RFC 7748 §6.1 advises.
 
+#![warn(clippy::exhaustive_enums)]
+
 use core::fmt;
 
 use cygnus_core::backend::{CryptoError, KeyExchange, PendingExchange};

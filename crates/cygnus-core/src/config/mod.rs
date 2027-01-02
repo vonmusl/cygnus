@@ -213,7 +213,10 @@ impl Default for Options {
 }
 
 /// What went wrong with a configuration.
+///
+/// A later release may add a kind.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// An option is out of its bounds.
     #[error("validating the configuration failed: {path} = {value}: {reason}")]

@@ -93,13 +93,6 @@ fn gone(four: &Four) -> bool {
     four.member.home().is_none() && four.member.members().get(&key("node-b")).is_ok_and(|member| member.relays().is_empty())
 }
 
-/// The refusal the peer closed `connection` with, once it is closed, when it is one of the endpoint's.
-fn closed_with(connection: &Connection) -> Option<Refusal> {
-    match connection.live.link.quic.close_reason()? {
-        iroh::endpoint::ConnectionError::ApplicationClosed(close) => Refusal::of_code(close.error_code.into_inner()),
-        _ => None,
-    }
-}
 
 /// US7 scenarios 1 to 3, FR-021, FR-022, FR-024, SC-008, spec 004 FR-052: the asker learns the inner
 /// network's members from the introducer, its own key left out; asks for an introduction to one at a
@@ -214,8 +207,9 @@ async fn an_introduction_lapses_when_no_dial_comes() {
     println!("a lapsed introduction: the member left {:?} after it answered", waited.elapsed());
 }
 
-/// FR-022, US7 scenario 7: the member's policy revoking the introducer ends its introductions and
-/// closes the connections they let in with the code *not introduced*; the member leaves the relay.
+/// FR-022, US7 scenario 7, spec 004 FR-014, FR-053: the member's policy revoking the introducer ends
+/// its introductions and closes the connections they let in with the code *not introduced*, which both
+/// ends tell — the asker as the peer's close, the member as its own —; the member leaves the relay.
 #[tokio::test(flavor = "multi_thread")]
 async fn revoking_the_introducer_ends_its_introductions() {
     let four = four("127.0.0.35", Duration::from_secs(30)).await;
@@ -223,8 +217,9 @@ async fn revoking_the_introducer_ends_its_introductions() {
     let (dialed, accepted) = meet(&four, &introduction).await;
     four.rules.set_rules(policy("root", &[], &[(Direction::In, "stranger")]).rules());
     let ended = within(Duration::from_secs(5), "the introduced connection closed", dialed.closed()).await;
-    assert!(matches!(ended, Ended::Failed), "{ended:?}");
-    assert_eq!(closed_with(&dialed), Some(Refusal::NotIntroduced));
+    let code = Refusal::NotIntroduced.code().expect("not introduced closes with a code");
+    assert_eq!(ended, Ended::Closed { code, by_peer: true, refusal: Some(Refusal::NotIntroduced) });
+    assert_eq!(accepted.closed().await, Ended::Closed { code, by_peer: false, refusal: Some(Refusal::NotIntroduced) });
     drop(accepted);
     until(Duration::from_secs(10), "the member left the relay", || gone(&four)).await;
 }

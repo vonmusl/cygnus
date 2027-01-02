@@ -55,6 +55,7 @@ impl fmt::Display for GroupName {
 
 /// Which end of a connection this node is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(clippy::exhaustive_enums, reason = "closed by its nature: a connection has two sides, the dialing one and the accepting one")]
 pub enum Side {
     /// The end that dialed.
     Dialing,
@@ -74,7 +75,10 @@ impl fmt::Display for Side {
 
 /// The path a connection takes now (spec 003, FR-011): straight to the peer's outer address, through a
 /// relay, or one the transport cannot place — which no rule's qualifier matches.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Path {
     /// Directly to the peer, at this outer address, in its plain form: an IPv4 address mapped into IPv6
     /// is given as IPv4.
@@ -211,7 +215,10 @@ impl Refused {
 }
 
 /// What a policy says of a connected peer after it admitted it.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Verdict {
     /// The peer is no longer admitted, for this reason: the connection ends as revoked.
     Revoked(Refused),

@@ -28,10 +28,10 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadError, ReadExactError, RecvStream, SendStream, VarInt, WriteError};
+use iroh::endpoint::{ConnectingError, Connection as Quic, ConnectionError, ReadError, ReadExactError, RecvStream, SendStream, TransportErrorCode, VarInt, WriteError};
 
 use super::introductions::{self, Taking};
-use super::{path_of, At, Error, Garbled, Judged, Peer, Refusal, Side};
+use super::{path_of, At, Closer, Error, Garbled, Judged, Op, Peer, Refusal, Side};
 use crate::access::NO_RULE;
 use crate::admission::{Admission as Policy, Candidate, Hold, OnVerdict, Purpose, Refused};
 use crate::chain::{Chain, MAX_CHAIN_BYTES};
@@ -107,6 +107,8 @@ pub(super) struct Opened {
     pub(super) hold: Hold,
     /// What the policy said of it since it opened.
     pub(super) judged: Arc<Judged>,
+    /// Who closed it on this end, from its admission on.
+    pub(super) closing: Closer,
 }
 
 /// The ALPN of `version` of the application protocol `name`: `name/version`.
@@ -195,6 +197,25 @@ pub(super) fn presented(bytes: &[u8]) -> Result<Presented, Garbled> {
     Ok(Presented { network, chain })
 }
 
+/// The connection an opening holds once its handshake ended, so that an opening given up at its
+/// deadline closes it with the code *late*, not the transport's implicit close (FR-013, FR-050).
+#[derive(Default)]
+pub(super) struct Deadline(Mutex<Option<Quic>>);
+
+impl Deadline {
+    /// Holds `quic`, whose handshake ended.
+    pub(super) fn hold(&self, quic: &Quic) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(quic.clone());
+    }
+
+    /// The deadline passed: the connection held, if any, closed with the code *late*.
+    pub(super) fn passed(&self) {
+        if let Some(quic) = self.0.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            close(&quic, Refusal::Late);
+        }
+    }
+}
+
 /// Closes `quic` with the code of `refusal`.
 fn close(quic: &Quic, refusal: Refusal) {
     if let Some(code) = refusal.code() {
@@ -212,51 +233,55 @@ fn alert(error: &ConnectionError) -> (Option<u8>, bool) {
     }
 }
 
-/// The error of a connection of `at` lost while opening: the peer's refusal when its close code says
-/// one, a failed handshake when an alert says so, and otherwise the cause.
-fn lost(at: &At, error: ConnectionError, alerted: Option<bool>) -> Error {
-    match (&error, alerted) {
-        (ConnectionError::ApplicationClosed(close), _) => {
-            Error::RefusedBy { at: *at, refusal: Refusal::of_code(close.error_code.into_inner()), reason: error.to_string() }
+/// The error of a connection of `at` that `error` ended while it opened: the peer's refusal when the
+/// peer closed it with a code — the code whole (FR-053) —, the peer's refusal of a new connection, and
+/// otherwise a loss, never called a refusal.
+fn lost(at: &At, error: ConnectionError) -> Error {
+    let reason = error.to_string();
+    match error {
+        ConnectionError::ApplicationClosed(close) => {
+            let code = close.error_code.into_inner();
+            Error::RefusedBy { at: *at, code, refusal: Refusal::of_code(code), reason }
         }
-        (_, Some(by_peer)) => Error::Handshake { at: *at, refusal: None, by_peer, reason: error.to_string() },
-        _ => Error::RefusedBy { at: *at, refusal: None, reason: error.to_string() },
+        ConnectionError::ConnectionClosed(close) if close.error_code == TransportErrorCode::CONNECTION_REFUSED => Error::NotAccepted { at: *at },
+        _ => Error::Lost { at: *at, reason },
     }
 }
 
 /// The error of the handshake of `at` the transport ended with `error`: the dialed key not proven, no
-/// version in common, or the cause.
+/// version in common, a TLS alert with its number, or what [`lost`] says.
 pub(super) fn handshake_failed(at: &At, error: ConnectingError, ours: &[u16]) -> Error {
     let ConnectingError::ConnectionError { source, .. } = &error else {
-        return Error::Handshake { at: *at, refusal: None, by_peer: false, reason: error.to_string() };
+        return Error::Handshake { at: *at, alert: None, by_peer: false, reason: error.to_string() };
     };
     match (alert(source), at.side, at.peer) {
         ((Some(PROTOCOL_ALERT), _), _, _) => Error::Versions { at: *at, ours: ours.to_vec() },
         ((Some(UNKNOWN_CA_ALERT), false), Side::Dialing, Some(asked)) => Error::WrongPeer { at: *at, asked },
-        ((alert, by_peer), _, _) => lost(at, source.clone(), alert.is_some().then_some(by_peer)),
+        ((Some(alert), by_peer), _, _) => Error::Handshake { at: *at, alert: Some(alert), by_peer, reason: source.to_string() },
+        ((None, _), _, _) => lost(at, source.clone()),
     }
 }
 
 
-/// The error of a read of the admission stream at `at` that came short: the stream ended, or the
-/// connection was lost — the peer's refusal when its close code says one.
+/// The error of a read of the admission stream at `at` that came short: the stream ended, the
+/// connection ended ([`lost`]), or the stream failed — reset by the peer, say.
 fn short(at: &At, quic: &Quic, error: ReadExactError) -> Error {
     match error {
-        ReadExactError::ReadError(ReadError::ConnectionLost(error)) => lost(at, error, None),
+        ReadExactError::ReadError(ReadError::ConnectionLost(error)) => lost(at, error),
         ReadExactError::FinishedEarly(_) => {
             close(quic, Refusal::Garbled);
             Error::Garbled { at: *at, why: Garbled::Cut }
         }
-        other => Error::RefusedBy { at: *at, refusal: None, reason: other.to_string() },
+        other => Error::Stream { at: *at, op: Op::Receive, reason: other.to_string() },
     }
 }
 
-/// The error of a write of the admission stream at `at`: the peer's refusal when the connection was
-/// lost to its close code.
+/// The error of a write of the admission stream at `at`: the connection ended ([`lost`]), or the
+/// stream failed — stopped by the peer, say.
 fn written(at: &At, error: WriteError) -> Error {
     match error {
-        WriteError::ConnectionLost(error) => lost(at, error, None),
-        other => Error::RefusedBy { at: *at, refusal: None, reason: other.to_string() },
+        WriteError::ConnectionLost(error) => lost(at, error),
+        other => Error::Stream { at: *at, op: Op::Send, reason: other.to_string() },
     }
 }
 
@@ -267,7 +292,7 @@ async fn exchange(at: &At, admission: &Admission, quic: &Quic) -> Result<(SendSt
         Side::Dialing => quic.open_bi().await,
         Side::Accepting => quic.accept_bi().await,
     };
-    let (mut send, mut recv) = streams.map_err(|error| lost(at, error, None))?;
+    let (mut send, mut recv) = streams.map_err(|error| lost(at, error))?;
     send.write_all(&admission.own).await.map_err(|error| written(at, error))?;
     let mut bytes = vec![0u8; HEAD];
     recv.read_exact(&mut bytes).await.map_err(|error| short(at, quic, error))?;
@@ -315,9 +340,9 @@ fn other_network(at: &At, quic: &Quic, network: &PublicKey, asked: &PublicKey) -
 /// key, the network the dial asks for when it names one, its introduction on a member that takes them
 /// (spec 013, FR-023), and `admission`'s policy admitting it as a candidate for what the connection is
 /// for, from this end's side, on the path the connection takes, with its introducer — the policy then
-/// following it, every later verdict going to `on`. A refused peer has its connection closed with the
-/// refusal's code.
-fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, proven: PublicKey, version: u16, on: OnVerdict) -> Result<(Peer, Hold), Error> {
+/// following it, every later verdict going to `on`; with the number of the introduction it came under,
+/// when it did. A refused peer has its connection closed with the refusal's code.
+fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, proven: PublicKey, version: u16, on: OnVerdict) -> Result<(Peer, Hold, Option<u64>), Error> {
     let Presented { network, chain } = presented;
     if let Some(place) = unsound(&chain) {
         close(quic, Refusal::Garbled);
@@ -349,18 +374,14 @@ fn admitted(at: &At, admission: &Admission, quic: &Quic, presented: Presented, p
         close(quic, Refusal::Policy(refused.code()));
         Error::Barred { at: *at, refused }
     })?;
-    if let (Some(taking), Some((id, _))) = (&admission.taking, introduced)
-        && !taking.came(id, quic)
-    {
-        close(quic, Refusal::NotIntroduced);
-        return Err(Error::NotIntroduced { at: *at });
-    }
-    Ok((Peer::new(proven, candidate.chain().clone(), network, group), hold))
+    Ok((Peer::new(proven, candidate.chain().clone(), network, group), hold, introduced.map(|(id, _)| id)))
 }
 
 /// The peer that `presented` its chain and network on `quic`, admitted ([`admitted`]) and followed by
-/// the policy from now on, with what the policy says of it since.
-fn watched(at: &At, admission: &Admission, quic: &Quic, presented: Presented, proven: PublicKey, version: u16) -> Result<(Peer, Hold, Arc<Judged>), Error> {
+/// the policy from now on, with what the policy says of it since; counted with the introduction it came
+/// under, if any, with who closes it on this end (`closing`), or refused when that introduction no
+/// longer holds.
+fn watched(at: &At, admission: &Admission, quic: &Quic, closing: &Closer, presented: Presented, proven: PublicKey, version: u16) -> Result<(Peer, Hold, Arc<Judged>), Error> {
     let slot: Arc<Mutex<Option<Arc<Judged>>>> = Arc::new(Mutex::new(None));
     let heard = Arc::clone(&slot);
     // A verdict cannot be lost before the judged state is in place: a verdict that comes while admission
@@ -371,7 +392,13 @@ fn watched(at: &At, admission: &Admission, quic: &Quic, presented: Presented, pr
         }
     });
     let mut placed = slot.lock().unwrap_or_else(PoisonError::into_inner);
-    let (peer, hold) = admitted(at, admission, quic, presented, proven, version, on)?;
+    let (peer, hold, introduction) = admitted(at, admission, quic, presented, proven, version, on)?;
+    if let (Some(taking), Some(id)) = (&admission.taking, introduction)
+        && !taking.came(id, quic, closing)
+    {
+        close(quic, Refusal::NotIntroduced);
+        return Err(Error::NotIntroduced { at: *at });
+    }
     let judged = Arc::new(Judged::new(peer.group().cloned(), quic.clone()));
     *placed = Some(Arc::clone(&judged));
     Ok((peer, hold, judged))
@@ -391,14 +418,18 @@ pub(super) async fn open(at: &mut At, admission: &Admission, quic: Quic) -> Resu
         close(&quic, Refusal::Garbled);
         Error::Garbled { at: *at, why }
     })?;
-    let (peer, hold, judged) = watched(at, admission, &quic, presented, proven, version)?;
+    let closing = Closer::default();
+    let (peer, hold, judged) = watched(at, admission, &quic, &closing, presented, proven, version)?;
     verdicts(at, &quic, &mut send, &mut recv).await?;
-    Ok(Opened { quic, peer, version, hold, judged })
+    Ok(Opened { quic, peer, version, hold, judged, closing })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{alpn, message, presented, version_of, Garbled, Presented, ADMISSION, HEAD};
+    use bytes::Bytes;
+    use iroh::endpoint::{ApplicationClose, ConnectionError, VarInt};
+
+    use super::{alpn, lost, message, presented, version_of, At, Error, Garbled, Presented, Refusal, Side, ADMISSION, HEAD};
     use crate::chain::tests::{chain, key};
     use crate::chain::{Chain, MAX_CHAIN_BYTES};
     use crate::identity::PublicKey;
@@ -419,6 +450,27 @@ mod tests {
         assert_eq!(version_of(b"cygnus", b"cygnus/3", &[2, 1]), None);
         assert_eq!(version_of(b"cygnus", b"other/2", &[2, 1]), None);
         assert_eq!(version_of(b"cygnus", b"cygnus2", &[2, 1]), None);
+    }
+
+    /// FR-053: a connection that ends while it opens is the peer's refusal only when the peer closed it
+    /// with a code — kept whole, whatever its range, with the refusal it names when this release knows
+    /// it —, and a loss otherwise, never called a refusal.
+    #[test]
+    fn an_opening_ended_is_refused_only_by_a_code() {
+        let at = At { peer: None, remote: None, side: Side::Dialing };
+        let closed = |code: u64| ConnectionError::ApplicationClosed(ApplicationClose { error_code: VarInt::from_u64(code).unwrap(), reason: Bytes::new() });
+        let own = 1 << 32;
+        let codes = [(0, None), (77, None), (own + 7, Some(Refusal::Revoked)), (own + 8, Some(Refusal::NotIntroduced)), (own + 0x1_0000 + 42, Some(Refusal::Policy(42))), (own + 0x99, None), ((1 << 62) - 1, None)];
+        for (code, refusal) in codes {
+            let error = lost(&at, closed(code));
+            assert!(matches!(error, Error::RefusedBy { code: got, refusal: named, .. } if got == code && named == refusal), "{code}: {error:?}");
+            assert_eq!((error.close_code(), error.refusal()), (Some(code), refusal));
+        }
+        for error in [ConnectionError::TimedOut, ConnectionError::Reset, ConnectionError::LocallyClosed, ConnectionError::VersionMismatch] {
+            let error = lost(&at, error);
+            assert!(matches!(error, Error::Lost { .. }), "{error:?}");
+            assert_eq!((error.close_code(), error.refusal()), (None, None));
+        }
     }
 
     /// A message that is not one admission is refused, saying why.

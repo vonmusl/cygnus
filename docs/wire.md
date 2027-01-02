@@ -56,11 +56,13 @@ Once it has admitted the other end, each end writes its **verdict**, the byte `0
 | below 2^32 | the application's own (`Connection::close` takes a `u32`) |
 | 2^32 + 3 | the chain's leaf is not the key the handshake proved |
 | 2^32 + 5 | the admission message is not one, or a link of its chain does not verify |
-| 2^32 + 6 | the admission did not come within the opening deadline |
+| 2^32 + 6 | the opening did not end within its deadline, once its handshake had (before it, no application code can be sent) |
 | 2^32 + 7 | the admission policy no longer admits the peer |
 | 2^32 + 8 | a member that takes introductions refused a key not introduced to it, come through a relay or from outside its network ([introductions.md](introductions.md)) |
 | 2^32 + 0x100 | a message over the ceiling |
 | 2^32 + 0x10000 + c | the admission policy's refusal of code c, 0 to 65 535 |
+
+A node hands the application every code the peer closes a connection with, whole, beside the refusal it names; one it does not know — a later release's, another implementation's — comes whole with no refusal, never as a failure of its own ([transport.md](transport.md)).
 
 🧵 **A stream** opens with its tag, one byte, written first by the end that opens it. Then come, in the order written, messages (each as its length in 4 bytes, big-endian, then its bytes) and bytes written as they are, with no framing: a reader that knows what it wrote knows which is which. The vector `stream` is the tag 7, the message `cygnus`, the empty message, then the bytes `raw`:
 
