@@ -1,6 +1,6 @@
 # Implementation Plan: How a connection ended, whole
 
-**Branch**: `feature/046-how-a-connection-ended` | **Specification**: [004-transport](spec.md)
+**Branch**: `feature/046-how-a-connection-ended` | **Specification**: [004-transport](../../spec.md)
 
 **Input**: the open deviations of `cygnus-core`, 004 FR-014 (found 2027-01-02) and FR-053 (asked by
 the maintainer the same day), and the maintainer's word that this round, the one that becomes

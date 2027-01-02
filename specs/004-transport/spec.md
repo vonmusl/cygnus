@@ -429,10 +429,10 @@ packet, and find the fixed bit set on each.
   - **Standard**: [NIST-800-53] SC-5 · [RFC-9000] §8.1 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/tests.rs`
-- **FR-014** `[pending]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
+- **FR-014** `[implemented]` — The system MUST end a connection on which nothing arrives for the idle time the application gives; let the application close a connection with a code; and say how every connection ended — by silence, by a close with its code and the side that closed, by a revocation, or by a failure.
   - **Standard**: [RFC-9000] §10.1 (clause not verified)
-  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
-  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/tests/simulated.rs`
+  - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`, `crates/cygnus-core/src/transport/stream.rs`, `crates/cygnus-core/src/transport/introductions.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/transport/introduced.rs`, `crates/cygnus-core/tests/simulated.rs`
 - **FR-015** `[implemented]` — The system MUST keep every connection, and each path it uses, alive with signs of life every 5 s — the transport's heartbeat, below the shortest common NAT binding timeout —, so that a connection ends as silent only when its peer is gone or unreachable (AD-09).
   - **Standard**: [RFC-9000] §10.1.2 · [RFC-8085] §3.5 (clause not verified)
   - **Code**: `crates/cygnus-core/src/transport/endpoint.rs`
@@ -554,10 +554,10 @@ packet, and find the fixed bit set on each.
   - **Standard**: —
   - **Code**: `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
   - **Test**: `crates/cygnus-core/src/transport/introduced.rs`, `crates/cygnus-core/src/access/tests.rs`
-- **FR-053** `[pending]` — The system MUST, whenever the peer closes a connection with a code — while it opens, at its admission, or once admitted —, hand the application that code whole, as the peer sent it, up to 2^62 − 1, in the error or the end it reports; and beside it the refusal the code names, when it is one of cygnus's own this release knows (FR-050). A code this release does not know — one a later release adds, or another implementation's — MUST reach the application as the peer's close with that code, never as a failure of this end, and never dropped, so that a refusal a later release adds reaches an older node whole.
-  - **Standard**: [RFC-9000] §19.19, §20.2 (clause not verified)
-  - **Code**: —
-  - **Test**: —
+- **FR-053** `[implemented]` — The system MUST, whenever the peer closes a connection with an application's close code — while it opens, at its admission, or once admitted —, hand the application that code whole, as the peer sent it, up to 2^62 − 1, in the error or the end it reports; and beside it the refusal the code names, when it is one of cygnus's own this release knows (FR-050). A code this release does not know — one a later release adds, or another implementation's — MUST reach the application as the peer's close with that code, never as a failure of this end, and never dropped, so that a refusal a later release adds reaches an older node whole. This end's own close MUST be told with the code it sent, as the peer is told it. A connection that ends while it opens with no such close — lost to silence, to a reset, to the transport's own close — MUST be reported as lost, never as the peer's refusal; the peer's refusal of a new connection before its handshake, as that refusal; and a TLS alert that ends the handshake, with its number and the side that sent it.
+  - **Standard**: [RFC-9000] §19.19, §20.1, §20.2; [RFC-9001] §4.8 (clause not verified)
+  - **Code**: `crates/cygnus-core/src/transport/error.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/mod.rs`, `crates/cygnus-core/src/transport/endpoint.rs`
+  - **Test**: `crates/cygnus-core/src/transport/tests.rs`, `crates/cygnus-core/src/transport/admit.rs`, `crates/cygnus-core/src/transport/introduced.rs`
 
 ### Key Entities
 
