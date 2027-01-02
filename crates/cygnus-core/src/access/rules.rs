@@ -29,8 +29,9 @@ use crate::identity::PublicKey;
 /// The deepest a chain may reach an authority from: every link it may hold.
 const DEEPEST: u8 = MAX_CHAIN as u8;
 
-/// Which connection a rule judges (the table *Directions*).
+/// Which connection a rule judges (the table *Directions*). A later release may add a direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Direction {
     /// A connection of the members' protocol, on either side.
     Control,
