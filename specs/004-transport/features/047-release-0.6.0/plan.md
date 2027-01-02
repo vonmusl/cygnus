@@ -1,6 +1,6 @@
 # Implementation Plan: Release 0.6.0, proven against the releases before it
 
-**Branch**: `chore/047-release-0.6.0` | **Specification**: [004-transport](spec.md)
+**Branch**: `chore/047-release-0.6.0` | **Specification**: [004-transport](../../spec.md)
 
 **Input**: the maintainer's go for this round, 2027-01-02: 046 merged, then "release 0.6.0 of all five
 crates right after"; and the question "any other thing you left behind on the assumption?". The last
