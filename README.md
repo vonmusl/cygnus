@@ -143,6 +143,7 @@
 | `cygnus-aws-lc` | A backend on AWS-LC an application may take whole: the key exchanges and suites cygnus recommends, and nothing else |
 | `cygnus-rustcrypto` | A backend in Rust alone, on RustCrypto, an application may take whole: the same picks, every secret from the application's own generator, no standard library needed |
 | `cygnus-chain` | The maker of chains: key pairs from the application's backend, links and revocation lists, each checked by `cygnus-core` before it is given, byte for byte what `scripts/chain.sh` makes |
+| `cygnus-releases` | The suite that runs this release against the ones published before it, on the wire; never published |
 | `cygnus-relay` | The relay daemon the network's owner runs: iroh's stock relay, with `cygnus-core`, egregora and merkv above it, nothing changed on the wire; it speaks of keys alone, its owner configures it, and one relay serves `cygnus-vpn` and any other application on the three blocks; it carries between two members only what its rules allow, and only their cipher |
 | `cygnus-vpn` | The VPN, built as the binary `cygnus`: the configuration files and the tools that check and explain them, the tunnel device, routing between addresses and peers, and the members' table replicated with merkv over egregora |
 
