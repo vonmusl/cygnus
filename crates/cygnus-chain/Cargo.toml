@@ -8,7 +8,7 @@
 [package]
 name = "cygnus-chain"
 description = "The maker of cygnus's chains: Ed25519 key pairs, COSE links and revocation lists, each checked by cygnus-core before it is given"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -21,7 +21,7 @@ categories = ["cryptography", "authentication"]
 # Its types, the randomness interface every backend implements, and the validator every chain and list
 # it makes passes before it is given (spec 002, FR-015; spec 003, FR-016). Without its defaults: the
 # configuration's TOML and the port mapping are no part of making a chain.
-cygnus-core = { path = "../cygnus-core", version = "0.4.0", default-features = false }
+cygnus-core = { path = "../cygnus-core", version = "0.5.0", default-features = false }
 # The identity's Ed25519, as cygnus-core takes it (constitution, Principle III): the signatures of links
 # and lists, and a key from its seed; its secrets wiped when dropped.
 ed25519-dalek = { version = "3", default-features = false, features = ["zeroize"] }
