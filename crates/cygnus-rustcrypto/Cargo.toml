@@ -9,7 +9,7 @@
 [package]
 name = "cygnus-rustcrypto"
 description = "A cryptographic backend for cygnus in Rust alone, on RustCrypto: X25519MLKEM768 and X25519, ChaCha20-Poly1305 and AES-GCM, every secret from the application's generator"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -20,7 +20,7 @@ categories = ["cryptography", "no-std"]
 
 [dependencies]
 # The interfaces it implements, and the generator interface it draws from; without its defaults.
-cygnus-core = { path = "../cygnus-core", version = "0.5.0", default-features = false }
+cygnus-core = { path = "../cygnus-core", version = "0.6.0", default-features = false }
 # ML-KEM-768 (004 AD-10): its key pair from a seed, and its encapsulation from given bytes — the
 # interface its feature `hazmat` documents —; its keys boxed and wiped. The release the transport
 # already locks.
@@ -45,7 +45,7 @@ zeroize = "1.9"
 # The handshakes of tests/handshake.rs and tests/generator.rs.
 tokio = { version = "1.48", features = ["rt-multi-thread", "macros", "net", "time", "sync"] }
 # The other end of the hybrid, and the handshakes' other backend (SC-008).
-cygnus-aws-lc = { path = "../cygnus-aws-lc", version = "0.4.0" }
+cygnus-aws-lc = { path = "../cygnus-aws-lc", version = "0.5.0" }
 # The type of the hook's error, which tests/generator.rs defines the hook with (FR-046).
 getrandom = { version = "0.4", default-features = false }
 
