@@ -30,6 +30,8 @@
 //! application hands it its configuration ([`config`]), its key and its chain, made externally, and its
 //! cryptographic backend, whose generator every random byte comes from ([`random`]).
 
+#![warn(clippy::exhaustive_enums)]
+
 extern crate alloc;
 
 pub mod access;

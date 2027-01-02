@@ -67,6 +67,7 @@ const MAX_LABEL: usize = 63;
 
 /// The host of a relay's URL: a DNS name, in lowercase and without a final dot, or an IP address.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[expect(clippy::exhaustive_enums, reason = "closed by its nature: a host is a name or an IP address")]
 pub enum Host {
     /// A DNS name.
     Name(String),
@@ -210,7 +211,10 @@ fn shown(text: &str) -> String {
 }
 
 /// How a relay's TLS certificate is checked.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum Check {
     /// By this Ed25519 key alone: the certificate's key must be it and must sign the handshake; its
     /// names, its issuer and its dates are not read.
@@ -288,7 +292,10 @@ impl Relays {
 
 /// How a member's record names a relay (spec 007, `cy-relays`): by the key it proves, or by its URL
 /// for a relay checked under the Web PKI.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum RelayRef {
     /// A relay checked by its key.
     Key(PublicKey),

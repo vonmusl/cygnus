@@ -94,7 +94,10 @@ const KEY: usize = 32;
 const ID: usize = 16;
 
 /// What went wrong reading or validating a chain (FR-009). A link's place counts from the leaf, 0.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// A link over the bound.
     #[error("reading link {place} failed: {found} bytes, over the limit of {MAX_LINK}")]
@@ -249,7 +252,10 @@ pub enum Error {
 }
 
 /// What a key may do in its network (spec 002, the claims of a link).
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
 pub enum Role {
     /// Be a member: connect, and be connected to.
     Member,

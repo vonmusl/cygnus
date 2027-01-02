@@ -39,7 +39,10 @@ impl fmt::Display for At {
 
 /// Why an admission message is not one: the byte of an admission, the chain's length in two bytes,
 /// big-endian, then the chain's bytes (spec 002, the bytes of a link; spec 004, FR-004).
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Garbled {
     /// The message does not begin with the byte of an admission.
     #[error("it begins with the byte {byte:#04x}, which is not an admission's")]
@@ -111,8 +114,10 @@ const OWN: u64 = 1 << 32;
 const POLICY: u64 = 0x1_0000;
 
 impl Refusal {
-    /// The code a connection is closed with when admission refuses its peer, or the policy revokes it.
-    pub(crate) fn code(self) -> Option<u64> {
+    /// The code a connection is closed with when admission refuses its peer, or the policy revokes it;
+    /// none for a refusal the handshake's alert carries (a version, the peer's key).
+    #[must_use]
+    pub fn code(self) -> Option<u64> {
         let number = match self {
             Refusal::Policy(code) => POLICY + u64::from(code),
             Refusal::LeafNotProven => 3,
@@ -125,8 +130,10 @@ impl Refusal {
         Some(OWN + number)
     }
 
-    /// The refusal a connection's close `code` says, when it is one of the endpoint's.
-    pub(crate) fn of_code(code: u64) -> Option<Refusal> {
+    /// The refusal a connection's close `code` names, when it is one of the endpoint's this release
+    /// knows; none for the application's codes and for one a later release adds (FR-053).
+    #[must_use]
+    pub fn of_code(code: u64) -> Option<Refusal> {
         let number = code.checked_sub(OWN)?;
         if let Some(policy) = number.checked_sub(POLICY).and_then(|policy| u16::try_from(policy).ok()) {
             return Some(Refusal::Policy(policy));
@@ -136,7 +143,10 @@ impl Refusal {
 }
 
 /// What a stream was doing when it failed.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Op {
     /// Opening it.
     Open,
@@ -254,13 +264,14 @@ pub enum Error {
         /// The deadline.
         limit: Duration,
     },
-    /// The handshake failed.
-    #[error("the handshake of {at} failed{}: {reason}", match (.refusal, .by_peer) { (Some(_), true) => " (refused by the peer)", (Some(_), false) => " (refused here)", _ => "" })]
+    /// The handshake failed: with a TLS alert, sent by the peer or by this end, or with none.
+    #[error("the handshake of {at} failed{}: {reason}", match (.alert, .by_peer) { (Some(alert), true) => format!(" (the peer sent TLS alert {alert})"), (Some(alert), false) => format!(" (this end sent TLS alert {alert})"), (None, _) => String::new() })]
     Handshake {
         /// The connection.
         at: At,
-        /// What refused it, when an alert says.
-        refusal: Option<Refusal>,
+        /// The TLS alert that ended it, when one did: its number (RFC 8446 §6; QUIC carries it as the
+        /// code 0x100 + the alert, RFC 9001 §4.8).
+        alert: Option<u8>,
         /// Whether the peer sent the alert.
         by_peer: bool,
         /// The reason.
@@ -322,13 +333,32 @@ pub enum Error {
         /// Why.
         why: crate::introduce::Why,
     },
-    /// The peer refused this end, at admission or before.
-    #[error("{at} was refused by the peer{}", .refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default())]
+    /// The peer refused this end while the connection opened: it closed it with `code`, whole, which
+    /// names `refusal` when it is one this release knows (FR-053).
+    #[error("{at} was refused by the peer with code {code}{}", .refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default())]
     RefusedBy {
         /// The connection.
         at: At,
-        /// The refusal, when the peer's close code says it.
+        /// The code the peer closed the connection with, as it was sent.
+        code: u64,
+        /// The refusal the code names, when this release knows it.
         refusal: Option<Refusal>,
+        /// The cause.
+        reason: String,
+    },
+    /// The peer refused a new connection before its handshake, as it does when it holds all the
+    /// connections it takes (QUIC's CONNECTION_REFUSED, RFC 9000 §20.1).
+    #[error("{at} is not accepted: the peer refused a new connection before its handshake")]
+    NotAccepted {
+        /// The connection.
+        at: At,
+    },
+    /// The connection was lost while it opened — to silence, a reset, or QUIC's own close —, with no
+    /// refusal by the peer.
+    #[error("{at} was lost while it opened: {reason}")]
+    Lost {
+        /// The connection.
+        at: At,
         /// The cause.
         reason: String,
     },
@@ -382,7 +412,7 @@ impl Error {
     /// What refused the connection, when a refusal ended it.
     pub fn refusal(&self) -> Option<Refusal> {
         match self {
-            Error::Handshake { refusal, .. } | Error::RefusedBy { refusal, .. } => *refusal,
+            Error::RefusedBy { refusal, .. } => *refusal,
             Error::WrongPeer { .. } => Some(Refusal::WrongPeer),
             Error::Versions { .. } => Some(Refusal::Protocol),
             Error::Garbled { .. } => Some(Refusal::Garbled),
@@ -391,6 +421,28 @@ impl Error {
             Error::Timeout { .. } => Some(Refusal::Late),
             Error::NotIntroduced { .. } => Some(Refusal::NotIntroduced),
             _ => None,
+        }
+    }
+
+    /// The code the connection was closed with when a refusal closed it: the peer's, whole (FR-053),
+    /// or the one this end closed it with for a refusal of its own. None when no code is known to have
+    /// been sent — a refusal the handshake's alert carries, or a deadline that may have passed before
+    /// the handshake ended.
+    #[must_use]
+    pub fn close_code(&self) -> Option<u64> {
+        match self {
+            Error::RefusedBy { code, .. } => Some(*code),
+            Error::Garbled { .. } | Error::LeafNotProven { .. } | Error::Barred { .. } | Error::NotIntroduced { .. } => self.refusal().and_then(Refusal::code),
+            _ => None,
+        }
+    }
+
+    /// Whether the peer refused this end, rather than this end the peer.
+    pub(crate) fn by_peer(&self) -> bool {
+        match self {
+            Error::RefusedBy { .. } | Error::NotAccepted { .. } => true,
+            Error::Handshake { by_peer, .. } => *by_peer,
+            _ => false,
         }
     }
 }

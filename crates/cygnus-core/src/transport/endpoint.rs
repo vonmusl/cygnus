@@ -152,11 +152,12 @@ impl<S: Store> Shared<S> {
         Reach { locators, relays, named }
     }
 
-    /// Publishes that the opening of `at` failed with `error`, when it was a refusal either way.
+    /// Publishes that the opening of `at` failed with `error`, when it was a refusal either way, with
+    /// the code it closed the connection with.
     fn refused(&self, error: &Error, at: At) {
         let refusal = error.refusal();
-        if refusal.is_some() || matches!(error, Error::RefusedBy { .. }) {
-            let _ = self.events.send(Event::NotAdmitted { at, refusal });
+        if refusal.is_some() || matches!(error, Error::RefusedBy { .. } | Error::NotAccepted { .. }) {
+            let _ = self.events.send(Event::NotAdmitted { at, refusal, code: error.close_code(), by_peer: error.by_peer() });
         }
     }
 }
@@ -198,9 +199,11 @@ fn message_of(admission: &Admission, options: &Options) -> usize {
 /// connection of the introduction protocol is served on a task of its own.
 async fn open_accepted<S: Store>(shared: Arc<Shared<S>>, at: At, incoming: iroh::endpoint::Incoming, place: super::Place, queues: Queues) {
     let options = &shared.options;
+    let deadline = admit::Deadline::default();
     let opening = async {
-        let accepting = incoming.accept_with(Arc::clone(&shared.server)).map_err(|error| Error::Handshake { at, refusal: None, by_peer: false, reason: error.to_string() })?;
+        let accepting = incoming.accept_with(Arc::clone(&shared.server)).map_err(|error| Error::Handshake { at, alert: None, by_peer: false, reason: error.to_string() })?;
         let quic = accepting.await.map_err(|error| admit::handshake_failed(&at, error, &options.versions))?;
+        deadline.hold(&quic);
         let others = shared.served.iter().chain(shared.introducing.iter());
         let admission = others.into_iter().find(|other| admit::speaks(other, quic.alpn())).unwrap_or(&shared.admission);
         let (opened, at) = open(admission, at, quic).await?;
@@ -208,7 +211,10 @@ async fn open_accepted<S: Store>(shared: Arc<Shared<S>>, at: At, incoming: iroh:
     };
     let result = match timeout(options.opening, opening).await {
         Ok(result) => result,
-        Err(_) => Err(Error::Timeout { at, limit: options.opening }),
+        Err(_) => {
+            deadline.passed();
+            Err(Error::Timeout { at, limit: options.opening })
+        }
     };
     match result {
         Ok((opened, at, admission)) => {
@@ -415,17 +421,22 @@ async fn dialed<S: Store>(iroh: &iroh::Endpoint, shared: &Arc<Shared<S>>, key: P
         None => ConnectOptions::new(),
     };
     let options = options.with_additional_alpns(alpns[1..].to_vec());
+    let deadline = admit::Deadline::default();
     let opening = async {
         let connecting = iroh.connect_with_opts(address, &alpns[0], options).await.map_err(|error| match error {
             ConnectWithOptsError::EndpointClosed { .. } => Error::Closed,
             other => Error::Dial { at, reason: other.to_string() },
         })?;
         let quic = connecting.await.map_err(|error| admit::handshake_failed(&at, error, &admission.versions))?;
+        deadline.hold(&quic);
         open(admission, at, quic).await
     };
     let result = match timeout(shared.options.opening, opening).await {
         Ok(result) => result,
-        Err(_) => Err(Error::Timeout { at, limit: shared.options.opening }),
+        Err(_) => {
+            deadline.passed();
+            Err(Error::Timeout { at, limit: shared.options.opening })
+        }
     };
     match result {
         Ok((opened, at)) => Ok(Connection::new(opened, at, message_of(admission, &shared.options), shared.options.opening, place, Arc::clone(&shared.relaying))),

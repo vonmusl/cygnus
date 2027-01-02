@@ -50,6 +50,7 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
+#![warn(clippy::exhaustive_enums)]
 
 extern crate alloc;
 #[cfg(test)]
@@ -69,7 +70,10 @@ use cygnus_core::random::{Random, RandomError};
 pub use exchange::{CLIENT_SHARE, SERVER_SHARE};
 
 /// A key exchange the crate offers.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Exchange {
     /// X25519MLKEM768 (`0x11ec`): ML-KEM-768 and X25519 at once — post-quantum, beside a classical
     /// half.
@@ -89,7 +93,10 @@ impl Exchange {
 }
 
 /// A cipher suite the crate offers.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Suite {
     /// `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`).
     ChaCha20Poly1305,

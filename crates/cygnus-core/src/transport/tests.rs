@@ -129,15 +129,17 @@ async fn policies_refuse_with_their_codes() {
     let stacked = Stack::new(vec![Arc::new(lists()), Arc::new(not_a)]);
     let c = endpoint_with("node-c", options(), Arc::new(stacked)).await;
     let mut events = c.events();
-    assert_eq!(a.dial(key("node-c"), &at(&c)).await.unwrap_err().refusal(), Some(Refusal::Policy(42)));
+    let error = a.dial(key("node-c"), &at(&c)).await.unwrap_err();
+    let code = Refusal::Policy(42).code();
+    assert_eq!((error.refusal(), error.close_code()), (Some(Refusal::Policy(42)), code));
     let refused = loop {
         match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
-            Event::NotAdmitted { refusal, .. } => break refusal,
+            Event::NotAdmitted { refusal, code, by_peer, .. } => break (refusal, code, by_peer),
             Event::Opened { .. } => panic!("node-a was admitted"),
             _ => {}
         }
     };
-    assert_eq!(refused, Some(Refusal::Policy(42)));
+    assert_eq!(refused, (Some(Refusal::Policy(42)), code, false));
     // The empty stack answers under node-b's key while the first node-b still lives: a fresh dialer,
     // which knows only the new one's address — `a` would know both, and the transport may send the
     // packets of one handshake to either.
@@ -482,7 +484,8 @@ async fn a_dial_over_the_cap_is_refused() {
     let (a, c) = (endpoint("node-a").await, endpoint("node-c").await);
     let (_held, _accepted) = connect(&a, &b, "node-b").await;
     assert_eq!(b.places_used(), 1);
-    assert!(c.dial(key("node-b"), &at(&b)).await.is_err());
+    let refused = c.dial(key("node-b"), &at(&b)).await.unwrap_err();
+    assert!(matches!(refused, Error::NotAccepted { .. }), "{refused}");
     loop {
         match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
             Event::Refused { remote } => {
@@ -495,8 +498,11 @@ async fn a_dial_over_the_cap_is_refused() {
     }
 }
 
-/// FR-014, 003 FR-003: a connection whose peer the lists block, once open, ends as revoked; a close
-/// with a code reaches the other end with it.
+/// FR-014, FR-053, US6 scenarios 4 and 5, 003 FR-003: a connection whose peer the lists block, once
+/// open, ends as revoked on the end that revokes, and on the other as the peer's close with the code of
+/// a revocation and the refusal it names; a close with the application's code reaches the other end
+/// with it, and the end that closed says so; a code of cygnus's own range this release names no refusal
+/// for reaches the other end whole, with no refusal, never as a failure.
 #[tokio::test(flavor = "multi_thread")]
 async fn connections_end_as_they_should() {
     let lists_b = lists();
@@ -505,11 +511,62 @@ async fn connections_end_as_they_should() {
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     lists_b.set_black(Blacklist::new([key("node-a")], []));
     assert!(matches!(from_a.closed().await, Ended::Revoked { .. }));
-    let _ = to_b.closed().await;
+    let revoked = Refusal::Revoked.code().expect("a revocation closes with a code");
+    assert_eq!(to_b.closed().await, Ended::Closed { code: revoked, by_peer: true, refusal: Some(Refusal::Revoked) });
     lists_b.set_black(Blacklist::default());
     let (to_b, from_a) = connect(&a, &b, "node-b").await;
     to_b.close(77);
-    assert_eq!(from_a.closed().await, Ended::Closed { code: 77, by_peer: true });
+    assert_eq!(from_a.closed().await, Ended::Closed { code: 77, by_peer: true, refusal: None });
+    assert_eq!(to_b.closed().await, Ended::Closed { code: 77, by_peer: false, refusal: None });
+    let later = (1 << 32) + 0x99;
+    assert_eq!(Refusal::of_code(later), None, "the test's code names a refusal of this release");
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    to_b.live.link.quic.close(VarInt::from_u64(later).unwrap(), &[]);
+    assert_eq!(from_a.closed().await, Ended::Closed { code: later, by_peer: true, refusal: None });
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    to_b.live.link.quic.close(VarInt::MAX, &[]);
+    assert_eq!(from_a.closed().await, Ended::Closed { code: VarInt::MAX.into_inner(), by_peer: true, refusal: None });
+}
+
+/// FR-011, FR-014, FR-050: a message over the receiving end's ceiling ends the connection with the
+/// code *over the ceiling*, which both ends tell alike — the receiving end as its own close, the
+/// sending end as the peer's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_over_the_ceiling_ends_alike_on_both_sides() {
+    let a = endpoint_with("node-a", Options { message: 4096, ..options() }, Arc::new(lists())).await;
+    let b = endpoint_with("node-b", Options { message: 1024, ..options() }, Arc::new(lists())).await;
+    let (to_b, from_a) = connect(&a, &b, "node-b").await;
+    let mut sending = to_b.open(3).await.unwrap();
+    sending.send(&[&[7u8; 2000]]).await.unwrap();
+    let (_, mut receiving) = from_a.accept().await.unwrap();
+    assert!(matches!(receiving.receive().await, Err(Error::TooLong { len: 2000, limit: 1024, .. })));
+    assert_eq!(from_a.closed().await, Ended::Closed { code: TOO_LONG, by_peer: false, refusal: None });
+    assert_eq!(to_b.closed().await, Ended::Closed { code: TOO_LONG, by_peer: true, refusal: None });
+}
+
+/// FR-013, FR-050, FR-053: an opening given up at its deadline once its handshake ended closes the
+/// connection with the code *late*; the other end learns that code whole, with the refusal it names.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_opening_given_up_is_closed_as_late() {
+    let b = endpoint_with("node-b", Options { opening: Duration::from_secs(1), ..options() }, Arc::new(lists())).await;
+    let slow = Judge::new(|_: &crate::admission::Candidate| {
+        std::thread::sleep(Duration::from_secs(2));
+        Ok(Some(group("regular")))
+    });
+    let a = endpoint_with("node-a", options(), Arc::new(slow)).await;
+    let mut events = a.events();
+    let late = Refusal::Late.code().expect("a late opening closes with a code");
+    let error = a.dial(key("node-b"), &at(&b)).await.unwrap_err();
+    assert!(matches!(error, Error::RefusedBy { code, refusal: Some(Refusal::Late), .. } if code == late), "{error}");
+    assert_eq!(error.close_code(), Some(late));
+    assert!(error.to_string().contains(&late.to_string()), "{error}");
+    loop {
+        match tokio::time::timeout(Duration::from_secs(5), events.next()).await.unwrap().unwrap() {
+            Event::NotAdmitted { refusal, code, by_peer, .. } => break assert_eq!((refusal, code, by_peer), (Some(Refusal::Late), Some(late), true)),
+            Event::Opened { .. } => panic!("a late opening opened"),
+            _ => {}
+        }
+    }
 }
 
 /// FR-018: what the handshake draws comes from the backend's generator.
@@ -573,7 +630,7 @@ async fn nothing_outside_an_ends_lists_is_agreed() {
     while let Some(outcome) = refusals.join_next().await {
         let (word, dialing, accepting) = outcome.unwrap();
         for error in [dialing, accepting] {
-            let refused = matches!(&error, Some(Error::Handshake { by_peer: true, reason, .. }) if reason.contains("NoKxGroupsInCommon"));
+            let refused = matches!(&error, Some(Error::Handshake { alert: Some(HANDSHAKE_FAILURE), by_peer: true, reason, .. }) if reason.contains("NoKxGroupsInCommon"));
             assert!(refused, "{word}: {error:?}");
         }
     }
@@ -586,6 +643,9 @@ async fn nothing_outside_an_ends_lists_is_agreed() {
         assert_eq!(outside.sealed(), 0, "{word}, outside the other end's lists, was agreed");
     }
 }
+
+/// The TLS alert an end sends for a handshake it cannot agree (RFC 8446 §6.2).
+const HANDSHAKE_FAILURE: u8 = 40;
 
 /// FR-002 (004 AD-05): the dialing end's order decides — a dialer ranking X25519 first gets it from
 /// an end that ranks X25519MLKEM768 first, and a dialer ranking ChaCha20-Poly1305 first gets it from

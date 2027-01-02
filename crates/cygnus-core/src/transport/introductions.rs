@@ -46,7 +46,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
 use super::relays::{self, Relaying};
-use super::{path_of, At, Connection, Error, Peer, Refusal, Stream};
+use super::{close_own, path_of, At, Closer, Connection, Error, Peer, Refusal, Stream};
 use crate::admission::{Admission as Policy, Candidate, Hold, Path, Purpose, Side, Verdict};
 use crate::chain::Chain;
 use crate::identity::PublicKey;
@@ -65,8 +65,8 @@ struct Held {
     introducer: PublicKey,
     /// Whether a connection came under it.
     came: bool,
-    /// The connections it let in, open now.
-    open: Vec<Quic>,
+    /// The connections it let in, open now, each with who closed it on this end.
+    open: Vec<(Quic, Closer)>,
     /// The policy's hold on the introducer, which tells of its revocation (FR-022).
     _hold: Option<Hold>,
 }
@@ -106,11 +106,11 @@ pub(super) struct Taking {
     network: PublicKey,
 }
 
-/// Closes every connection of `held` with the code *not introduced*.
+/// Closes every connection of `held` with the code *not introduced*, recorded as this end's close.
 fn shut(held: &Held) {
-    let code = Refusal::NotIntroduced.code().and_then(|code| VarInt::from_u64(code).ok()).unwrap_or(VarInt::MAX);
-    for quic in &held.open {
-        quic.close(code, &[]);
+    let code = Refusal::NotIntroduced.code().unwrap_or(u64::MAX);
+    for (quic, closing) in &held.open {
+        close_own(quic, closing, code);
     }
 }
 
@@ -160,7 +160,7 @@ impl Taking {
         let Some(held) = state.held.get_mut(&id) else {
             return;
         };
-        held.open.retain(|open| open.stable_id() != quic.stable_id());
+        held.open.retain(|(open, _)| open.stable_id() != quic.stable_id());
         let ended = if held.open.is_empty() { state.held.remove(&id) } else { None };
         self.settle(&mut state);
         drop(state);
@@ -169,13 +169,13 @@ impl Taking {
 
     /// The connection `quic`, admitted under introduction `id`, counted with it — and followed, so that
     /// its close gives it back —; `false`, and nothing counted, when the introduction no longer holds.
-    pub(super) fn came(self: &Arc<Self>, id: u64, quic: &Quic) -> bool {
+    pub(super) fn came(self: &Arc<Self>, id: u64, quic: &Quic, closing: &Closer) -> bool {
         let mut state = self.state();
         let Some(held) = state.held.get_mut(&id) else {
             return false;
         };
         held.came = true;
-        held.open.push(quic.clone());
+        held.open.push((quic.clone(), Arc::clone(closing)));
         drop(state);
         let (taking, quic) = (Arc::downgrade(self), quic.clone());
         tokio::spawn(async move {

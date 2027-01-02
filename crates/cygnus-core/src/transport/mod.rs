@@ -115,19 +115,25 @@ impl Peer {
     }
 }
 
-/// How a connection ended (FR-014).
+/// How a connection ended (FR-014). A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Ended {
     /// Nothing arrived for the idle time.
     Silent,
-    /// Closed with `code` — by the peer when `by_peer`, by this end otherwise.
+    /// Closed with `code` — by the peer when `by_peer`, by this end otherwise —, whole, whatever its
+    /// range: the application's below 2^32, the endpoint's own from there; and the refusal the code
+    /// names, when it is one this release knows (FR-053). A code of a later release comes with no
+    /// refusal, never as a failure.
     Closed {
-        /// The code.
-        code: u32,
+        /// The code, as it was sent.
+        code: u64,
         /// Whether the peer closed it.
         by_peer: bool,
+        /// The refusal the code names, when this release knows it.
+        refusal: Option<Refusal>,
     },
-    /// The handshake, the path or the protocol failed, or the endpoint closed it for a fault of its own.
+    /// The handshake, the path or the transport failed, and no code closed it.
     Failed,
     /// Closed by this end because the admission policy no longer admits the peer, for this reason.
     Revoked {
@@ -138,7 +144,10 @@ pub enum Ended {
 
 /// The path a connection takes now (spec 013, FR-013): directly to the peer, at its IP address and
 /// port in their plain form, or through a relay.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Route {
     /// Directly, at this address.
     Direct(SocketAddr),
@@ -217,6 +226,11 @@ pub enum Event {
         at: At,
         /// Why, when it is known.
         refusal: Option<Refusal>,
+        /// The code the refusal closed the connection with, when one did: the peer's whole, or this
+        /// end's (FR-053).
+        code: Option<u64>,
+        /// Whether the peer refused this end, rather than this end the peer.
+        by_peer: bool,
     },
 }
 
@@ -436,13 +450,30 @@ impl Drop for Place {
     }
 }
 
-/// Who closed a connection on this end, and why.
+/// Who closed a connection on this end, and with what code.
 #[derive(Clone, Copy)]
 enum Closing {
     /// The application, with its code.
     Application(u32),
-    /// The endpoint, for a fault of its own.
-    Own,
+    /// The endpoint, with one of its own codes.
+    Own(u64),
+}
+
+/// Who closed a connection on this end, shared from its admission on, so that whatever closes it —
+/// its handles, its streams, the introductions it came under — says with what code.
+type Closer = Arc<Mutex<Option<Closing>>>;
+
+/// Closes `quic` with `code`, one of the endpoint's own, recording it in `closer` unless something
+/// closed the connection already.
+fn close_own(quic: &Quic, closer: &Closer, code: u64) {
+    if quic.close_reason().is_some() {
+        return;
+    }
+    let mut closing = closer.lock().unwrap_or_else(PoisonError::into_inner);
+    if closing.is_none() {
+        *closing = Some(Closing::Own(code));
+    }
+    quic.close(VarInt::from_u64(code).unwrap_or(VarInt::MAX), &[]);
 }
 
 /// A connection as its handles and its streams share it: the QUIC connection, where it is, and who
@@ -452,8 +483,8 @@ struct Link {
     quic: Quic,
     /// Where it is.
     at: At,
-    /// Who closed it on this end.
-    closing: Mutex<Option<Closing>>,
+    /// Who closed it on this end, shared from its admission on.
+    closing: Closer,
     /// What the policy said of it.
     judged: Arc<Judged>,
 }
@@ -478,27 +509,26 @@ impl Link {
 
     /// Closes the connection with `code`, one of the endpoint's own, unless it ended already.
     fn fail(&self, code: u64) {
-        if self.over() {
-            return;
-        }
-        *self.closing.lock().unwrap_or_else(PoisonError::into_inner) = Some(Closing::Own);
-        self.quic.close(VarInt::from_u64(code).unwrap_or(VarInt::MAX), &[]);
+        close_own(&self.quic, &self.closing, code);
     }
+}
+
+/// The end of a connection closed with `code`, by the peer when `by_peer`: the code whole, and the
+/// refusal it names when this release knows it (FR-014, FR-053).
+fn closed(code: u64, by_peer: bool) -> Ended {
+    Ended::Closed { code, by_peer, refusal: Refusal::of_code(code) }
 }
 
 /// How a connection ended, from the error QUIC ended it with and what this end did.
 fn ended(error: &ConnectionError, closing: Option<Closing>, revoked: Option<Refused>) -> Ended {
     match error {
         ConnectionError::TimedOut => Ended::Silent,
-        ConnectionError::ApplicationClosed(close) => match u32::try_from(close.error_code.into_inner()) {
-            Ok(code) => Ended::Closed { code, by_peer: true },
-            Err(_) => Ended::Failed,
-        },
+        ConnectionError::ApplicationClosed(close) => closed(close.error_code.into_inner(), true),
         ConnectionError::LocallyClosed => match (closing, revoked) {
-            (Some(Closing::Application(code)), _) => Ended::Closed { code, by_peer: false },
-            (Some(Closing::Own), _) => Ended::Failed,
+            (Some(Closing::Application(code)), _) => closed(u64::from(code), false),
+            (Some(Closing::Own(code)), _) => closed(code, false),
             (None, Some(refused)) => Ended::Revoked { refused },
-            (None, None) => Ended::Closed { code: DONE, by_peer: false },
+            (None, None) => closed(u64::from(DONE), false),
         },
         _ => Ended::Failed,
     }
@@ -557,7 +587,10 @@ impl std::fmt::Debug for Connection {
 
 /// What a send does when the datagrams waiting to be sent fill their buffer (FR-012): none is ever
 /// dropped without the application's knowing.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Full {
     /// Waits for room, datagram by datagram, in order: what was given first goes first.
     Wait,
@@ -685,7 +718,7 @@ async fn watch(live: Weak<Live>, link: Arc<Link>, events: PathEventStream, publi
 impl Connection {
     /// The connection `opened` as `at`, holding `place`, its relayed paths named by `relaying`.
     fn new(opened: admit::Opened, at: At, message: usize, opening: Duration, place: Place, relaying: Arc<relays::Relaying>) -> Connection {
-        let link = Arc::new(Link { quic: opened.quic, at, closing: Mutex::new(None), judged: opened.judged });
+        let link = Arc::new(Link { quic: opened.quic, at, closing: opened.closing, judged: opened.judged });
         let live = Live { link, peer: opened.peer, version: opened.version, message, opening, _place: place, hold: opened.hold, relaying };
         Connection { live: Arc::new(live) }
     }

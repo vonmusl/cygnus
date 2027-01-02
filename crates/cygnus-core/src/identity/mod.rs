@@ -14,7 +14,10 @@ pub use key::{IdentityKey, PublicKey};
 pub(crate) use key::tests::zero_half;
 
 /// What went wrong reading a key (FR-009).
+///
+/// A later release may add a kind.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The key is not an Ed25519 PKCS #8 key.
     #[error("reading the identity key failed: it is not an Ed25519 key in PKCS #8")]

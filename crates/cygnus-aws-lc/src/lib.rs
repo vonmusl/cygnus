@@ -37,6 +37,8 @@
 //! and encapsulations from no other (spec 004, AD-12). An application that must draw every secret from
 //! a generator of its own lists X25519 alone here, or takes `cygnus-rustcrypto`.
 
+#![warn(clippy::exhaustive_enums)]
+
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -414,7 +416,10 @@ fn draw(dest: &mut [u8]) -> Result<(), RandomError> {
 }
 
 /// A key exchange the crate offers.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Exchange {
     /// X25519MLKEM768 (`0x11ec`): X25519 and ML-KEM-768 at once — post-quantum, beside a classical
     /// half.
@@ -439,7 +444,10 @@ impl Exchange {
 }
 
 /// A cipher suite the crate offers.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Suite {
     /// `TLS_CHACHA20_POLY1305_SHA256` (`0x1303`).
     ChaCha20Poly1305,

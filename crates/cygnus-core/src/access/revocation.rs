@@ -70,7 +70,10 @@ const KEY: usize = 32;
 const ID: usize = 16;
 
 /// A key or a link revoked: what a refusal names.
+///
+/// A later release may add a kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Revocation {
     /// A revoked key.
     Key(PublicKey),

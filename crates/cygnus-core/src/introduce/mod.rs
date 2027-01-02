@@ -158,7 +158,10 @@ pub enum Message {
 }
 
 /// Why bytes are not one message of the protocol.
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Unreadable {
     /// No byte at all.
     #[error("it is empty")]

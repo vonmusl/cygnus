@@ -106,6 +106,7 @@ pub trait KeyExchange: Send + Sync + fmt::Debug {
 
 /// The hash a cipher suite's key schedule runs on: one of TLS 1.3's two.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(clippy::exhaustive_enums, reason = "closed by its nature: TLS 1.3's cipher suites use SHA-256 and SHA-384 alone (RFC 8446 §B.4)")]
 pub enum Hash {
     /// SHA-256.
     Sha256,
@@ -233,7 +234,10 @@ pub trait Backend: Random + Sync + 'static {
 }
 
 /// Why a backend was refused: what it lacks, or what it names twice (FR-037).
+///
+/// A later release may add a kind.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
 pub enum Refused {
     /// It gives no key exchange.
     #[error("it gives no key exchange")]

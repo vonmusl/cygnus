@@ -22,7 +22,10 @@ pub trait Random: Send + Sync {
 }
 
 /// A generator that could not give the bytes asked for.
+///
+/// A later release may add a kind.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum RandomError {
     /// The generator failed; `length` bytes were asked for.
     #[error("drawing {length} random bytes failed: {reason}")]

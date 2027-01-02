@@ -134,7 +134,10 @@ impl Blacklist {
 }
 
 /// Why the lists do not admit a peer.
+///
+/// A later release may add a kind.
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Refused {
     /// Its chain fits no group of the whitelist.
     #[error("its chain fits no group of the whitelist")]

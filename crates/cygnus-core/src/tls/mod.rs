@@ -41,7 +41,10 @@ use crate::random::Random;
 pub use crate::admission::Side;
 
 /// What went wrong setting up TLS.
+///
+/// A later release may add a kind.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// The credentials do not hold together.
     #[error("making the credentials failed: {reason}")]
